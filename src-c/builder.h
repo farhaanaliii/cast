@@ -1,0 +1,27 @@
+#ifndef CAST_BUILDER_H
+#define CAST_BUILDER_H
+
+#include "manifest.h"
+#include "compiler.h"
+
+typedef struct {
+    String target_path;
+    size_t compiled_count;
+    size_t total_count;
+} BuildResult;
+
+typedef struct {
+    const Manifest *manifest;
+    const char *project_dir;
+    Compiler compiler;
+    bool release;
+    bool verbose;
+} Builder;
+
+bool builder_init(Builder *b, const Manifest *manifest, const char *project_dir, bool release, bool verbose, String *out_error);
+void builder_free(Builder *b);
+
+bool builder_build(const Builder *b, BuildResult *out_res, String *out_error);
+bool builder_check(const Builder *b, String *out_error);
+
+#endif

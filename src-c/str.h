@@ -1,0 +1,29 @@
+#ifndef CAST_STR_H
+#define CAST_STR_H
+
+#include <stddef.h>
+#include <stdbool.h>
+#include <stdarg.h>
+
+typedef struct {
+    char *data;
+    size_t len;
+    size_t cap;
+} String;
+
+String string_create(const char *initial);
+String string_with_capacity(size_t cap);
+void string_free(String *str);
+void string_append_str(String *str, const char *other);
+void string_append_char(String *str, char ch);
+void string_append_fmt(String *str, const char *fmt, ...);
+void string_append_vfmt(String *str, const char *fmt, va_list args);
+void string_clear(String *str);
+bool string_equals(const String *str, const char *other);
+bool string_starts_with(const String *str, const char *prefix);
+bool string_ends_with(const String *str, const char *suffix);
+String string_clone(const String *str);
+void string_trim(String *str);
+void string_replace_char(String *str, char old_ch, char new_ch);
+
+#endif

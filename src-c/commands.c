@@ -1,0 +1,870 @@
+#include "commands.h"
+#include "manifest.h"
+#include "builder.h"
+#include "compiler.h"
+#include "fs.h"
+#include "colors.h"
+#include "process.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ctype.h>
+#include <unistd.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+
+static bool create_project_files(const char *dir_path, const char *name, bool is_cpp, const char *target_type) {
+    Manifest manifest = manifest_create_default(name, is_cpp, target_type);
+
+    String manifest_path = string_create(NULL);
+    fs_path_join(dir_path, "Cast.toml", &manifest_path);
+    if (!manifest_write_to_file(&manifest, manifest_path.data)) {
+        manifest_free(&manifest);
+        string_free(&manifest_path);
+        return false;
+    }
+    manifest_free(&manifest);
+    string_free(&manifest_path);
+
+    String src_dir = string_create(NULL);
+    String inc_dir = string_create(NULL);
+    fs_path_join(dir_path, "src", &src_dir);
+    fs_path_join(dir_path, "include", &inc_dir);
+
+    fs_mkdir_p(src_dir.data);
+    fs_mkdir_p(inc_dir.data);
+
+    String gitignore_path = string_create(NULL);
+    fs_path_join(dir_path, ".gitignore", &gitignore_path);
+    fs_write_file(gitignore_path.data, "target/\n*.o\n*.a\n*.so\n*.dylib\n*.dll\n*.out\n.DS_Store\n");
+    string_free(&gitignore_path);
+
+    bool is_dylib = (strcmp(target_type, "dylib") == 0 || strcmp(target_type, "sharedlib") == 0);
+    bool is_lib = (is_dylib || strcmp(target_type, "staticlib") == 0);
+
+    String name_upper = string_create(name);
+    for (size_t i = 0; i < name_upper.len; i++) {
+        name_upper.data[i] = (char)toupper((unsigned char)name_upper.data[i]);
+    }
+
+    if (is_lib) {
+        if (is_cpp) {
+            String hdr_path = string_create(NULL);
+            String hdr_name = string_create(NULL);
+            string_append_fmt(&hdr_name, "%s.hpp", name);
+            fs_path_join(inc_dir.data, hdr_name.data, &hdr_path);
+
+            String hdr_content = string_create(NULL);
+            if (is_dylib) {
+                string_append_fmt(&hdr_content,
+                    "#pragma once\n\n#if defined(_WIN32) || defined(__CYGWIN__)\n  #define EXPORT __declspec(dllexport)\n#else\n  #define EXPORT __attribute__((visibility(\"default\")))\n#endif\n\nnamespace %s {\n    EXPORT void hello();\n}\n",
+                    name);
+            } else {
+                string_append_fmt(&hdr_content, "#pragma once\n\nnamespace %s {\n    void hello();\n}\n", name);
+            }
+            fs_write_file(hdr_path.data, hdr_content.data);
+            string_free(&hdr_path);
+            string_free(&hdr_name);
+            string_free(&hdr_content);
+
+            String src_path = string_create(NULL);
+            fs_path_join(src_dir.data, "lib.cpp", &src_path);
+            String src_content = string_create(NULL);
+            string_append_fmt(&src_content,
+                "#include <iostream>\n#include \"%s.hpp\"\n\nnamespace %s {\n    void hello() {\n        std::cout << \"Hello from %s library!\" << std::endl;\n    }\n}\n",
+                name, name, name);
+            fs_write_file(src_path.data, src_content.data);
+            string_free(&src_path);
+            string_free(&src_content);
+        } else {
+            String hdr_path = string_create(NULL);
+            String hdr_name = string_create(NULL);
+            string_append_fmt(&hdr_name, "%s.h", name);
+            fs_path_join(inc_dir.data, hdr_name.data, &hdr_path);
+
+            String hdr_content = string_create(NULL);
+            if (is_dylib) {
+                string_append_fmt(&hdr_content,
+                    "#ifndef %s_H\n#define %s_H\n\n#if defined(_WIN32) || defined(__CYGWIN__)\n  #define EXPORT __declspec(dllexport)\n#else\n  #define EXPORT __attribute__((visibility(\"default\")))\n#endif\n\nEXPORT void hello(void);\n\n#endif\n",
+                    name_upper.data, name_upper.data);
+            } else {
+                string_append_fmt(&hdr_content, "#ifndef %s_H\n#define %s_H\n\nvoid hello(void);\n\n#endif\n", name_upper.data, name_upper.data);
+            }
+            fs_write_file(hdr_path.data, hdr_content.data);
+            string_free(&hdr_path);
+            string_free(&hdr_name);
+            string_free(&hdr_content);
+
+            String src_path = string_create(NULL);
+            fs_path_join(src_dir.data, "lib.c", &src_path);
+            String src_content = string_create(NULL);
+            string_append_fmt(&src_content,
+                "#include <stdio.h>\n#include \"%s.h\"\n\nvoid hello(void) {\n    printf(\"Hello from %s library!\\n\");\n}\n",
+                name, name);
+            fs_write_file(src_path.data, src_content.data);
+            string_free(&src_path);
+            string_free(&src_content);
+        }
+    } else {
+        if (is_cpp) {
+            String hdr_path = string_create(NULL);
+            String hdr_name = string_create(NULL);
+            string_append_fmt(&hdr_name, "%s.hpp", name);
+            fs_path_join(inc_dir.data, hdr_name.data, &hdr_path);
+            String hdr_content = string_create(NULL);
+            string_append_fmt(&hdr_content, "#pragma once\n\n// Header file for %s\n", name);
+            fs_write_file(hdr_path.data, hdr_content.data);
+            string_free(&hdr_path);
+            string_free(&hdr_name);
+            string_free(&hdr_content);
+
+            String src_path = string_create(NULL);
+            fs_path_join(src_dir.data, "main.cpp", &src_path);
+            String src_content = string_create(NULL);
+            string_append_fmt(&src_content,
+                "#include <iostream>\n#include \"%s.hpp\"\n\nint main(int argc, char* argv[]) {\n    (void)argc; (void)argv;\n    std::cout << \"Hello, World!\" << std::endl;\n    return 0;\n}\n",
+                name);
+            fs_write_file(src_path.data, src_content.data);
+            string_free(&src_path);
+            string_free(&src_content);
+        } else {
+            String hdr_path = string_create(NULL);
+            String hdr_name = string_create(NULL);
+            string_append_fmt(&hdr_name, "%s.h", name);
+            fs_path_join(inc_dir.data, hdr_name.data, &hdr_path);
+            String hdr_content = string_create(NULL);
+            string_append_fmt(&hdr_content,
+                "#ifndef %s_H\n#define %s_H\n\n// Header file for %s\n\n#endif\n",
+                name_upper.data, name_upper.data, name);
+            fs_write_file(hdr_path.data, hdr_content.data);
+            string_free(&hdr_path);
+            string_free(&hdr_name);
+            string_free(&hdr_content);
+
+            String src_path = string_create(NULL);
+            fs_path_join(src_dir.data, "main.c", &src_path);
+            String src_content = string_create(NULL);
+            string_append_fmt(&src_content,
+                "#include <stdio.h>\n#include \"%s.h\"\n\nint main(int argc, char* argv[]) {\n    (void)argc; (void)argv;\n    printf(\"Hello, World!\\n\");\n    return 0;\n}\n",
+                name);
+            fs_write_file(src_path.data, src_content.data);
+            string_free(&src_path);
+            string_free(&src_content);
+        }
+    }
+
+    string_free(&name_upper);
+    string_free(&src_dir);
+    string_free(&inc_dir);
+    return true;
+}
+
+bool cmd_new(const char *name, bool is_cpp, const char *target_type) {
+    if (fs_exists(name)) {
+        fprintf(stderr, "error: destination `%s` already exists\n", name);
+        return false;
+    }
+
+    if (!fs_mkdir_p(name)) {
+        fprintf(stderr, "error: failed to create directory `%s`\n", name);
+        return false;
+    }
+
+    String base = string_create(NULL);
+    fs_path_basename(name, &base);
+
+    if (!create_project_files(name, base.data, is_cpp, target_type)) {
+        fprintf(stderr, "error: failed to create project files for `%s`\n", name);
+        string_free(&base);
+        return false;
+    }
+
+    const char *target_kind = "binary (application)";
+    if (strcmp(target_type, "dylib") == 0 || strcmp(target_type, "sharedlib") == 0) {
+        target_kind = "dynamic library (so/dll)";
+    } else if (strcmp(target_type, "staticlib") == 0) {
+        target_kind = "static library (a/lib)";
+    }
+
+    print_status("Created", COLOR_BOLD_GREEN, "%s `%s` package", target_kind, name);
+    string_free(&base);
+    return true;
+}
+
+bool cmd_init(bool is_cpp, const char *target_type) {
+    String cwd = string_create(NULL);
+    if (!fs_get_cwd(&cwd)) {
+        fprintf(stderr, "error: could not get current working directory\n");
+        string_free(&cwd);
+        return false;
+    }
+
+    String cast_toml = string_create(NULL);
+    fs_path_join(cwd.data, "Cast.toml", &cast_toml);
+    if (fs_exists(cast_toml.data)) {
+        fprintf(stderr, "error: `cast init` cannot be run on existing Cast packages\n");
+        string_free(&cwd);
+        string_free(&cast_toml);
+        return false;
+    }
+    string_free(&cast_toml);
+
+    String name = string_create(NULL);
+    fs_path_basename(cwd.data, &name);
+    if (name.len == 0) string_append_str(&name, "app");
+
+    if (!create_project_files(cwd.data, name.data, is_cpp, target_type)) {
+        fprintf(stderr, "error: failed to initialize package in `%s`\n", cwd.data);
+        string_free(&cwd);
+        string_free(&name);
+        return false;
+    }
+
+    const char *target_kind = "binary (application)";
+    if (strcmp(target_type, "dylib") == 0 || strcmp(target_type, "sharedlib") == 0) {
+        target_kind = "dynamic library (so/dll)";
+    } else if (strcmp(target_type, "staticlib") == 0) {
+        target_kind = "static library (a/lib)";
+    }
+
+    print_status("Created", COLOR_BOLD_GREEN, "%s `%s` package", target_kind, name.data);
+    string_free(&cwd);
+    string_free(&name);
+    return true;
+}
+
+bool cmd_build(bool release, bool verbose) {
+    String cwd = string_create(NULL);
+    fs_get_cwd(&cwd);
+
+    Manifest manifest;
+    String manifest_path = string_create(NULL);
+    if (!manifest_load_from_dir(cwd.data, &manifest, &manifest_path)) {
+        fprintf(stderr, "error: could not find `Cast.toml` in `%s`\n", cwd.data);
+        string_free(&cwd);
+        string_free(&manifest_path);
+        return false;
+    }
+
+    Builder b;
+    String err = string_create(NULL);
+    if (!builder_init(&b, &manifest, cwd.data, release, verbose, &err)) {
+        fprintf(stderr, "error: %s\n", err.data);
+        manifest_free(&manifest);
+        string_free(&cwd);
+        string_free(&manifest_path);
+        string_free(&err);
+        return false;
+    }
+
+    BuildResult res;
+    if (!builder_build(&b, &res, &err)) {
+        fprintf(stderr, "error: %s\n", err.data);
+        builder_free(&b);
+        manifest_free(&manifest);
+        string_free(&cwd);
+        string_free(&manifest_path);
+        string_free(&err);
+        return false;
+    }
+
+    string_free(&res.target_path);
+    builder_free(&b);
+    manifest_free(&manifest);
+    string_free(&cwd);
+    string_free(&manifest_path);
+    string_free(&err);
+    return true;
+}
+
+bool cmd_run(bool release, bool verbose, const Array *args) {
+    String cwd = string_create(NULL);
+    fs_get_cwd(&cwd);
+
+    Manifest manifest;
+    String manifest_path = string_create(NULL);
+    if (!manifest_load_from_dir(cwd.data, &manifest, &manifest_path)) {
+        fprintf(stderr, "error: could not find `Cast.toml` in `%s`\n", cwd.data);
+        string_free(&cwd);
+        string_free(&manifest_path);
+        return false;
+    }
+
+    if (string_equals(&manifest.package.target_type, "staticlib") ||
+        string_equals(&manifest.package.target_type, "dylib")) {
+        fprintf(stderr, "error: cannot run library targets directly\n");
+        manifest_free(&manifest);
+        string_free(&cwd);
+        string_free(&manifest_path);
+        return false;
+    }
+
+    Builder b;
+    String err = string_create(NULL);
+    if (!builder_init(&b, &manifest, cwd.data, release, verbose, &err)) {
+        fprintf(stderr, "error: %s\n", err.data);
+        manifest_free(&manifest);
+        string_free(&cwd);
+        string_free(&manifest_path);
+        string_free(&err);
+        return false;
+    }
+
+    BuildResult build_res;
+    if (!builder_build(&b, &build_res, &err)) {
+        fprintf(stderr, "error: %s\n", err.data);
+        builder_free(&b);
+        manifest_free(&manifest);
+        string_free(&cwd);
+        string_free(&manifest_path);
+        string_free(&err);
+        return false;
+    }
+
+    print_status("Running", COLOR_BOLD_GREEN, "`%s`", build_res.target_path.data);
+
+    pid_t pid = fork();
+    if (pid == 0) {
+        size_t num_args = (args ? args->len : 0);
+        char **argv = malloc((num_args + 2) * sizeof(char *));
+        argv[0] = build_res.target_path.data;
+        for (size_t i = 0; i < num_args; i++) {
+            argv[i + 1] = (char *)array_get(args, i);
+        }
+        argv[num_args + 1] = NULL;
+
+        execv(build_res.target_path.data, argv);
+        perror("execv");
+        _exit(1);
+    }
+
+    int status = 0;
+    waitpid(pid, &status, 0);
+
+    bool success = true;
+    if (WIFEXITED(status)) {
+        int code = WEXITSTATUS(status);
+        if (code != 0) {
+            fprintf(stderr, "error: process exited with code %d\n", code);
+            success = false;
+        }
+    } else if (WIFSIGNALED(status)) {
+        fprintf(stderr, "error: process terminated by signal\n");
+        success = false;
+    }
+
+    string_free(&build_res.target_path);
+    builder_free(&b);
+    manifest_free(&manifest);
+    string_free(&cwd);
+    string_free(&manifest_path);
+    string_free(&err);
+
+    return success;
+}
+
+bool cmd_test(bool release, bool verbose) {
+    String cwd = string_create(NULL);
+    fs_get_cwd(&cwd);
+
+    Manifest manifest;
+    String manifest_path = string_create(NULL);
+    if (!manifest_load_from_dir(cwd.data, &manifest, &manifest_path)) {
+        fprintf(stderr, "error: could not find `Cast.toml` in `%s`\n", cwd.data);
+        string_free(&cwd);
+        string_free(&manifest_path);
+        return false;
+    }
+
+    String tests_dir = string_create(NULL);
+    fs_path_join(cwd.data, "tests", &tests_dir);
+
+    if (!fs_exists(tests_dir.data)) {
+        print_status("Warning", COLOR_BOLD_YELLOW, "no tests found in `tests/`");
+        manifest_free(&manifest);
+        string_free(&cwd);
+        string_free(&manifest_path);
+        string_free(&tests_dir);
+        return true;
+    }
+
+    Builder b;
+    String err = string_create(NULL);
+    if (!builder_init(&b, &manifest, cwd.data, release, verbose, &err)) {
+        fprintf(stderr, "error: %s\n", err.data);
+        manifest_free(&manifest);
+        string_free(&cwd);
+        string_free(&manifest_path);
+        string_free(&tests_dir);
+        string_free(&err);
+        return false;
+    }
+
+    BuildResult build_res;
+    if (!builder_build(&b, &build_res, &err)) {
+        fprintf(stderr, "error: %s\n", err.data);
+        builder_free(&b);
+        manifest_free(&manifest);
+        string_free(&cwd);
+        string_free(&manifest_path);
+        string_free(&tests_dir);
+        string_free(&err);
+        return false;
+    }
+
+    const char *test_exts[] = { "cpp", "cxx", "cc", "c" };
+    Array test_sources = fs_walk_dir(tests_dir.data, test_exts, 4);
+
+    if (test_sources.len == 0) {
+        print_status("Warning", COLOR_BOLD_YELLOW, "no test files found under `tests/`");
+        string_free(&build_res.target_path);
+        builder_free(&b);
+        manifest_free(&manifest);
+        string_free(&cwd);
+        string_free(&manifest_path);
+        string_free(&tests_dir);
+        string_free(&err);
+        return true;
+    }
+
+    const char *mode_str = release ? "release" : "debug";
+    String target_dir = string_create(NULL);
+    fs_path_join(cwd.data, manifest.build.target_dir.data, &target_dir);
+
+    String test_bin_dir = string_create(NULL);
+    String mode_path = string_create(NULL);
+    fs_path_join(target_dir.data, mode_str, &mode_path);
+    fs_path_join(mode_path.data, "tests", &test_bin_dir);
+    string_free(&mode_path);
+    string_free(&target_dir);
+
+    fs_mkdir_p(test_bin_dir.data);
+
+    Compiler compiler;
+    if (!compiler_discover(&manifest, &compiler, &err)) {
+        fprintf(stderr, "error: %s\n", err.data);
+        string_array_free(&test_sources);
+        string_free(&build_res.target_path);
+        builder_free(&b);
+        manifest_free(&manifest);
+        string_free(&cwd);
+        string_free(&manifest_path);
+        string_free(&tests_dir);
+        string_free(&test_bin_dir);
+        string_free(&err);
+        return false;
+    }
+
+    size_t passed = 0;
+    size_t failed = 0;
+
+    for (size_t i = 0; i < test_sources.len; i++) {
+        const char *test_src = (const char *)array_get(&test_sources, i);
+
+        String test_name = string_create(NULL);
+        fs_path_file_stem(test_src, &test_name);
+
+        String test_bin = string_create(NULL);
+        fs_path_join(test_bin_dir.data, test_name.data, &test_bin);
+
+        print_status("Compiling", COLOR_BOLD_GREEN, "test `%s`", test_name.data);
+
+        String test_obj_name = string_create(NULL);
+        string_append_fmt(&test_obj_name, "%s.o", test_name.data);
+        String test_obj = string_create(NULL);
+        fs_path_join(test_bin_dir.data, test_obj_name.data, &test_obj);
+        string_free(&test_obj_name);
+
+        ProcessResult compile_res = compiler_compile_object(&compiler, &manifest, cwd.data, test_src, test_obj.data, release, verbose);
+        if (compile_res.exit_code != 0) {
+            if (compile_res.stderr_buf.len > 0) {
+                fprintf(stderr, "%s\n", compile_res.stderr_buf.data);
+            }
+            fprintf(stderr, "error: failed to compile test `%s`\n", test_name.data);
+            process_result_free(&compile_res);
+            failed++;
+            string_free(&test_name);
+            string_free(&test_bin);
+            string_free(&test_obj);
+            continue;
+        }
+        process_result_free(&compile_res);
+
+        Array link_objects = string_array_create();
+        string_array_push(&link_objects, test_obj.data);
+        if (!string_equals(&manifest.package.target_type, "bin")) {
+            string_array_push(&link_objects, build_res.target_path.data);
+        }
+
+        ProcessResult link_res = compiler_link_executable(&compiler, &manifest, cwd.data, &link_objects, test_bin.data, release, verbose);
+        string_array_free(&link_objects);
+
+        if (link_res.exit_code != 0) {
+            if (link_res.stderr_buf.len > 0) {
+                fprintf(stderr, "%s\n", link_res.stderr_buf.data);
+            }
+            fprintf(stderr, "error: failed to link test `%s`\n", test_name.data);
+            process_result_free(&link_res);
+            failed++;
+            string_free(&test_name);
+            string_free(&test_bin);
+            string_free(&test_obj);
+            continue;
+        }
+        process_result_free(&link_res);
+
+        print_status("Running", COLOR_BOLD_GREEN, "%s", test_name.data);
+
+        pid_t pid = fork();
+        if (pid == 0) {
+            execl(test_bin.data, test_bin.data, NULL);
+            _exit(1);
+        }
+
+        int status = 0;
+        waitpid(pid, &status, 0);
+
+        if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+            bool use_color = isatty(fileno(stdout));
+            if (use_color) {
+                printf("test %s ... %sok%s\n", test_name.data, COLOR_BOLD_GREEN, COLOR_RESET);
+            } else {
+                printf("test %s ... ok\n", test_name.data);
+            }
+            passed++;
+        } else {
+            bool use_color = isatty(fileno(stdout));
+            if (use_color) {
+                printf("test %s ... %sFAILED%s\n", test_name.data, COLOR_BOLD_RED, COLOR_RESET);
+            } else {
+                printf("test %s ... FAILED\n", test_name.data);
+            }
+            failed++;
+        }
+
+        string_free(&test_name);
+        string_free(&test_bin);
+        string_free(&test_obj);
+    }
+
+    printf("\n");
+    bool use_color = isatty(fileno(stdout));
+    if (failed == 0) {
+        if (use_color) {
+            printf("test result: %sok%s. %zu passed; %zu failed\n", COLOR_BOLD_GREEN, COLOR_RESET, passed, failed);
+        } else {
+            printf("test result: ok. %zu passed; %zu failed\n", passed, failed);
+        }
+    } else {
+        if (use_color) {
+            printf("test result: %sFAILED%s. %zu passed; %zu failed\n", COLOR_BOLD_RED, COLOR_RESET, passed, failed);
+        } else {
+            printf("test result: FAILED. %zu passed; %zu failed\n", passed, failed);
+        }
+    }
+
+    compiler_free(&compiler);
+    string_array_free(&test_sources);
+    string_free(&build_res.target_path);
+    builder_free(&b);
+    manifest_free(&manifest);
+    string_free(&cwd);
+    string_free(&manifest_path);
+    string_free(&tests_dir);
+    string_free(&test_bin_dir);
+    string_free(&err);
+
+    return (failed == 0);
+}
+
+bool cmd_check(bool release, bool verbose) {
+    String cwd = string_create(NULL);
+    fs_get_cwd(&cwd);
+
+    Manifest manifest;
+    String manifest_path = string_create(NULL);
+    if (!manifest_load_from_dir(cwd.data, &manifest, &manifest_path)) {
+        fprintf(stderr, "error: could not find `Cast.toml` in `%s`\n", cwd.data);
+        string_free(&cwd);
+        string_free(&manifest_path);
+        return false;
+    }
+
+    Builder b;
+    String err = string_create(NULL);
+    if (!builder_init(&b, &manifest, cwd.data, release, verbose, &err)) {
+        fprintf(stderr, "error: %s\n", err.data);
+        manifest_free(&manifest);
+        string_free(&cwd);
+        string_free(&manifest_path);
+        string_free(&err);
+        return false;
+    }
+
+    bool res = builder_check(&b, &err);
+    if (!res) {
+        fprintf(stderr, "error: %s\n", err.data);
+    }
+
+    builder_free(&b);
+    manifest_free(&manifest);
+    string_free(&cwd);
+    string_free(&manifest_path);
+    string_free(&err);
+    return res;
+}
+
+bool cmd_clean(void) {
+    String cwd = string_create(NULL);
+    fs_get_cwd(&cwd);
+
+    Manifest manifest;
+    String manifest_path = string_create(NULL);
+    if (!manifest_load_from_dir(cwd.data, &manifest, &manifest_path)) {
+        fprintf(stderr, "error: could not find `Cast.toml` in `%s`\n", cwd.data);
+        string_free(&cwd);
+        string_free(&manifest_path);
+        return false;
+    }
+
+    String target_dir = string_create(NULL);
+    fs_path_join(cwd.data, manifest.build.target_dir.data, &target_dir);
+
+    if (fs_exists(target_dir.data)) {
+        fs_remove_all(target_dir.data);
+        print_status("Removed", COLOR_BOLD_GREEN, "removed `%s`", target_dir.data);
+    } else {
+        print_status("Clean", COLOR_BOLD_GREEN, "directory is already clean");
+    }
+
+    string_free(&target_dir);
+    manifest_free(&manifest);
+    string_free(&cwd);
+    string_free(&manifest_path);
+    return true;
+}
+
+bool cmd_fmt(bool check_only) {
+    String cwd = string_create(NULL);
+    fs_get_cwd(&cwd);
+
+    Manifest manifest;
+    String manifest_path = string_create(NULL);
+    if (!manifest_load_from_dir(cwd.data, &manifest, &manifest_path)) {
+        fprintf(stderr, "error: could not find `Cast.toml` in `%s`\n", cwd.data);
+        string_free(&cwd);
+        string_free(&manifest_path);
+        return false;
+    }
+
+    String clang_fmt = string_create(NULL);
+    if (!fs_which("clang-format", &clang_fmt)) {
+        fprintf(stderr, "error: `clang-format` not found on PATH\n");
+        manifest_free(&manifest);
+        string_free(&cwd);
+        string_free(&manifest_path);
+        string_free(&clang_fmt);
+        return false;
+    }
+
+    String src_dir = string_create(NULL);
+    String inc_dir = string_create(NULL);
+    String tests_dir = string_create(NULL);
+    fs_path_join(cwd.data, manifest.build.src_dir.data, &src_dir);
+    fs_path_join(cwd.data, "include", &inc_dir);
+    fs_path_join(cwd.data, "tests", &tests_dir);
+
+    const char *code_exts[] = { "cpp", "hpp", "cxx", "hxx", "cc", "h", "c" };
+    Array files = string_array_create();
+
+    if (fs_exists(src_dir.data)) {
+        Array f = fs_walk_dir(src_dir.data, code_exts, 7);
+        for (size_t i = 0; i < f.len; i++) string_array_push(&files, (const char *)array_get(&f, i));
+        string_array_free(&f);
+    }
+    if (fs_exists(inc_dir.data)) {
+        Array f = fs_walk_dir(inc_dir.data, code_exts, 7);
+        for (size_t i = 0; i < f.len; i++) string_array_push(&files, (const char *)array_get(&f, i));
+        string_array_free(&f);
+    }
+    if (fs_exists(tests_dir.data)) {
+        Array f = fs_walk_dir(tests_dir.data, code_exts, 7);
+        for (size_t i = 0; i < f.len; i++) string_array_push(&files, (const char *)array_get(&f, i));
+        string_array_free(&f);
+    }
+
+    if (files.len == 0) {
+        print_status("Formatting", COLOR_BOLD_GREEN, "no C/C++ files found to format");
+        string_array_free(&files);
+        manifest_free(&manifest);
+        string_free(&cwd);
+        string_free(&manifest_path);
+        string_free(&clang_fmt);
+        string_free(&src_dir);
+        string_free(&inc_dir);
+        string_free(&tests_dir);
+        return true;
+    }
+
+    Array args = string_array_create();
+    if (check_only) {
+        print_status("Formatting", COLOR_BOLD_GREEN, "checking code format for %zu files", files.len);
+        string_array_push(&args, "--dry-run");
+        string_array_push(&args, "--Werror");
+    } else {
+        print_status("Formatting", COLOR_BOLD_GREEN, "formatting %zu files", files.len);
+        string_array_push(&args, "-i");
+    }
+
+    for (size_t i = 0; i < files.len; i++) {
+        string_array_push(&args, (const char *)array_get(&files, i));
+    }
+
+    ProcessResult res = process_run(clang_fmt.data, &args);
+    bool ok = (res.exit_code == 0);
+    if (!ok) {
+        if (check_only) {
+            fprintf(stderr, "error: code formatting issues detected\n");
+        } else {
+            fprintf(stderr, "error: `clang-format` execution failed\n");
+        }
+    }
+
+    process_result_free(&res);
+    string_array_free(&args);
+    string_array_free(&files);
+    manifest_free(&manifest);
+    string_free(&cwd);
+    string_free(&manifest_path);
+    string_free(&clang_fmt);
+    string_free(&src_dir);
+    string_free(&inc_dir);
+    string_free(&tests_dir);
+    return ok;
+}
+
+bool cmd_info(bool json) {
+    String cwd = string_create(NULL);
+    fs_get_cwd(&cwd);
+
+    Manifest manifest;
+    String manifest_path = string_create(NULL);
+    if (!manifest_load_from_dir(cwd.data, &manifest, &manifest_path)) {
+        fprintf(stderr, "error: could not find `Cast.toml` in `%s`\n", cwd.data);
+        string_free(&cwd);
+        string_free(&manifest_path);
+        return false;
+    }
+
+    Compiler compiler;
+    String err = string_create(NULL);
+    if (!compiler_discover(&manifest, &compiler, &err)) {
+        fprintf(stderr, "error: %s\n", err.data);
+        manifest_free(&manifest);
+        string_free(&cwd);
+        string_free(&manifest_path);
+        string_free(&err);
+        return false;
+    }
+
+    String src_dir = string_create(NULL);
+    fs_path_join(cwd.data, manifest.build.src_dir.data, &src_dir);
+
+    Array source_files = string_array_create();
+    Array header_files = string_array_create();
+
+    const char *src_exts[] = { "cpp", "cxx", "cc", "c" };
+    const char *hdr_exts[] = { "hpp", "hxx", "h" };
+
+    if (fs_exists(src_dir.data)) {
+        Array s = fs_walk_dir(src_dir.data, src_exts, 4);
+        for (size_t i = 0; i < s.len; i++) string_array_push(&source_files, (const char *)array_get(&s, i));
+        string_array_free(&s);
+
+        Array h = fs_walk_dir(src_dir.data, hdr_exts, 3);
+        for (size_t i = 0; i < h.len; i++) string_array_push(&header_files, (const char *)array_get(&h, i));
+        string_array_free(&h);
+    }
+
+    for (size_t i = 0; i < manifest.build.include_dirs.len; i++) {
+        const char *inc_str = (const char *)array_get(&manifest.build.include_dirs, i);
+        String inc_path = string_create(NULL);
+        fs_path_join(cwd.data, inc_str, &inc_path);
+
+        if (fs_exists(inc_path.data)) {
+            Array h = fs_walk_dir(inc_path.data, hdr_exts, 3);
+            for (size_t j = 0; j < h.len; j++) string_array_push(&header_files, (const char *)array_get(&h, j));
+            string_array_free(&h);
+        }
+
+        string_free(&inc_path);
+    }
+
+    array_sort_strings(&source_files);
+    array_sort_strings(&header_files);
+    array_dedup_strings(&header_files);
+
+    const char *compiler_type = compiler.is_cpp ? "C++" : "C";
+
+    if (json) {
+        printf("{\n");
+        printf("  \"package_name\": \"%s\",\n", manifest.package.name.data);
+        printf("  \"version\": \"%s\",\n", manifest.package.version.data);
+        printf("  \"language\": \"%s\",\n", manifest.package.lang.data);
+        printf("  \"edition\": \"%s\",\n", manifest.package.edition.data);
+        printf("  \"target_type\": \"%s\",\n", manifest.package.target_type.data);
+        printf("  \"compiler_path\": \"%s\",\n", compiler.path.data);
+        printf("  \"compiler_type\": \"%s\",\n", compiler_type);
+        printf("  \"src_dir\": \"%s\",\n", src_dir.data);
+
+        printf("  \"include_dirs\": [\n");
+        for (size_t i = 0; i < manifest.build.include_dirs.len; i++) {
+            const char *inc = (const char *)array_get(&manifest.build.include_dirs, i);
+            String inc_full = string_create(NULL);
+            fs_path_join(cwd.data, inc, &inc_full);
+            printf("    \"%s\"%s\n", inc_full.data, (i + 1 < manifest.build.include_dirs.len) ? "," : "");
+            string_free(&inc_full);
+        }
+        printf("  ],\n");
+
+        printf("  \"source_files\": [\n");
+        for (size_t i = 0; i < source_files.len; i++) {
+            const char *sf = (const char *)array_get(&source_files, i);
+            printf("    \"%s\"%s\n", sf, (i + 1 < source_files.len) ? "," : "");
+        }
+        printf("  ],\n");
+
+        printf("  \"header_files\": [\n");
+        for (size_t i = 0; i < header_files.len; i++) {
+            const char *hf = (const char *)array_get(&header_files, i);
+            printf("    \"%s\"%s\n", hf, (i + 1 < header_files.len) ? "," : "");
+        }
+        printf("  ]\n");
+        printf("}\n");
+    } else {
+        printf("Package:      %s v%s\n", manifest.package.name.data, manifest.package.version.data);
+        printf("Language:     %s (%s)\n", manifest.package.lang.data, manifest.package.edition.data);
+        printf("Target Type:  %s\n", manifest.package.target_type.data);
+        printf("Compiler:     %s (%s)\n", compiler.path.data, compiler_type);
+        printf("Source Dir:   %s\n", src_dir.data);
+        printf("Sources (%zu):\n", source_files.len);
+        for (size_t i = 0; i < source_files.len; i++) {
+            printf("  - %s\n", (const char *)array_get(&source_files, i));
+        }
+        printf("Headers (%zu):\n", header_files.len);
+        for (size_t i = 0; i < header_files.len; i++) {
+            printf("  - %s\n", (const char *)array_get(&header_files, i));
+        }
+    }
+
+    compiler_free(&compiler);
+    string_array_free(&source_files);
+    string_array_free(&header_files);
+    manifest_free(&manifest);
+    string_free(&cwd);
+    string_free(&manifest_path);
+    string_free(&src_dir);
+    string_free(&err);
+
+    return true;
+}

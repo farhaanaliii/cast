@@ -1,0 +1,92 @@
+#include "array.h"
+#include <stdlib.h>
+#include <string.h>
+
+Array array_create(size_t initial_cap) {
+    size_t cap = initial_cap > 0 ? initial_cap : 8;
+    Array arr = {
+        .items = malloc(cap * sizeof(void *)),
+        .len = 0,
+        .cap = cap
+    };
+    return arr;
+}
+
+void array_free(Array *arr) {
+    if (arr->items) {
+        free(arr->items);
+        arr->items = NULL;
+    }
+    arr->len = 0;
+    arr->cap = 0;
+}
+
+void array_free_elements(Array *arr, void (*free_fn)(void *)) {
+    if (!arr->items) return;
+    for (size_t i = 0; i < arr->len; i++) {
+        if (arr->items[i] && free_fn) {
+            free_fn(arr->items[i]);
+        }
+    }
+    array_free(arr);
+}
+
+void array_push(Array *arr, void *item) {
+    if (arr->len >= arr->cap) {
+        size_t new_cap = arr->cap * 2;
+        arr->items = realloc(arr->items, new_cap * sizeof(void *));
+        arr->cap = new_cap;
+    }
+    arr->items[arr->len++] = item;
+}
+
+void *array_get(const Array *arr, size_t index) {
+    if (index >= arr->len) return NULL;
+    return arr->items[index];
+}
+
+static int string_compare_cb(const void *a, const void *b) {
+    const char *sa = *(const char **)a;
+    const char *sb = *(const char **)b;
+    return strcmp(sa, sb);
+}
+
+void array_sort_strings(Array *arr) {
+    if (!arr->items || arr->len < 2) return;
+    qsort(arr->items, arr->len, sizeof(void *), string_compare_cb);
+}
+
+void array_dedup_strings(Array *arr) {
+    if (!arr->items || arr->len < 2) return;
+    size_t write_idx = 0;
+    for (size_t read_idx = 0; read_idx < arr->len; read_idx++) {
+        if (read_idx == 0 || strcmp((char *)arr->items[read_idx], (char *)arr->items[write_idx - 1]) != 0) {
+            arr->items[write_idx++] = arr->items[read_idx];
+        } else {
+            free(arr->items[read_idx]);
+        }
+    }
+    arr->len = write_idx;
+}
+
+Array string_array_create(void) {
+    return array_create(8);
+}
+
+void string_array_push(Array *arr, const char *str) {
+    if (!str) return;
+    array_push(arr, strdup(str));
+}
+
+void string_array_free(Array *arr) {
+    array_free_elements(arr, free);
+}
+
+bool string_array_contains(const Array *arr, const char *str) {
+    if (!arr->items || !str) return false;
+    for (size_t i = 0; i < arr->len; i++) {
+        const char *item = (const char *)arr->items[i];
+        if (item && strcmp(item, str) == 0) return true;
+    }
+    return false;
+}

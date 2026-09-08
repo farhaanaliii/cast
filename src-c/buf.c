@@ -1,0 +1,47 @@
+#include "buf.h"
+#include <stdlib.h>
+#include <string.h>
+
+Buffer buffer_create(size_t initial_cap) {
+    size_t cap = initial_cap > 0 ? initial_cap : 16;
+    Buffer buf = {
+        .data = malloc(cap),
+        .len = 0,
+        .cap = cap
+    };
+    return buf;
+}
+
+void buffer_free(Buffer *buf) {
+    if (buf->data) {
+        free(buf->data);
+        buf->data = NULL;
+    }
+    buf->len = 0;
+    buf->cap = 0;
+}
+
+void buffer_append(Buffer *buf, const void *data, size_t size) {
+    if (size == 0) return;
+    if (buf->len + size > buf->cap) {
+        size_t new_cap = buf->cap * 2;
+        while (new_cap < buf->len + size) {
+            new_cap *= 2;
+        }
+        buf->data = realloc(buf->data, new_cap);
+        buf->cap = new_cap;
+    }
+    memcpy(buf->data + buf->len, data, size);
+    buf->len += size;
+}
+
+void buffer_clear(Buffer *buf) {
+    buf->len = 0;
+}
+
+char *buffer_to_cstring(Buffer *buf) {
+    char zero = '\0';
+    buffer_append(buf, &zero, 1);
+    buf->len--; // Don't include trailing zero in len count
+    return (char *)buf->data;
+}

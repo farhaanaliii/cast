@@ -1,0 +1,260 @@
+#include "compiler.h"
+#include "fs.h"
+#include "colors.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ctype.h>
+
+void compiler_free(Compiler *compiler) {
+    string_free(&compiler->path);
+}
+
+bool compiler_discover(const Manifest *manifest, Compiler *out_compiler, String *out_error) {
+    String lang_lower = string_clone(&manifest->package.lang);
+    for (size_t i = 0; i < lang_lower.len; i++) {
+        lang_lower.data[i] = (char)tolower((unsigned char)lang_lower.data[i]);
+    }
+
+    bool is_cpp = !string_equals(&lang_lower, "c");
+    string_free(&lang_lower);
+
+    const char *configured = manifest->build.compiler.data;
+
+    if (configured && strcmp(configured, "auto") != 0) {
+        String path = string_create(NULL);
+        if (fs_which(configured, &path)) {
+            out_compiler->path = path;
+            out_compiler->is_cpp = is_cpp;
+            return true;
+        }
+        string_free(&path);
+        string_append_fmt(out_error, "configured compiler `%s` was not found on PATH", configured);
+        return false;
+    }
+
+    const char *candidates_cpp[] = { "g++", "clang++", "c++" };
+    const char *candidates_c[] = { "gcc", "clang", "cc" };
+    const char **candidates = is_cpp ? candidates_cpp : candidates_c;
+    size_t num_candidates = 3;
+
+    for (size_t i = 0; i < num_candidates; i++) {
+        String path = string_create(NULL);
+        if (fs_which(candidates[i], &path)) {
+            out_compiler->path = path;
+            out_compiler->is_cpp = is_cpp;
+            return true;
+        }
+        string_free(&path);
+    }
+
+    string_append_str(out_error, "no suitable C/C++ compiler found on PATH (tried g++, clang++, gcc, clang)");
+    return false;
+}
+
+static void apply_common_flags(Array *args, const Compiler *compiler, const Manifest *manifest, const char *project_dir, bool release) {
+    const char *target_type = manifest->package.target_type.data;
+    if (strcmp(target_type, "dylib") == 0 || strcmp(target_type, "sharedlib") == 0 ||
+        strcmp(target_type, "dll") == 0 || strcmp(target_type, "cdylib") == 0) {
+        string_array_push(args, "-fPIC");
+    }
+
+    const char *edition = manifest->package.edition.data;
+    if (edition && strlen(edition) > 0) {
+        String std_flag = string_create(NULL);
+        string_append_fmt(&std_flag, "-std=%s", edition);
+        string_array_push(args, std_flag.data);
+        string_free(&std_flag);
+    }
+
+    for (size_t i = 0; i < manifest->build.include_dirs.len; i++) {
+        const char *inc = (const char *)array_get(&manifest->build.include_dirs, i);
+        String full_inc = string_create(NULL);
+        if (inc[0] != '/') {
+            fs_path_join(project_dir, inc, &full_inc);
+        } else {
+            string_append_str(&full_inc, inc);
+        }
+        String inc_flag = string_create(NULL);
+        string_append_fmt(&inc_flag, "-I%s", full_inc.data);
+        string_array_push(args, inc_flag.data);
+        string_free(&full_inc);
+        string_free(&inc_flag);
+    }
+
+    for (size_t i = 0; i < manifest->build.flags.len; i++) {
+        string_array_push(args, (const char *)array_get(&manifest->build.flags, i));
+    }
+
+    if (compiler->is_cpp) {
+        for (size_t i = 0; i < manifest->build.cxxflags.len; i++) {
+            string_array_push(args, (const char *)array_get(&manifest->build.cxxflags, i));
+        }
+    } else {
+        for (size_t i = 0; i < manifest->build.cflags.len; i++) {
+            string_array_push(args, (const char *)array_get(&manifest->build.cflags, i));
+        }
+    }
+
+    const ProfileConfig *profile = release ? &manifest->profile_release : &manifest->profile_debug;
+    String opt_flag = string_create(NULL);
+    string_append_fmt(&opt_flag, "-O%d", profile->opt_level);
+    string_array_push(args, opt_flag.data);
+    string_free(&opt_flag);
+
+    for (size_t i = 0; i < profile->flags.len; i++) {
+        string_array_push(args, (const char *)array_get(&profile->flags, i));
+    }
+}
+
+ProcessResult compiler_compile_object(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, const char *out_obj, bool release, bool verbose) {
+    Array args = string_array_create();
+    string_array_push(&args, "-c");
+    string_array_push(&args, src);
+    string_array_push(&args, "-o");
+    string_array_push(&args, out_obj);
+
+    apply_common_flags(&args, compiler, manifest, project_dir, release);
+
+    if (verbose) {
+        String formatted = process_format_cmd(compiler->path.data, &args);
+        print_status("Running", COLOR_BOLD_CYAN, "%s", formatted.data);
+        string_free(&formatted);
+    }
+
+    ProcessResult res = process_run(compiler->path.data, &args);
+    string_array_free(&args);
+    return res;
+}
+
+ProcessResult compiler_check_syntax(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, bool release, bool verbose) {
+    Array args = string_array_create();
+    string_array_push(&args, "-fsyntax-only");
+    string_array_push(&args, src);
+
+    apply_common_flags(&args, compiler, manifest, project_dir, release);
+
+    if (verbose) {
+        String formatted = process_format_cmd(compiler->path.data, &args);
+        print_status("Running", COLOR_BOLD_CYAN, "%s", formatted.data);
+        string_free(&formatted);
+    }
+
+    ProcessResult res = process_run(compiler->path.data, &args);
+    string_array_free(&args);
+    return res;
+}
+
+ProcessResult compiler_link_binary(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const Array *objects, const char *out_bin, bool release, bool verbose) {
+    const char *target_type = manifest->package.target_type.data;
+
+    if (strcmp(target_type, "staticlib") == 0) {
+        String ar_path = string_create(NULL);
+        if (!fs_which("ar", &ar_path)) {
+            string_append_str(&ar_path, "ar");
+        }
+        Array args = string_array_create();
+        string_array_push(&args, "rcs");
+        string_array_push(&args, out_bin);
+        for (size_t i = 0; i < objects->len; i++) {
+            string_array_push(&args, (const char *)array_get(objects, i));
+        }
+
+        if (verbose) {
+            String formatted = process_format_cmd(ar_path.data, &args);
+            print_status("Running", COLOR_BOLD_CYAN, "%s", formatted.data);
+            string_free(&formatted);
+        }
+
+        ProcessResult res = process_run(ar_path.data, &args);
+        string_array_free(&args);
+        string_free(&ar_path);
+        return res;
+    }
+
+    Array args = string_array_create();
+    if (strcmp(target_type, "dylib") == 0 || strcmp(target_type, "sharedlib") == 0 ||
+        strcmp(target_type, "dll") == 0 || strcmp(target_type, "cdylib") == 0) {
+        string_array_push(&args, "-shared");
+    }
+
+    string_array_push(&args, "-o");
+    string_array_push(&args, out_bin);
+
+    for (size_t i = 0; i < objects->len; i++) {
+        string_array_push(&args, (const char *)array_get(objects, i));
+    }
+
+    for (size_t i = 0; i < manifest->build.ldflags.len; i++) {
+        string_array_push(&args, (const char *)array_get(&manifest->build.ldflags, i));
+    }
+
+    for (size_t i = 0; i < manifest->build.libs.len; i++) {
+        const char *lib = (const char *)array_get(&manifest->build.libs, i);
+        if (lib[0] == '-') {
+            string_array_push(&args, lib);
+        } else {
+            String lib_flag = string_create(NULL);
+            string_append_fmt(&lib_flag, "-l%s", lib);
+            string_array_push(&args, lib_flag.data);
+            string_free(&lib_flag);
+        }
+    }
+
+    const ProfileConfig *profile = release ? &manifest->profile_release : &manifest->profile_debug;
+    for (size_t i = 0; i < profile->flags.len; i++) {
+        string_array_push(&args, (const char *)array_get(&profile->flags, i));
+    }
+
+    if (verbose) {
+        String formatted = process_format_cmd(compiler->path.data, &args);
+        print_status("Running", COLOR_BOLD_CYAN, "%s", formatted.data);
+        string_free(&formatted);
+    }
+
+    ProcessResult res = process_run(compiler->path.data, &args);
+    string_array_free(&args);
+    return res;
+}
+
+ProcessResult compiler_link_executable(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const Array *objects, const char *out_bin, bool release, bool verbose) {
+    (void)project_dir;
+    Array args = string_array_create();
+    string_array_push(&args, "-o");
+    string_array_push(&args, out_bin);
+
+    for (size_t i = 0; i < objects->len; i++) {
+        string_array_push(&args, (const char *)array_get(objects, i));
+    }
+
+    for (size_t i = 0; i < manifest->build.ldflags.len; i++) {
+        string_array_push(&args, (const char *)array_get(&manifest->build.ldflags, i));
+    }
+
+    for (size_t i = 0; i < manifest->build.libs.len; i++) {
+        const char *lib = (const char *)array_get(&manifest->build.libs, i);
+        if (lib[0] == '-') {
+            string_array_push(&args, lib);
+        } else {
+            String lib_flag = string_create(NULL);
+            string_append_fmt(&lib_flag, "-l%s", lib);
+            string_array_push(&args, lib_flag.data);
+            string_free(&lib_flag);
+        }
+    }
+
+    const ProfileConfig *profile = release ? &manifest->profile_release : &manifest->profile_debug;
+    for (size_t i = 0; i < profile->flags.len; i++) {
+        string_array_push(&args, (const char *)array_get(&profile->flags, i));
+    }
+
+    if (verbose) {
+        String formatted = process_format_cmd(compiler->path.data, &args);
+        print_status("Running", COLOR_BOLD_CYAN, "%s", formatted.data);
+        string_free(&formatted);
+    }
+
+    ProcessResult res = process_run(compiler->path.data, &args);
+    string_array_free(&args);
+    return res;
+}

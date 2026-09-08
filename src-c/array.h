@@ -1,0 +1,26 @@
+#ifndef CAST_ARRAY_H
+#define CAST_ARRAY_H
+
+#include <stddef.h>
+#include <stdbool.h>
+
+typedef struct {
+    void **items;
+    size_t len;
+    size_t cap;
+} Array;
+
+Array array_create(size_t initial_cap);
+void array_free(Array *arr);
+void array_free_elements(Array *arr, void (*free_fn)(void *));
+void array_push(Array *arr, void *item);
+void *array_get(const Array *arr, size_t index);
+void array_sort_strings(Array *arr);
+void array_dedup_strings(Array *arr);
+
+Array string_array_create(void);
+void string_array_push(Array *arr, const char *str);
+void string_array_free(Array *arr);
+bool string_array_contains(const Array *arr, const char *str);
+
+#endif
