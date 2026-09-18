@@ -1,8 +1,6 @@
 #include "commands.h"
-#include "str.h"
 #include "array.h"
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 static void print_main_help(void) {
@@ -77,7 +75,7 @@ int main(int argc, char **argv) {
         }
 
         if (!name) {
-            fprintf(stderr, "error: standard argument PATH required for `cast new`\n");
+            (void)fprintf(stderr, "error: standard argument PATH required for `cast new`\n");
             return 1;
         }
 
@@ -177,6 +175,6 @@ int main(int argc, char **argv) {
         return cmd_info(json) ? 0 : 1;
     }
 
-    fprintf(stderr, "error: unrecognized subcommand `%s`\n", cmd);
+    (void)fprintf(stderr, "error: unrecognized subcommand `%s`\n", cmd);
     return 1;
 }

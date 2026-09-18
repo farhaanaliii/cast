@@ -1,10 +1,10 @@
 #include "fs.h"
 #include "buf.h"
+#include "str.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <sys/types.h>
 #include <dirent.h>
 #include <unistd.h>
 #include <errno.h>
@@ -35,7 +35,7 @@ bool fs_mkdir_p(const char *path) {
     if (fs_exists(path)) return fs_is_dir(path);
 
     char temp[1024];
-    snprintf(temp, sizeof(temp), "%s", path);
+    (void)snprintf(temp, sizeof(temp), "%s", path);
     size_t len = strlen(temp);
 
     if (len > 0 && temp[len - 1] == '/') {
@@ -46,14 +46,22 @@ bool fs_mkdir_p(const char *path) {
         if (*p == '/') {
             *p = '\0';
             if (!fs_exists(temp)) {
+#ifdef _WIN32
+                if (mkdir(temp) != 0 && errno != EEXIST) return false;
+#else
                 if (mkdir(temp, 0755) != 0 && errno != EEXIST) return false;
+#endif
             }
             *p = '/';
         }
     }
 
     if (!fs_exists(temp)) {
+#ifdef _WIN32
+        if (mkdir(temp) != 0 && errno != EEXIST) return false;
+#else
         if (mkdir(temp, 0755) != 0 && errno != EEXIST) return false;
+#endif
     }
 
     return true;
@@ -99,19 +107,18 @@ bool fs_read_file(const char *path, String *out_content) {
     FILE *f = fopen(path, "rb");
     if (!f) return false;
 
-    fseek(f, 0, SEEK_END);
+    (void)fseek(f, 0, SEEK_END);
     long size = ftell(f);
-    fseek(f, 0, SEEK_SET);
+    (void)fseek(f, 0, SEEK_SET);
 
     if (size < 0) {
-        fclose(f);
+        (void)fclose(f);
         return false;
     }
 
     Buffer buf = buffer_create((size_t)size + 1);
-    buf.data = realloc(buf.data, (size_t)size + 1);
     size_t read_bytes = fread(buf.data, 1, (size_t)size, f);
-    fclose(f);
+    (void)fclose(f);
 
     buf.data[read_bytes] = '\0';
     out_content->data = (char *)buf.data;
@@ -127,12 +134,12 @@ bool fs_write_file(const char *path, const char *content) {
     if (content) {
         size_t len = strlen(content);
         if (fwrite(content, 1, len, f) != len) {
-            fclose(f);
+            (void)fclose(f);
             return false;
         }
     }
 
-    fclose(f);
+    (void)fclose(f);
     return true;
 }
 
@@ -155,10 +162,11 @@ void fs_path_join(const char *base, const char *child, String *out_path) {
     }
 
     string_append_str(out_path, base);
-    if (out_path->data[out_path->len - 1] != '/') {
+    char last = out_path->data[out_path->len - 1];
+    if (last != '/' && last != '\\') {
         string_append_char(out_path, '/');
     }
-    if (child[0] == '/') {
+    if (child[0] == '/' || child[0] == '\\') {
         string_append_str(out_path, child + 1);
     } else {
         string_append_str(out_path, child);
@@ -168,7 +176,9 @@ void fs_path_join(const char *base, const char *child, String *out_path) {
 void fs_path_basename(const char *path, String *out_base) {
     string_clear(out_base);
     if (!path) return;
-    const char *last_slash = strrchr(path, '/');
+    const char *last_slash1 = strrchr(path, '/');
+    const char *last_slash2 = strrchr(path, '\\');
+    const char *last_slash = (last_slash1 > last_slash2) ? last_slash1 : last_slash2;
     if (last_slash) {
         string_append_str(out_base, last_slash + 1);
     } else {

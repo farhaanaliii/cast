@@ -9,6 +9,7 @@
 #define COLOR_BOLD_YELLOW "\033[1;33m"
 #define COLOR_BOLD_RED "\033[1;31m"
 
-void print_status(const char *header, const char *color, const char *fmt, ...);
+bool colors_use_color(void);
+void print_status(const char *header, const char *color, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
 
 #endif

@@ -33,7 +33,7 @@ static String get_output_name(const Manifest *manifest) {
 #else
         string_append_fmt(&out, "lib%s.a", name);
 #endif
-    } else if (strcmp(target_type, "dylib") == 0 || strcmp(target_type, "sharedlib") == 0 || strcmp(target_type, "cdylib") == 0) {
+    } else if (strcmp(target_type, "dylib") == 0 || strcmp(target_type, "sharedlib") == 0 || strcmp(target_type, "cdylib") == 0 || strcmp(target_type, "dll") == 0) {
 #if defined(_WIN32)
         string_append_fmt(&out, "%s.dll", name);
 #elif defined(__APPLE__)
@@ -41,8 +41,6 @@ static String get_output_name(const Manifest *manifest) {
 #else
         string_append_fmt(&out, "lib%s.so", name);
 #endif
-    } else if (strcmp(target_type, "dll") == 0) {
-        string_append_fmt(&out, "%s.dll", name);
     } else {
 #if defined(_WIN32)
         string_append_fmt(&out, "%s.exe", name);

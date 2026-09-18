@@ -5,13 +5,12 @@
 #include "fs.h"
 #include "colors.h"
 #include "process.h"
+#include "array.h"
+#include "str.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
-#include <unistd.h>
-#include <sys/types.h>
-#include <sys/wait.h>
 
 static bool create_project_files(const char *dir_path, const char *name, bool is_cpp, const char *target_type) {
     Manifest manifest = manifest_create_default(name, is_cpp, target_type);
@@ -323,33 +322,14 @@ bool cmd_run(bool release, bool verbose, const Array *args) {
 
     print_status("Running", COLOR_BOLD_GREEN, "`%s`", build_res.target_path.data);
 
-    pid_t pid = fork();
-    if (pid == 0) {
-        size_t num_args = (args ? args->len : 0);
-        char **argv = malloc((num_args + 2) * sizeof(char *));
-        argv[0] = build_res.target_path.data;
-        for (size_t i = 0; i < num_args; i++) {
-            argv[i + 1] = (char *)array_get(args, i);
-        }
-        argv[num_args + 1] = NULL;
-
-        execv(build_res.target_path.data, argv);
-        perror("execv");
-        _exit(1);
-    }
-
-    int status = 0;
-    waitpid(pid, &status, 0);
-
+    int exit_code = process_spawn_interactive(build_res.target_path.data, args);
     bool success = true;
-    if (WIFEXITED(status)) {
-        int code = WEXITSTATUS(status);
-        if (code != 0) {
-            fprintf(stderr, "error: process exited with code %d\n", code);
-            success = false;
+    if (exit_code != 0) {
+        if (exit_code > 0) {
+            fprintf(stderr, "error: process exited with code %d\n", exit_code);
+        } else {
+            fprintf(stderr, "error: process failed to run\n");
         }
-    } else if (WIFSIGNALED(status)) {
-        fprintf(stderr, "error: process terminated by signal\n");
         success = false;
     }
 
@@ -515,17 +495,10 @@ bool cmd_test(bool release, bool verbose) {
 
         print_status("Running", COLOR_BOLD_GREEN, "%s", test_name.data);
 
-        pid_t pid = fork();
-        if (pid == 0) {
-            execl(test_bin.data, test_bin.data, NULL);
-            _exit(1);
-        }
+        int exit_code = process_spawn_interactive(test_bin.data, NULL);
 
-        int status = 0;
-        waitpid(pid, &status, 0);
-
-        if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
-            bool use_color = isatty(fileno(stdout));
+        if (exit_code == 0) {
+            bool use_color = colors_use_color();
             if (use_color) {
                 printf("test %s ... %sok%s\n", test_name.data, COLOR_BOLD_GREEN, COLOR_RESET);
             } else {
@@ -533,7 +506,7 @@ bool cmd_test(bool release, bool verbose) {
             }
             passed++;
         } else {
-            bool use_color = isatty(fileno(stdout));
+            bool use_color = colors_use_color();
             if (use_color) {
                 printf("test %s ... %sFAILED%s\n", test_name.data, COLOR_BOLD_RED, COLOR_RESET);
             } else {
@@ -548,7 +521,7 @@ bool cmd_test(bool release, bool verbose) {
     }
 
     printf("\n");
-    bool use_color = isatty(fileno(stdout));
+    bool use_color = colors_use_color();
     if (failed == 0) {
         if (use_color) {
             printf("test result: %sok%s. %zu passed; %zu failed\n", COLOR_BOLD_GREEN, COLOR_RESET, passed, failed);

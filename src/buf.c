@@ -28,7 +28,9 @@ void buffer_append(Buffer *buf, const void *data, size_t size) {
         while (new_cap < buf->len + size) {
             new_cap *= 2;
         }
-        buf->data = realloc(buf->data, new_cap);
+        void *new_data = realloc(buf->data, new_cap);
+        if (!new_data) return;
+        buf->data = new_data;
         buf->cap = new_cap;
     }
     memcpy(buf->data + buf->len, data, size);

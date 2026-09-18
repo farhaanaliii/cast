@@ -5,7 +5,7 @@
 Array array_create(size_t initial_cap) {
     size_t cap = initial_cap > 0 ? initial_cap : 8;
     Array arr = {
-        .items = malloc(cap * sizeof(void *)),
+        .items = (void **)malloc(cap * sizeof(void *)),
         .len = 0,
         .cap = cap
     };
@@ -14,7 +14,7 @@ Array array_create(size_t initial_cap) {
 
 void array_free(Array *arr) {
     if (arr->items) {
-        free(arr->items);
+        free((void *)arr->items);
         arr->items = NULL;
     }
     arr->len = 0;
@@ -34,7 +34,12 @@ void array_free_elements(Array *arr, void (*free_fn)(void *)) {
 void array_push(Array *arr, void *item) {
     if (arr->len >= arr->cap) {
         size_t new_cap = arr->cap * 2;
-        arr->items = realloc(arr->items, new_cap * sizeof(void *));
+        void **new_items = (void **)realloc(arr->items, new_cap * sizeof(void *));
+        if (!new_items) {
+            free(item);
+            return;
+        }
+        arr->items = new_items;
         arr->cap = new_cap;
     }
     arr->items[arr->len++] = item;
@@ -46,14 +51,14 @@ void *array_get(const Array *arr, size_t index) {
 }
 
 static int string_compare_cb(const void *a, const void *b) {
-    const char *sa = *(const char **)a;
-    const char *sb = *(const char **)b;
+    const char *sa = *(const char *const *)a;
+    const char *sb = *(const char *const *)b;
     return strcmp(sa, sb);
 }
 
 void array_sort_strings(Array *arr) {
     if (!arr->items || arr->len < 2) return;
-    qsort(arr->items, arr->len, sizeof(void *), string_compare_cb);
+    qsort((void *)arr->items, arr->len, sizeof(void *), string_compare_cb);
 }
 
 void array_dedup_strings(Array *arr) {

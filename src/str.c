@@ -10,7 +10,9 @@ static void string_ensure_capacity(String *str, size_t extra) {
         while (new_cap < str->len + extra + 1) {
             new_cap *= 2;
         }
-        str->data = realloc(str->data, new_cap);
+        char *new_data = realloc(str->data, new_cap);
+        if (!new_data) return;
+        str->data = new_data;
         str->cap = new_cap;
     }
 }
@@ -66,8 +68,8 @@ void string_append_vfmt(String *str, const char *fmt, va_list args) {
     if (needed <= 0) return;
 
     string_ensure_capacity(str, (size_t)needed);
-    vsnprintf(str->data + str->len, needed + 1, fmt, args);
-    str->len += needed;
+    (void)vsnprintf(str->data + str->len, (size_t)needed + 1, fmt, args);
+    str->len += (size_t)needed;
 }
 
 void string_append_fmt(String *str, const char *fmt, ...) {

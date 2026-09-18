@@ -3,7 +3,6 @@
 # Cast
 
 [![C17](https://img.shields.io/badge/c-17-blue.svg)](https://en.cppreference.com/w/c)
-[![Rust](https://img.shields.io/badge/rust-2021-orange.svg)](https://www.rust-lang.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![GitHub](https://img.shields.io/badge/github-farhaanaliii%2Fcast-181717.svg)](https://github.com/farhaanaliii/cast)
 
@@ -13,7 +12,6 @@ A modern, fast, Cargo-inspired build tool and package manager for C and C++.
 
 Cast simplifies C and C++ development by bringing Cargo-style project initialization, manifest management, incremental compilation, test runner integration, syntax checking, code formatting, verbose compiler command logging, and machine-readable metadata inspection into a single tool.
 
-Cast features both a native modern C implementation in `src-c` and a reference Rust implementation in `src`.
 
 ## Features
 
@@ -31,23 +29,45 @@ Cast features both a native modern C implementation in `src-c` and a reference R
 
 ## Installation
 
-Ensure you have a C/C++ toolchain installed on your system.
+Ensure you have a C17-compatible toolchain (`gcc` or `clang`) installed.
 
-### Building C Version with Cast
+### Bootstrap (first-time build)
 
-```bash
-./target/release/cast build
-```
-
-This compiles the native C source files in `src-c/` and places the output binary at `target/debug/cast`.
-
-### Building Rust Version with Cargo
+Requires CMake 3.16+ and a C17-compatible toolchain (`gcc` or `clang`).
 
 ```bash
-cargo build --release
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
 ```
 
-Add `target/release/cast` or `target/debug/cast` to your system `PATH`.
+If CMake is not available, use the fallback scripts instead:
+
+Linux / macOS:
+
+```bash
+bash scripts/bootstrap.sh
+```
+
+Windows (PowerShell):
+
+```powershell
+.\scripts\bootstrap.ps1
+```
+
+The scripts detect `gcc` or `clang` automatically and compile `src/` directly.
+
+
+### Self-hosted build
+
+Once you have a `cast` binary available:
+
+```bash
+cast build --release
+```
+
+This compiles `src/` and places the output binary at `target/release/cast`.
+
+Add `target/release/cast` to your system `PATH`.
 
 ## Quick Start
 

@@ -1,0 +1,54 @@
+$Release = $args -contains "--release"
+
+$CC = if (Get-Command gcc -ErrorAction SilentlyContinue) { "gcc" }
+      elseif (Get-Command clang -ErrorAction SilentlyContinue) { "clang" }
+      else { Write-Error "error: no C compiler found (tried gcc, clang)"; exit 1 }
+
+$sources = Get-ChildItem src\*.c | ForEach-Object { $_.FullName }
+
+$WarnFlags = @(
+    "-Wall", "-Wextra", "-Wpedantic",
+    "-Wshadow", "-Wconversion", "-Wsign-conversion",
+    "-Wdouble-promotion", "-Wformat=2", "-Wformat-overflow=2", "-Wformat-truncation=2",
+    "-Wundef", "-Wuninitialized", "-Wunused",
+    "-Wstrict-prototypes", "-Wmissing-prototypes", "-Wmissing-declarations",
+    "-Wredundant-decls", "-Wnested-externs", "-Wold-style-definition",
+    "-Wwrite-strings", "-Wcast-qual", "-Wcast-align",
+    "-Wpointer-arith", "-Wswitch-enum",
+    "-Wmissing-field-initializers", "-Wnull-dereference", "-Wimplicit-fallthrough"
+)
+
+$Defines = @(
+    "-D_POSIX_C_SOURCE=200809L",
+    "-D_XOPEN_SOURCE=700"
+)
+
+if ($Release) {
+    $ProfileFlags = @(
+        "-O2", "-DNDEBUG",
+        "-fstack-protector-strong",
+        "-D_FORTIFY_SOURCE=2",
+        "-fvisibility=hidden", "-flto",
+        "-fno-strict-aliasing"
+    )
+    $LinkFlags = @("-flto")
+    $Out = "cast.exe"
+} else {
+    $ProfileFlags = @(
+        "-Og", "-g3", "-fno-omit-frame-pointer",
+        "-fstack-protector-all",
+        "-D_FORTIFY_SOURCE=1", "-D_GLIBCXX_DEBUG",
+        "-fsanitize=address,undefined",
+        "-fno-sanitize-recover=all"
+    )
+    $LinkFlags = @("-fsanitize=address,undefined")
+    $Out = "cast.exe"
+}
+
+$AllFlags = @("-std=c17") + $WarnFlags + $Defines + $ProfileFlags + $LinkFlags
+
+& $CC @sources -o $Out @AllFlags
+
+Write-Host ""
+Write-Host "Bootstrap binary: .\$Out"
+Write-Host "Run 'cast build --release' to self-host."

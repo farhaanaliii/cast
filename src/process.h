@@ -12,6 +12,7 @@ typedef struct {
 } ProcessResult;
 
 ProcessResult process_run(const char *cmd_prog, const Array *args);
+int process_spawn_interactive(const char *cmd_prog, const Array *args);
 void process_result_free(ProcessResult *res);
 String process_format_cmd(const char *cmd_prog, const Array *args);
 
