@@ -123,7 +123,7 @@ int main(int argc, char **argv) {
             }
             if (strcmp(argv[i], "-r") == 0 || strcmp(argv[i], "--release") == 0) release = true;
             else if (strcmp(argv[i], "-v") == 0 || strcmp(argv[i], "--verbose") == 0) verbose = true;
-            else if (argv[i][0] != '-') {
+            else {
                 string_array_push(&trailing_args, argv[i]);
             }
         }

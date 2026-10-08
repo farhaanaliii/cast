@@ -19,8 +19,8 @@ set(CAST_WARN_FLAGS
     -Wsign-conversion
     -Wdouble-promotion
     -Wformat=2
-    -Wformat-overflow=2
-    -Wformat-truncation=2
+    $<$<C_COMPILER_ID:GNU>:-Wformat-overflow=2>
+    $<$<C_COMPILER_ID:GNU>:-Wformat-truncation=2>
     -Wundef
     -Wuninitialized
     -Wunused

@@ -33,10 +33,9 @@ void array_free_elements(Array *arr, void (*free_fn)(void *)) {
 
 void array_push(Array *arr, void *item) {
     if (arr->len >= arr->cap) {
-        size_t new_cap = arr->cap * 2;
+        size_t new_cap = arr->cap > 0 ? arr->cap * 2 : 8;
         void **new_items = (void **)realloc(arr->items, new_cap * sizeof(void *));
         if (!new_items) {
-            free(item);
             return;
         }
         arr->items = new_items;

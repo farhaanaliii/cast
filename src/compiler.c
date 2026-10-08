@@ -146,6 +146,7 @@ ProcessResult compiler_check_syntax(const Compiler *compiler, const Manifest *ma
 }
 
 ProcessResult compiler_link_binary(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const Array *objects, const char *out_bin, bool release, bool verbose) {
+    (void)project_dir;
     const char *target_type = manifest->package.target_type.data;
 
     if (strcmp(target_type, "staticlib") == 0) {

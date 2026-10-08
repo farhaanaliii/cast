@@ -1,6 +1,7 @@
 #include "buf.h"
 #include <stdlib.h>
 #include <string.h>
+#include <stdint.h>
 
 Buffer buffer_create(size_t initial_cap) {
     size_t cap = initial_cap > 0 ? initial_cap : 16;
@@ -22,10 +23,16 @@ void buffer_free(Buffer *buf) {
 }
 
 void buffer_append(Buffer *buf, const void *data, size_t size) {
-    if (size == 0) return;
+    if (size == 0 || !data) return;
+    if (size > SIZE_MAX - buf->len) return;
+
     if (buf->len + size > buf->cap) {
-        size_t new_cap = buf->cap * 2;
+        size_t new_cap = (buf->cap > 0) ? buf->cap * 2 : 16;
         while (new_cap < buf->len + size) {
+            if (new_cap > SIZE_MAX / 2) {
+                new_cap = buf->len + size;
+                break;
+            }
             new_cap *= 2;
         }
         void *new_data = realloc(buf->data, new_cap);

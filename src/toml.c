@@ -87,6 +87,18 @@ static void free_section(void *s) {
     free(sec);
 }
 
+static void strip_comment(char *line) {
+    bool in_quote = false;
+    for (char *p = line; *p; p++) {
+        if (*p == '"' && (p == line || *(p - 1) != '\\')) {
+            in_quote = !in_quote;
+        } else if (*p == '#' && !in_quote) {
+            *p = '\0';
+            break;
+        }
+    }
+}
+
 TomlDoc toml_parse(const char *content) {
     TomlDoc doc = { .sections = array_create(4) };
     if (!content) return doc;
@@ -94,16 +106,42 @@ TomlDoc toml_parse(const char *content) {
     TomlSection *current_sec = create_section("");
     array_push(&doc.sections, current_sec);
 
-    char *buf = strdup(content);
-    char *line = strtok(buf, "\r\n");
+    const char *p = content;
+    String line = string_create(NULL);
+    bool accumulating_array = false;
+    String array_buf = string_create(NULL);
 
-    while (line != NULL) {
-        char *comment = strchr(line, '#');
-        if (comment) *comment = '\0';
+    while (*p) {
+        string_clear(&line);
+        while (*p && *p != '\n' && *p != '\r') {
+            string_append_char(&line, *p++);
+        }
+        while (*p == '\r' || *p == '\n') p++;
 
-        char *trimmed = trim_str(line);
-        if (*trimmed == '\0') {
-            line = strtok(NULL, "\r\n");
+        strip_comment(line.data);
+        char *trimmed = trim_str(line.data);
+        if (*trimmed == '\0') continue;
+
+        if (accumulating_array) {
+            string_append_char(&array_buf, ' ');
+            string_append_str(&array_buf, trimmed);
+            if (strchr(trimmed, ']')) {
+                accumulating_array = false;
+                char *eq = strchr(array_buf.data, '=');
+                if (eq) {
+                    *eq = '\0';
+                    char *key = trim_str(array_buf.data);
+                    char *val = trim_str(eq + 1);
+                    TomlPair *pair = malloc(sizeof(TomlPair));
+                    if (pair) {
+                        pair->key = strdup(key);
+                        pair->type = TOML_ARRAY;
+                        pair->a_val = parse_array_of_strings(val);
+                        array_push(&current_sec->pairs, pair);
+                    }
+                }
+                string_clear(&array_buf);
+            }
             continue;
         }
 
@@ -119,7 +157,17 @@ TomlDoc toml_parse(const char *content) {
                 char *key = trim_str(trimmed);
                 char *val = trim_str(eq + 1);
 
+                if (val[0] == '[' && !strchr(val, ']')) {
+                    accumulating_array = true;
+                    string_clear(&array_buf);
+                    string_append_str(&array_buf, key);
+                    string_append_str(&array_buf, " = ");
+                    string_append_str(&array_buf, val);
+                    continue;
+                }
+
                 TomlPair *pair = malloc(sizeof(TomlPair));
+                if (!pair) continue;
                 pair->key = strdup(key);
 
                 if (val[0] == '"') {
@@ -139,11 +187,10 @@ TomlDoc toml_parse(const char *content) {
                 array_push(&current_sec->pairs, pair);
             }
         }
-
-        line = strtok(NULL, "\r\n");
     }
 
-    free(buf);
+    string_free(&line);
+    string_free(&array_buf);
     return doc;
 }
 

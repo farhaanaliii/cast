@@ -119,8 +119,18 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
         return false;
     }
 
+    const char *target = b->manifest->build.target_dir.data;
+    if (!target || *target == '\0' || strcmp(target, ".") == 0 ||
+        strcmp(target, "/") == 0 || strstr(target, "..") != NULL ||
+        target[0] == '/' || target[0] == '\\') {
+        string_append_fmt(out_error, "invalid or unsafe target directory `%s`", target ? target : "");
+        string_free(&src_dir);
+        string_array_free(&sources);
+        return false;
+    }
+
     String target_dir = string_create(NULL);
-    fs_path_join(b->project_dir, b->manifest->build.target_dir.data, &target_dir);
+    fs_path_join(b->project_dir, target, &target_dir);
 
     String out_dir = string_create(NULL);
     fs_path_join(target_dir.data, mode_str, &out_dir);
@@ -147,11 +157,12 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
         const char *rel = src_path;
         if (strncmp(src_path, src_dir.data, src_dir.len) == 0) {
             rel = src_path + src_dir.len;
-            if (*rel == '/') rel++;
+            if (*rel == '/' || *rel == '\\') rel++;
         }
 
         String obj_name = string_create(rel);
         string_replace_char(&obj_name, '/', '_');
+        string_replace_char(&obj_name, '\\', '_');
         string_append_str(&obj_name, ".o");
 
         String obj_path = string_create(NULL);

@@ -3,18 +3,25 @@
 #include <string.h>
 #include <stdio.h>
 #include <ctype.h>
+#include <stdint.h>
 
-static void string_ensure_capacity(String *str, size_t extra) {
+static bool string_ensure_capacity(String *str, size_t extra) {
+    if (extra > SIZE_MAX - str->len - 1) return false;
     if (str->len + extra + 1 > str->cap) {
         size_t new_cap = (str->cap == 0) ? 16 : str->cap * 2;
         while (new_cap < str->len + extra + 1) {
+            if (new_cap > SIZE_MAX / 2) {
+                new_cap = str->len + extra + 1;
+                break;
+            }
             new_cap *= 2;
         }
         char *new_data = realloc(str->data, new_cap);
-        if (!new_data) return;
+        if (!new_data) return false;
         str->data = new_data;
         str->cap = new_cap;
     }
+    return true;
 }
 
 String string_create(const char *initial) {
@@ -22,16 +29,18 @@ String string_create(const char *initial) {
     if (initial) {
         string_append_str(&str, initial);
     } else {
-        string_ensure_capacity(&str, 0);
-        str.data[0] = '\0';
+        if (string_ensure_capacity(&str, 0)) {
+            str.data[0] = '\0';
+        }
     }
     return str;
 }
 
 String string_with_capacity(size_t cap) {
     String str = { .data = NULL, .len = 0, .cap = 0 };
-    string_ensure_capacity(&str, cap);
-    str.data[0] = '\0';
+    if (string_ensure_capacity(&str, cap)) {
+        str.data[0] = '\0';
+    }
     return str;
 }
 
@@ -47,14 +56,14 @@ void string_free(String *str) {
 void string_append_str(String *str, const char *other) {
     if (!other) return;
     size_t other_len = strlen(other);
-    string_ensure_capacity(str, other_len);
+    if (!string_ensure_capacity(str, other_len)) return;
     memcpy(str->data + str->len, other, other_len);
     str->len += other_len;
     str->data[str->len] = '\0';
 }
 
 void string_append_char(String *str, char ch) {
-    string_ensure_capacity(str, 1);
+    if (!string_ensure_capacity(str, 1)) return;
     str->data[str->len++] = ch;
     str->data[str->len] = '\0';
 }
@@ -67,7 +76,7 @@ void string_append_vfmt(String *str, const char *fmt, va_list args) {
 
     if (needed <= 0) return;
 
-    string_ensure_capacity(str, (size_t)needed);
+    if (!string_ensure_capacity(str, (size_t)needed)) return;
     (void)vsnprintf(str->data + str->len, (size_t)needed + 1, fmt, args);
     str->len += (size_t)needed;
 }

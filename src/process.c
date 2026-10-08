@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdint.h>
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -12,6 +13,8 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <fcntl.h>
+#include <poll.h>
+#include <errno.h>
 #endif
 
 ProcessResult process_run(const char *cmd_prog, const Array *args) {
@@ -93,12 +96,44 @@ ProcessResult process_run(const char *cmd_prog, const Array *args) {
     Buffer err_buf = buffer_create(1024);
     char tmp[512];
     DWORD bytes_read = 0;
+    DWORD bytes_avail = 0;
+    bool out_closed = false;
+    bool err_closed = false;
 
-    while (ReadFile(stdout_read, tmp, sizeof(tmp), &bytes_read, NULL) && bytes_read > 0) {
-        buffer_append(&out_buf, tmp, (size_t)bytes_read);
-    }
-    while (ReadFile(stderr_read, tmp, sizeof(tmp), &bytes_read, NULL) && bytes_read > 0) {
-        buffer_append(&err_buf, tmp, (size_t)bytes_read);
+    while (!out_closed || !err_closed) {
+        bool read_any = false;
+
+        if (!out_closed) {
+            if (PeekNamedPipe(stdout_read, NULL, 0, NULL, &bytes_avail, NULL) && bytes_avail > 0) {
+                if (ReadFile(stdout_read, tmp, sizeof(tmp), &bytes_read, NULL) && bytes_read > 0) {
+                    buffer_append(&out_buf, tmp, (size_t)bytes_read);
+                    read_any = true;
+                }
+            } else if (WaitForSingleObject(pi.hProcess, 0) == WAIT_OBJECT_0) {
+                while (ReadFile(stdout_read, tmp, sizeof(tmp), &bytes_read, NULL) && bytes_read > 0) {
+                    buffer_append(&out_buf, tmp, (size_t)bytes_read);
+                }
+                out_closed = true;
+            }
+        }
+
+        if (!err_closed) {
+            if (PeekNamedPipe(stderr_read, NULL, 0, NULL, &bytes_avail, NULL) && bytes_avail > 0) {
+                if (ReadFile(stderr_read, tmp, sizeof(tmp), &bytes_read, NULL) && bytes_read > 0) {
+                    buffer_append(&err_buf, tmp, (size_t)bytes_read);
+                    read_any = true;
+                }
+            } else if (WaitForSingleObject(pi.hProcess, 0) == WAIT_OBJECT_0) {
+                while (ReadFile(stderr_read, tmp, sizeof(tmp), &bytes_read, NULL) && bytes_read > 0) {
+                    buffer_append(&err_buf, tmp, (size_t)bytes_read);
+                }
+                err_closed = true;
+            }
+        }
+
+        if (!read_any && (!out_closed || !err_closed)) {
+            Sleep(5);
+        }
     }
 
     CloseHandle(stdout_read);
@@ -126,7 +161,12 @@ ProcessResult process_run(const char *cmd_prog, const Array *args) {
     int stdout_pipe[2];
     int stderr_pipe[2];
 
-    if (pipe(stdout_pipe) != 0 || pipe(stderr_pipe) != 0) {
+    if (pipe(stdout_pipe) != 0) {
+        return res;
+    }
+    if (pipe(stderr_pipe) != 0) {
+        close(stdout_pipe[0]);
+        close(stdout_pipe[1]);
         return res;
     }
 
@@ -149,7 +189,8 @@ ProcessResult process_run(const char *cmd_prog, const Array *args) {
 
         size_t num_args = (args ? args->len : 0);
         char **argv = (char **)malloc((num_args + 2) * sizeof(char *));
-        argv[0] = (char *)cmd_prog;
+        if (!argv) _exit(127);
+        argv[0] = (char *)(uintptr_t)cmd_prog;
         for (size_t i = 0; i < num_args; i++) {
             argv[i + 1] = (char *)array_get(args, i);
         }
@@ -166,17 +207,43 @@ ProcessResult process_run(const char *cmd_prog, const Array *args) {
     Buffer out_buf = buffer_create(1024);
     Buffer err_buf = buffer_create(1024);
     char tmp[512];
-    ssize_t bytes;
 
-    while ((bytes = read(stdout_pipe[0], tmp, sizeof(tmp))) > 0) {
-        buffer_append(&out_buf, tmp, (size_t)bytes);
-    }
-    while ((bytes = read(stderr_pipe[0], tmp, sizeof(tmp))) > 0) {
-        buffer_append(&err_buf, tmp, (size_t)bytes);
+    struct pollfd fds[2];
+    fds[0].fd = stdout_pipe[0];
+    fds[0].events = POLLIN;
+    fds[1].fd = stderr_pipe[0];
+    fds[1].events = POLLIN;
+
+    int active_fds = 2;
+    while (active_fds > 0) {
+        int poll_res = poll(fds, 2, -1);
+        if (poll_res < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+
+        for (int i = 0; i < 2; i++) {
+            if (fds[i].fd == -1) continue;
+
+            if (fds[i].revents & (POLLIN | POLLHUP | POLLERR)) {
+                ssize_t bytes = read(fds[i].fd, tmp, sizeof(tmp));
+                if (bytes > 0) {
+                    if (i == 0) {
+                        buffer_append(&out_buf, tmp, (size_t)bytes);
+                    } else {
+                        buffer_append(&err_buf, tmp, (size_t)bytes);
+                    }
+                } else if (bytes == 0 || (bytes < 0 && errno != EAGAIN && errno != EINTR)) {
+                    close(fds[i].fd);
+                    fds[i].fd = -1;
+                    active_fds--;
+                }
+            }
+        }
     }
 
-    close(stdout_pipe[0]);
-    close(stderr_pipe[0]);
+    if (fds[0].fd != -1) close(fds[0].fd);
+    if (fds[1].fd != -1) close(fds[1].fd);
 
     int status = 0;
     waitpid(pid, &status, 0);
@@ -248,7 +315,8 @@ int process_spawn_interactive(const char *cmd_prog, const Array *args) {
     if (pid == 0) {
         size_t num_args = (args ? args->len : 0);
         char **argv = (char **)malloc((num_args + 2) * sizeof(char *));
-        argv[0] = (char *)cmd_prog;
+        if (!argv) _exit(127);
+        argv[0] = (char *)(uintptr_t)cmd_prog;
         for (size_t i = 0; i < num_args; i++) {
             argv[i + 1] = (char *)array_get(args, i);
         }
@@ -278,22 +346,47 @@ void process_result_free(ProcessResult *res) {
     res->exit_code = -1;
 }
 
+static void append_escaped_arg(String *out, const char *arg) {
+    bool needs_quotes = strpbrk(arg, " \t\n\v\"") != NULL || *arg == '\0';
+    if (!needs_quotes) {
+        string_append_str(out, arg);
+        return;
+    }
+
+    string_append_char(out, '"');
+    size_t slashes = 0;
+    for (const char *p = arg; *p; p++) {
+        if (*p == '\\') {
+            slashes++;
+        } else if (*p == '"') {
+            for (size_t i = 0; i < slashes * 2 + 1; i++) {
+                string_append_char(out, '\\');
+            }
+            slashes = 0;
+            string_append_char(out, '"');
+        } else {
+            for (size_t i = 0; i < slashes; i++) {
+                string_append_char(out, '\\');
+            }
+            slashes = 0;
+            string_append_char(out, *p);
+        }
+    }
+    for (size_t i = 0; i < slashes * 2; i++) {
+        string_append_char(out, '\\');
+    }
+    string_append_char(out, '"');
+}
+
 String process_format_cmd(const char *cmd_prog, const Array *args) {
     String formatted = string_create(NULL);
-    if (strchr(cmd_prog, ' ')) {
-        string_append_fmt(&formatted, "\"%s\"", cmd_prog);
-    } else {
-        string_append_str(&formatted, cmd_prog);
-    }
+    append_escaped_arg(&formatted, cmd_prog);
 
     if (args) {
         for (size_t i = 0; i < args->len; i++) {
             const char *arg = (const char *)array_get(args, i);
-            if (strchr(arg, ' ')) {
-                string_append_fmt(&formatted, " \"%s\"", arg);
-            } else {
-                string_append_fmt(&formatted, " %s", arg);
-            }
+            string_append_char(&formatted, ' ');
+            append_escaped_arg(&formatted, arg);
         }
     }
 

@@ -41,7 +41,14 @@ static bool create_project_files(const char *dir_path, const char *name, bool is
     bool is_dylib = (strcmp(target_type, "dylib") == 0 || strcmp(target_type, "sharedlib") == 0);
     bool is_lib = (is_dylib || strcmp(target_type, "staticlib") == 0);
 
-    String name_upper = string_create(name);
+    String name_safe = string_create(name);
+    for (size_t i = 0; i < name_safe.len; i++) {
+        if (!isalnum((unsigned char)name_safe.data[i])) {
+            name_safe.data[i] = '_';
+        }
+    }
+
+    String name_upper = string_create(name_safe.data);
     for (size_t i = 0; i < name_upper.len; i++) {
         name_upper.data[i] = (char)toupper((unsigned char)name_upper.data[i]);
     }
@@ -57,9 +64,9 @@ static bool create_project_files(const char *dir_path, const char *name, bool is
             if (is_dylib) {
                 string_append_fmt(&hdr_content,
                     "#pragma once\n\n#if defined(_WIN32) || defined(__CYGWIN__)\n  #define EXPORT __declspec(dllexport)\n#else\n  #define EXPORT __attribute__((visibility(\"default\")))\n#endif\n\nnamespace %s {\n    EXPORT void hello();\n}\n",
-                    name);
+                    name_safe.data);
             } else {
-                string_append_fmt(&hdr_content, "#pragma once\n\nnamespace %s {\n    void hello();\n}\n", name);
+                string_append_fmt(&hdr_content, "#pragma once\n\nnamespace %s {\n    void hello();\n}\n", name_safe.data);
             }
             fs_write_file(hdr_path.data, hdr_content.data);
             string_free(&hdr_path);
@@ -71,7 +78,7 @@ static bool create_project_files(const char *dir_path, const char *name, bool is
             String src_content = string_create(NULL);
             string_append_fmt(&src_content,
                 "#include <iostream>\n#include \"%s.hpp\"\n\nnamespace %s {\n    void hello() {\n        std::cout << \"Hello from %s library!\" << std::endl;\n    }\n}\n",
-                name, name, name);
+                name, name_safe.data, name);
             fs_write_file(src_path.data, src_content.data);
             string_free(&src_path);
             string_free(&src_content);
@@ -152,6 +159,7 @@ static bool create_project_files(const char *dir_path, const char *name, bool is
         }
     }
 
+    string_free(&name_safe);
     string_free(&name_upper);
     string_free(&src_dir);
     string_free(&inc_dir);
@@ -589,7 +597,10 @@ bool cmd_check(bool release, bool verbose) {
 
 bool cmd_clean(void) {
     String cwd = string_create(NULL);
-    fs_get_cwd(&cwd);
+    if (!fs_get_cwd(&cwd)) {
+        string_free(&cwd);
+        return false;
+    }
 
     Manifest manifest;
     String manifest_path = string_create(NULL);
@@ -600,8 +611,19 @@ bool cmd_clean(void) {
         return false;
     }
 
+    const char *target = manifest.build.target_dir.data;
+    if (!target || *target == '\0' || strcmp(target, ".") == 0 ||
+        strcmp(target, "/") == 0 || strstr(target, "..") != NULL ||
+        target[0] == '/' || target[0] == '\\') {
+        fprintf(stderr, "error: invalid or unsafe `target_dir` in Cast.toml\n");
+        manifest_free(&manifest);
+        string_free(&cwd);
+        string_free(&manifest_path);
+        return false;
+    }
+
     String target_dir = string_create(NULL);
-    fs_path_join(cwd.data, manifest.build.target_dir.data, &target_dir);
+    fs_path_join(cwd.data, target, &target_dir);
 
     if (fs_exists(target_dir.data)) {
         fs_remove_all(target_dir.data);
