@@ -6,11 +6,11 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![GitHub](https://img.shields.io/badge/github-farhaanaliii%2Fcast-181717.svg)](https://github.com/farhaanaliii/cast)
 
-A modern, fast, Cargo-inspired build tool and package manager for C and C++.
+A Cargo-inspired build tool for C and C++.
 
 </div>
 
-Cast simplifies C and C++ development by bringing Cargo-style project initialization, manifest management, incremental compilation, test runner integration, syntax checking, code formatting, verbose compiler command logging, and machine-readable metadata inspection into a single tool.
+Cast brings Cargo-style project initialization, a manifest, incremental compilation, test running, syntax checking, code formatting, verbose compiler command logging, and machine-readable metadata inspection into a single tool. It is a build tool only: there is no package registry, dependency fetching, or package manager yet.
 
 
 ## Features
@@ -163,6 +163,12 @@ cast run -- arg1 arg2 # Pass arguments to target binary
 
 ### Testing
 
+Smoke test for Cast itself:
+
+```bash
+bash tests/smoke.sh ./build/cast
+```
+
 Place test source files under `tests/`. Cast automatically links test runners as executable binaries against package libraries.
 
 ```bash
@@ -173,7 +179,7 @@ cast test --verbose   # View exact test compilation and linkage commands
 ### Syntax Checking and Formatting
 
 ```bash
-cast check            # Fast syntax verification without linking
+cast check            # Syntax verification without linking
 cast fmt              # Format C/C++ files using clang-format
 cast fmt --check      # Verify formatting compliance
 ```

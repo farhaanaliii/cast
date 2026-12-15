@@ -1,9 +1,14 @@
 /target/
-**/*.rs.bk
+/build/
+compile_commands.json
+tidy_output.txt
+cast
+cast.exe
 *.o
 *.a
 *.so
+*.dll
+*.dylib
 *.out
 .DS_Store
 scratch/
-build

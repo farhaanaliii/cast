@@ -1,0 +1,27 @@
+[package]
+name = "cast"
+version = "0.1.0"
+lang = "c"
+edition = "c17"
+target_type = "bin"
+
+[build]
+compiler = "auto"
+flags = ["-Wall", "-Wextra", "-Wpedantic", "-D_POSIX_C_SOURCE=200809L", "-D_XOPEN_SOURCE=700"]
+cflags = []
+cxxflags = []
+ldflags = []
+include_dirs = ["src"]
+src_dir = "src"
+target_dir = "target"
+libs = []
+
+[profile.debug]
+opt_level = 0
+debug_info = true
+flags = ["-g", "-Og", "-fno-omit-frame-pointer", "-fstack-protector-strong"]
+
+[profile.release]
+opt_level = 3
+debug_info = false
+flags = ["-O3", "-DNDEBUG", "-fstack-protector-strong"]
