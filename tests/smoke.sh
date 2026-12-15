@@ -10,6 +10,8 @@ cd "$work"
 "$cast_bin" new hello --c
 cd hello
 "$cast_bin" build
-"$cast_bin" run | grep -q "Hello, World!"
-"$cast_bin" info --json | grep -q '"package_name": "hello"'
+run_output="$("$cast_bin" run)"
+grep -q "Hello, World!" <<<"$run_output"
+info_output="$("$cast_bin" info --json)"
+grep -q '"package_name": "hello"' <<<"$info_output"
 echo "smoke ok"
