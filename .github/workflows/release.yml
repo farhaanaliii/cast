@@ -38,7 +38,9 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build --config Release
       - name: Smoke test
-        run: bash tests/smoke.sh ./build/cast${{ matrix.os == 'windows-latest' && '.exe' || '' }}
+        run: |
+          if [ "${{ matrix.os }}" = "windows-latest" ]; then export PATH="/mingw64/bin:$PATH"; fi
+          bash tests/smoke.sh ./build/cast${{ matrix.os == 'windows-latest' && '.exe' || '' }}
       - name: Package
         run: |
           mkdir -p dist staging

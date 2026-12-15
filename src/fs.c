@@ -323,17 +323,29 @@ bool fs_which(const char *binary_name, String *out_path) {
     char *dir = strtok_r(path_copy, delim, &saveptr);
 
     while (dir != NULL) {
-        String test_path = string_create(NULL);
-        fs_path_join(dir, binary_name, &test_path);
+#ifdef _WIN32
+        const char *suffixes[] = { "", ".exe" };
+#else
+        const char *suffixes[] = { "" };
+#endif
+        for (size_t i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); i++) {
+            String name = string_create(NULL);
+            string_append_fmt(&name, "%s%s", binary_name, suffixes[i]);
 
-        if (access(test_path.data, X_OK) == 0 && fs_is_file(test_path.data)) {
-            string_append_str(out_path, test_path.data);
+            String test_path = string_create(NULL);
+            fs_path_join(dir, name.data, &test_path);
+            string_free(&name);
+
+            if (access(test_path.data, X_OK) == 0 && fs_is_file(test_path.data)) {
+                string_append_str(out_path, test_path.data);
+                string_free(&test_path);
+                free(path_copy);
+                return true;
+            }
+
             string_free(&test_path);
-            free(path_copy);
-            return true;
         }
 
-        string_free(&test_path);
         dir = strtok_r(NULL, delim, &saveptr);
     }
 
