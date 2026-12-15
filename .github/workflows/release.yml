@@ -1,0 +1,75 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            archive: tar.gz
+          - os: windows-latest
+            target: x86_64-pc-windows-gnu
+            archive: zip
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            archive: tar.gz
+    defaults:
+      run:
+        shell: ${{ matrix.os == 'windows-latest' && 'msys2 {0}' || 'bash' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up MinGW
+        if: matrix.os == 'windows-latest'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja zip
+      - name: Build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release
+      - name: Smoke test
+        run: bash tests/smoke.sh ./build/cast${{ matrix.os == 'windows-latest' && '.exe' || '' }}
+      - name: Package
+        run: |
+          mkdir -p dist staging
+          if [ "${{ matrix.os }}" = "windows-latest" ]; then
+            cp build/cast.exe staging/
+            cp README.md LICENSE staging/
+            (cd staging && zip -r ../dist/cast-${{ matrix.target }}.zip .)
+          else
+            cp build/cast staging/
+            cp README.md LICENSE staging/
+            tar -czf dist/cast-${{ matrix.target }}.tar.gz -C staging .
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cast-${{ matrix.target }}
+          path: dist/*
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: cd dist && sha256sum cast-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" dist/* \
+            --repo "${{ github.repository }}" \
+            --title "Cast ${{ github.ref_name }}" \
+            --generate-notes
