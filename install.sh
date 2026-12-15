@@ -2,7 +2,7 @@
 set -eu
 
 repo="${CAST_REPO:-farhaanaliii/cast}"
-version="${CAST_VERSION:-latest}"
+version="${CAST_VERSION:-v0.1.0-beta.1}"
 install_dir="${CAST_INSTALL_DIR:-$HOME/.local/bin}"
 
 os="$(uname -s)"

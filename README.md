@@ -43,7 +43,7 @@ Windows (PowerShell):
 irm https://raw.githubusercontent.com/farhaanaliii/cast/main/install.ps1 | iex
 ```
 
-The installers download the latest GitHub Release build for your platform, verify its SHA-256 checksum against `SHA256SUMS.txt`, and install `cast` to `~/.local/bin` (Linux/macOS) or `%USERPROFILE%\.local\bin` (Windows). Prebuilt builds are available once the first release is published. Pin a version with `CAST_VERSION=v0.1.0`, or change the install directory with `CAST_INSTALL_DIR`.
+Cast is currently beta (`0.1.0-beta.1`), not stable yet. The installers download that pinned GitHub prerelease build for your platform, verify its SHA-256 checksum against `SHA256SUMS.txt`, and install `cast` to `~/.local/bin` (Linux/macOS) or `%USERPROFILE%\.local\bin` (Windows). Prebuilt builds are available once the first release is published. Pin a version with `CAST_VERSION=v0.1.0-beta.1`, or change the install directory with `CAST_INSTALL_DIR`.
 
 Release archives can also be downloaded manually from [GitHub Releases](https://github.com/farhaanaliii/cast/releases), with checksums in `SHA256SUMS.txt`.
 

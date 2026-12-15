@@ -1,6 +1,6 @@
 [package]
 name = "cast"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 lang = "c"
 edition = "c17"
 target_type = "bin"

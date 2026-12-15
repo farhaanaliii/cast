@@ -39,7 +39,7 @@ int main(int argc, char **argv) {
             print_main_help();
             return 0;
         } else if (strcmp(argv[i], "-V") == 0 || strcmp(argv[i], "--version") == 0) {
-            printf("cast 0.1.0\n");
+            printf("cast 0.1.0-beta.1\n");
             return 0;
         } else if (argv[i][0] != '-') {
             cmd_index = i;

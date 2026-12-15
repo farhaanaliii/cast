@@ -1,7 +1,7 @@
 $ErrorActionPreference = "Stop"
 
 $Repo = if ($env:CAST_REPO) { $env:CAST_REPO } else { "farhaanaliii/cast" }
-$Version = if ($env:CAST_VERSION) { $env:CAST_VERSION } else { "latest" }
+$Version = if ($env:CAST_VERSION) { $env:CAST_VERSION } else { "v0.1.0-beta.1" }
 $InstallDir = if ($env:CAST_INSTALL_DIR) { $env:CAST_INSTALL_DIR } else { "$env:USERPROFILE\.local\bin" }
 $Asset = "cast-x86_64-pc-windows-gnu.zip"
 
