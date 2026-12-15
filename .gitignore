@@ -12,3 +12,5 @@ cast.exe
 *.out
 .DS_Store
 scratch/
+/dist/
+/staging/
