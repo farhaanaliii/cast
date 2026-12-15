@@ -52,14 +52,14 @@ if(CMAKE_BUILD_TYPE STREQUAL "Release")
         -O2
         -DNDEBUG
         -fstack-protector-strong
-        $<$<NOT:$<BOOL:${WIN32}>>:-fstack-clash-protection>
-        -D_FORTIFY_SOURCE=2
-        $<$<NOT:$<BOOL:${WIN32}>>:-fPIE>
+        $<$<PLATFORM_ID:Linux>:-fstack-clash-protection>
+        $<$<NOT:$<PLATFORM_ID:Darwin>>:-D_FORTIFY_SOURCE=2>
+        $<$<PLATFORM_ID:Linux>:-fPIE>
         -fvisibility=hidden
         -flto
         -fno-strict-aliasing
     )
-    if(NOT WIN32)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_link_options(cast PRIVATE
             -pie
             -Wl,-z,relro
@@ -67,6 +67,8 @@ if(CMAKE_BUILD_TYPE STREQUAL "Release")
             -Wl,-z,noexecstack
             -flto
         )
+    elseif(WIN32)
+        target_link_options(cast PRIVATE -flto -static -static-libgcc)
     else()
         target_link_options(cast PRIVATE -flto)
     endif()
@@ -80,11 +82,11 @@ else()
         -fstack-protector-all
         -D_FORTIFY_SOURCE=1
         -D_GLIBCXX_DEBUG
-        $<$<NOT:$<BOOL:${WIN32}>>:-fsanitize=address,undefined,leak>
-        $<$<BOOL:${WIN32}>:-fsanitize=address,undefined>
+        $<$<PLATFORM_ID:Linux>:-fsanitize=address,undefined,leak>
+        $<$<NOT:$<PLATFORM_ID:Linux>>:-fsanitize=address,undefined>
         -fno-sanitize-recover=all
     )
-    if(NOT WIN32)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_link_options(cast PRIVATE
             -fsanitize=address,undefined,leak
         )
