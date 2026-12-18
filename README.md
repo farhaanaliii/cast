@@ -26,7 +26,7 @@ Cast brings Cargo-style project initialization, a manifest, incremental and para
 - **Incremental Compilation**: Compiler depfiles track exact header dependencies, so a header change recompiles only its dependents. A build fingerprint covers the manifest, flags, compiler, and profile, so configuration changes recompile and relink instead of going stale.
 - **Parallel Compilation**: Sources compile in parallel by default, using the CPU count. Pass `-j N` or `--jobs N` to control it, and `-j1` for exact sequential builds.
 - **Dependencies**: Depend on other Cast library projects by path, on git repositories by tag or pinned rev, or on exact versions from a registry index (a public index is coming soon), including transitive dependencies. System libraries link through `libs`, and pkg-config packages through `pkg_config`.
-- **Recipes**: Upstream C and C++ trees that do not follow the Cast layout build as-is through a recipe: language, edition, target type, exact sources or exclude, include dirs, defines, flags, libs, and pkg-config.
+- **Recipes**: Upstream C and C++ trees that do not follow the Cast layout build as-is through a recipe: language, edition, target type, exact sources or exclude, include dirs, defines, flags, libs, and pkg-config. Generic primitives cover harder trees: append-only platform sections, a generated file written from recipe lines, and recipe dependencies on other registry packages.
 - **Lockfile and Update**: `Cast.lock` pins the exact rev and recipe hash of every git and registry dependency. `cast update` moves movable dependencies to their newest allowed version or tag, and `--offline` builds from the cache only.
 - **Source Selection**: Declare an exact `sources` list, or keep discovery under `src_dir` and drop files or directories with `exclude`. Existing project layouts build without restructuring.
 - **Strict CLI**: Unknown flags, unknown subcommands, and extra arguments fail with a plain error. Every subcommand has help through `cast help <command>` and `cast <command> --help`.
@@ -218,7 +218,7 @@ libs = []
 pkg_config = []
 ```
 
-Recipe fields are `lang`, `edition`, `target_type`, `sources`, `exclude`, `include_dirs`, `defines`, `flags`, `libs`, and `pkg_config`. They are optional as a group: if any recipe field is present, `lang`, `edition`, and `target_type` are all required, so a partial recipe fails plain instead of defaulting. `sources` and `exclude` follow the source selection rules below and cannot combine; paths are relative to the dependency checkout root and cannot escape it. `defines` entries become `-D<entry>` compile flags and `flags` are raw compile flags. When `include_dirs` is omitted from a recipe, the checkout root is exposed. Unknown keys, wrong types, and empty strings fail with line numbers.
+Recipe fields are `lang`, `edition`, `target_type`, `sources`, `exclude`, `include_dirs`, `defines`, `flags`, `libs`, `pkg_config`, and `depends`. They are optional as a group: if any recipe field is present, `lang`, `edition`, and `target_type` are all required, so a partial recipe fails plain instead of defaulting. `sources` and `exclude` follow the source selection rules below and cannot combine; paths are relative to the dependency checkout root and cannot escape it. `defines` entries become `-D<entry>` compile flags and `flags` are raw compile flags. When `include_dirs` is omitted from a recipe, the checkout root is exposed. Unknown keys, wrong types, and empty strings fail with line numbers.
 
 Recipe priority when building a dependency:
 
@@ -226,6 +226,45 @@ Recipe priority when building a dependency:
 2. The recipe from the registry index entry.
 3. A native `Cast.toml` inside the dependency tree. Its package name must match the dependency name.
 4. None of these: a plain error naming the dependency and what is missing. Cast never guesses a layout and never runs build scripts; a dependency only compiles the sources its recipe or native manifest names.
+
+### Generic recipe primitives
+
+Three primitives cover projects that a flat recipe cannot, without Cast knowing anything about a specific project. They work the same in a consumer recipe and in an index entry, and the index still holds exactly one file per package.
+
+Platform appends add per-OS sources, defines, libs, include dirs, and generated lines. They only append, never override. The only platform names are `windows`, `linux`, and `macos`; anything else, and any other key, fails with a line number:
+
+```toml
+[dependencies.example.platforms.windows]
+sources = ["src/win.c"]
+libs = ["ws2_32"]
+
+[dependencies.example.platforms.linux]
+sources = ["src/unix.c"]
+libs = ["dl", "pthread"]
+```
+
+In an index entry the same sections are `[versions.platforms.windows]` and so on, after the `[[versions]]` entry they belong to.
+
+A generated file covers config headers and similar files that upstream build systems normally produce by probing. The recipe lists opaque lines; Cast writes them, in order, to the named file under `target/<profile>/generated/` before compiling, puts that directory first on the include path, and exposes it to consumers. Nothing is stored anywhere else, and the lines are part of the recipe hash and build fingerprint, so editing them rebuilds:
+
+```toml
+[dependencies.example.generate]
+file = "config.h"
+lines = ["#define HAVE_SOCKET 1", "#define SIZEOF_OFF_T 8"]
+
+[dependencies.example.platforms.windows]
+generate_lines = ["#define HAVE_WINSOCK2_H 1"]
+```
+
+The file name must be a safe relative path. Platform `generate_lines` append after the base lines and need a generate section.
+
+Recipe dependencies let one registry package depend on others from the same registry:
+
+```toml
+depends = ["mbedtls"]
+```
+
+They resolve transitively, pin in `Cast.lock` like any other package, link after the package that needs them, and a cycle or a name resolving two ways fails plain naming both sides. `depends` is only for registry dependencies; a git dependency recipe cannot set it. There is still no version solver: a recipe dependency uses the locked version when present, otherwise the newest index version, and `cast update` moves it like any other registry dependency.
 
 ### Registries
 
@@ -296,7 +335,7 @@ rev = "<full commit hash>"
 recipe_hash = "<hash of the canonical recipe fields>"
 ```
 
-Git dependencies use `source = "git"` and omit `version`; rev dependencies omit `tag`. The recipe hash covers lang, edition, target type, sources, exclude, include dirs, defines, flags, libs, and pkg_config in canonical order. A build with a lock present verifies the exact rev and recipe hash; any mismatch, a moved tag, an edited recipe, or a lock entry that no longer matches the manifest fails plain and tells you to run `cast update`. The same dependency name resolving to two different sources or revs in one graph fails plain, naming both. No silent pick.
+Git dependencies use `source = "git"` and omit `version`; rev dependencies omit `tag`. The recipe hash covers lang, edition, target type, sources, exclude, include dirs, defines, flags, libs, pkg_config, depends, the generated file and its lines, and every platform append in canonical order. `cast update` accepts a recipe-hash-only change and rewrites the lock. A build with a lock present verifies the exact rev and recipe hash; any mismatch, a moved tag, an edited recipe, or a lock entry that no longer matches the manifest fails plain and tells you to run `cast update`. The same dependency name resolving to two different sources or revs in one graph fails plain, naming both. No silent pick.
 
 ### Updating
 
