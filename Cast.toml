@@ -17,6 +17,9 @@ target_dir = "target"
 libs = []
 pkg_config = []
 
+[platforms.macos]
+flags = ["-D_DARWIN_C_SOURCE"]
+
 [profile.debug]
 opt_level = 0
 debug_info = true

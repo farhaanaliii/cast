@@ -36,25 +36,52 @@ DEFINES=(
     -D_XOPEN_SOURCE=700
 )
 
+# _POSIX_C_SOURCE/_XOPEN_SOURCE hide Darwin fields such as
+# st_mtimespec; _DARWIN_C_SOURCE re-exposes them on macOS.
+if [ "$(uname -s)" = "Darwin" ]; then
+    DEFINES+=(-D_DARWIN_C_SOURCE)
+fi
+
 if [ "$RELEASE" -eq 1 ]; then
-    PROFILE_FLAGS=(
-        -O2 -DNDEBUG
-        -fstack-protector-strong -fstack-clash-protection
-        -D_FORTIFY_SOURCE=2
-        -fPIE -fvisibility=hidden -flto
-        -fno-strict-aliasing
-    )
-    LINK_FLAGS=(-pie -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack -flto)
+    if [ "$(uname -s)" = "Darwin" ]; then
+        PROFILE_FLAGS=(
+            -O2 -DNDEBUG
+            -fstack-protector-strong
+            -fvisibility=hidden -flto
+            -fno-strict-aliasing
+        )
+        LINK_FLAGS=(-flto)
+    else
+        PROFILE_FLAGS=(
+            -O2 -DNDEBUG
+            -fstack-protector-strong -fstack-clash-protection
+            -D_FORTIFY_SOURCE=2
+            -fPIE -fvisibility=hidden -flto
+            -fno-strict-aliasing
+        )
+        LINK_FLAGS=(-pie -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack -flto)
+    fi
     OUT=cast
 else
-    PROFILE_FLAGS=(
-        -Og -g3 -fno-omit-frame-pointer
-        -fstack-protector-all
-        -D_FORTIFY_SOURCE=1 -D_GLIBCXX_DEBUG
-        -fsanitize=address,undefined,leak
-        -fno-sanitize-recover=all
-    )
-    LINK_FLAGS=(-fsanitize=address,undefined,leak)
+    if [ "$(uname -s)" = "Darwin" ]; then
+        PROFILE_FLAGS=(
+            -Og -g3 -fno-omit-frame-pointer
+            -fstack-protector-all
+            -D_GLIBCXX_DEBUG
+            -fsanitize=address,undefined
+            -fno-sanitize-recover=all
+        )
+        LINK_FLAGS=(-fsanitize=address,undefined)
+    else
+        PROFILE_FLAGS=(
+            -Og -g3 -fno-omit-frame-pointer
+            -fstack-protector-all
+            -D_FORTIFY_SOURCE=1 -D_GLIBCXX_DEBUG
+            -fsanitize=address,undefined,leak
+            -fno-sanitize-recover=all
+        )
+        LINK_FLAGS=(-fsanitize=address,undefined,leak)
+    fi
     OUT=cast
 fi
 
