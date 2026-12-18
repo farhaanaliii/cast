@@ -1,0 +1,49 @@
+name: Bug report
+description: Something in Cast does not work as documented
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. A minimal reproduction gets this fixed fastest.
+        For security issues, do not use this form - see SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: Cast version
+      description: Output of `cast --version`
+      placeholder: "cast 0.1.0-beta.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Linux
+        - Windows
+        - macOS
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command and output
+      description: The exact command you ran and the full output, including errors
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: manifest
+    attributes:
+      label: Minimal Cast.toml
+      description: The smallest manifest that reproduces the problem
+      render: toml
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+      description: What you expected to happen instead
+    validations:
+      required: true
