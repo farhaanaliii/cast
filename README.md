@@ -242,12 +242,12 @@ registry = "example"
 
 A `version` without a `registry`, or a registry that is not declared, is a plain error. A recipe in your manifest still wins over the index recipe.
 
-The index repository holds one file per package at `index/<name>.toml`. The format is `name`, `upstream`, and `mirror` at the top, then one `[[versions]]` array-of-tables entry per version, newest last:
+The index repository holds one file per package at `index/<name>.toml`. The format is `name`, `upstream`, and `git` at the top, then one `[[versions]]` array-of-tables entry per version, newest last:
 
 ```toml
 name = "cjson"
 upstream = "https://github.com/DaveGamble/cJSON"
-mirror = "https://github.com/DaveGamble/cJSON"
+git = "https://github.com/DaveGamble/cJSON"
 
 [[versions]]
 version = "1.7.19"
@@ -263,9 +263,9 @@ libs = []
 pkg_config = []
 ```
 
-Cast clones from `mirror`, never straight from `upstream`, so a deleted or moved upstream cannot break consumers. `rev` pins the exact commit and the tag must resolve to it; a tag alone is never trusted. A native Cast package omits the recipe fields and Cast uses its `Cast.toml`. Index entries are validated strictly, with line numbers, when read.
+Cast clones from `git`, which normally points straight at the upstream repository, because recipes never need a mirror clone. `upstream` is where update checks watch for new tags. `rev` pins the exact commit and the tag must resolve to it; a tag alone is never trusted. A native Cast package omits the recipe fields and Cast uses its `Cast.toml`. Index entries are validated strictly, with line numbers, when read.
 
-Everything is private by default: the index, the mirrors, and your projects stay private unless you decide otherwise per repository. Cast stores no credentials and reads none. Clones use system `git`, so authentication is whatever git already has: credential store, SSH keys, or CI tokens. Git runs non-interactive, so a missing credential fails plain and fast instead of prompting and hanging. URLs containing credentials are rejected, so tokens never land in manifests, lockfiles, index entries, or logs.
+Cast stores no credentials and reads none. Clones use system `git`, so authentication is whatever git already has: credential store, SSH keys, or CI tokens. Git runs non-interactive, so a missing credential fails plain and fast instead of prompting and hanging. URLs containing credentials are rejected, so tokens never land in manifests, lockfiles, index entries, or logs.
 
 ### Cache and offline builds
 
