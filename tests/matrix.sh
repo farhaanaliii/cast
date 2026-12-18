@@ -474,6 +474,416 @@ else
     fail "old index mirror field rejected"
 fi
 
+# Registry entries set tag, rev, or both. A rev-only entry pins a
+# full commit hash with no tag anywhere upstream.
+index_fixture() {
+    fixture_dir="$1"
+    fixture_name="$2"
+    fixture_upstream="$3"
+    fixture_git="$4"
+    shift 4
+    mkdir -p "$fixture_dir/index"
+    {
+        printf 'name = "%s"\nupstream = "%s"\ngit = "%s"\n\n' "$fixture_name" "$(winpath "$fixture_upstream")" "$(winpath "$fixture_git")"
+        for fixture_line in "$@"; do
+            printf '%s\n' "$fixture_line"
+        done
+    } > "$fixture_dir/index/$fixture_name.toml"
+    git init -q "$fixture_dir"
+    git_fixture_commit "$fixture_dir" "index"
+}
+registry_app() {
+    app_name="$1"
+    app_dep="$2"
+    app_version="$3"
+    app_registry="$4"
+    app_index="$5"
+    app_main="$6"
+    "$cast_bin" new "$app_name" --c >"$log" 2>&1
+    printf '%s\n' "$app_main" > "$work/$app_name/src/main.c"
+    printf '\n[registries]\n%s = "%s"\n\n[dependencies.%s]\nversion = "%s"\nregistry = "%s"\n' "$app_registry" "$(winpath "$app_index")" "$app_dep" "$app_version" "$app_registry" >> "$work/$app_name/Cast.toml"
+}
+rev_main='#include <stdio.h>
+#include "rev.h"
+int main(void) { printf("rev=%d\n", rev_value()); return 0; }'
+bar_main='#include <stdio.h>
+#include "bar.h"
+int main(void) { printf("bar=%d\n", bar_value()); return 0; }'
+
+mkdir -p "$work/revlib-src"
+printf '#pragma once\nint rev_value(void);\n' > "$work/revlib-src/rev.h"
+printf '#include "rev.h"\nint rev_value(void) { return 11; }\n' > "$work/revlib-src/rev.c"
+git init -q "$work/revlib-src"
+git_fixture_commit "$work/revlib-src" "rev v1"
+git clone -q --bare "$work/revlib-src" "$work/revlib.git"
+printf '#include "rev.h"\nint rev_value(void) { return 12; }\n' > "$work/revlib-src/rev.c"
+git_fixture_commit "$work/revlib-src" "rev v2"
+git -C "$work/revlib-src" push -q "$work/revlib.git" HEAD
+revlib_rev1="$(git -C "$work/revlib.git" rev-parse 'HEAD~1')"
+revlib_rev2="$(git -C "$work/revlib.git" rev-parse 'HEAD')"
+if [ -z "$(git -C "$work/revlib.git" tag --list)" ]; then
+    pass "rev-only fixture upstream has no tags"
+else
+    fail "rev-only fixture upstream has no tags"
+fi
+
+index_fixture "$work/index-revonly" revlib "$work/revlib-src" "$work/revlib.git" \
+    '[[versions]]' \
+    'version = "0.1.0-beta.1"' \
+    "rev = \"$revlib_rev1\"" \
+    'lang = "c"' \
+    'edition = "c99"' \
+    'target_type = "staticlib"' \
+    'sources = ["rev.c"]' \
+    'include_dirs = ["."]'
+registry_app revonlyapp revlib "0.1.0-beta.1" revonly "$work/index-revonly" "$rev_main"
+check_output_contains "rev-only beta registry entry builds and runs" "rev=11" sh -c "cd '$work/revonlyapp' && CAST_HOME='$reg_home' '$cast_bin' run"
+if grep -q 'source = "registry+revonly"' "$work/revonlyapp/Cast.lock" && grep -q 'version = "0.1.0-beta.1"' "$work/revonlyapp/Cast.lock" && grep -q "rev = \"$revlib_rev1\"" "$work/revonlyapp/Cast.lock" && ! grep -q '^tag =' "$work/revonlyapp/Cast.lock"; then
+    pass "lockfile records rev-only entry rev with no tag"
+else
+    fail "lockfile records rev-only entry rev with no tag"
+fi
+check "rev-only clean before offline rebuild" sh -c "cd '$work/revonlyapp' && CAST_HOME='$reg_home' '$cast_bin' clean"
+check_output_contains "rev-only offline rebuild uses cache" "rev=11" sh -c "cd '$work/revonlyapp' && CAST_HOME='$reg_home' '$cast_bin' run --offline"
+if (cd "$work/revonlyapp" && CAST_HOME="$(winpath "$work/empty-home-rev")" "$cast_bin" build --offline) >"$log" 2>&1; then
+    fail "rev-only offline missing cache fails plain (expected failure, got success)"
+elif grep -q "revlib" "$log" && grep -q "not in the cache" "$log"; then
+    pass "rev-only offline missing cache fails plain"
+else
+    fail "rev-only offline missing cache fails plain"
+fi
+printf '\n[[versions]]\nversion = "0.1.0"\nrev = "%s"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["rev.c"]\ninclude_dirs = ["."]\n' "$revlib_rev2" >> "$work/index-revonly/index/revlib.toml"
+git_fixture_commit "$work/index-revonly" "index rev 0.1.0"
+check_output_contains "update moves rev-only beta entry to release" "Updating revlib 0.1.0-beta.1 -> 0.1.0" sh -c "cd '$work/revonlyapp' && CAST_HOME='$reg_home' '$cast_bin' update revlib"
+check_output_contains "run after rev-only update" "rev=12" sh -c "cd '$work/revonlyapp' && CAST_HOME='$reg_home' '$cast_bin' run"
+if grep -q "rev = \"$revlib_rev2\"" "$work/revonlyapp/Cast.lock" && ! grep -q '^tag =' "$work/revonlyapp/Cast.lock"; then
+    pass "lockfile follows rev-only update with no tag"
+else
+    fail "lockfile follows rev-only update with no tag"
+fi
+cp "$work/revonlyapp/Cast.lock" "$work/revonlyapp.lock.bak"
+sed -i.bak "s/rev = \"$revlib_rev2\"/rev = \"$revlib_rev1\"/" "$work/revonlyapp/Cast.lock" && rm -f "$work/revonlyapp/Cast.lock.bak"
+if (cd "$work/revonlyapp" && CAST_HOME="$reg_home" "$cast_bin" build) >"$log" 2>&1; then
+    fail "tampered rev-only lockfile rejected (expected failure, got success)"
+elif grep -q "does not match Cast.lock" "$log"; then
+    pass "tampered rev-only lockfile rejected"
+else
+    fail "tampered rev-only lockfile rejected"
+fi
+cp "$work/revonlyapp.lock.bak" "$work/revonlyapp/Cast.lock"
+
+# Native Cast.toml package through a rev-only entry, no recipe
+natlib_rev="$(git -C "$work/natlib.git" rev-parse 'HEAD')"
+index_fixture "$work/index-natrev" natlib "$work/natlib" "$work/natlib.git" \
+    '[[versions]]' \
+    'version = "0.1.0"' \
+    "rev = \"$natlib_rev\""
+registry_app natrevapp natlib "0.1.0" natrev "$work/index-natrev" '#include <stdio.h>
+#include "natlib.h"
+int main(void) { printf("nat=%d\n", nat_value()); return 0; }'
+check_output_contains "native rev-only registry entry builds and runs" "nat=5" sh -c "cd '$work/natrevapp' && CAST_HOME='$reg_home' '$cast_bin' run"
+check_output_contains "native rev-only offline rebuild uses cache" "nat=5" sh -c "cd '$work/natrevapp' && CAST_HOME='$reg_home' '$cast_bin' clean >/dev/null && CAST_HOME='$reg_home' '$cast_bin' run --offline"
+
+# Uppercase full hash is the same rev, lock records it lowercase
+revlib_rev1_upper="$(printf '%s' "$revlib_rev1" | tr 'a-f' 'A-F')"
+index_fixture "$work/index-upper" revlib "$work/revlib-src" "$work/revlib.git" \
+    '[[versions]]' \
+    'version = "0.1.0-beta.1"' \
+    "rev = \"$revlib_rev1_upper\"" \
+    'lang = "c"' \
+    'edition = "c99"' \
+    'target_type = "staticlib"' \
+    'sources = ["rev.c"]' \
+    'include_dirs = ["."]'
+registry_app upperapp revlib "0.1.0-beta.1" upper "$work/index-upper" "$rev_main"
+check_output_contains "uppercase rev-only entry builds and runs" "rev=11" sh -c "cd '$work/upperapp' && CAST_HOME='$reg_home' '$cast_bin' run"
+if grep -q "rev = \"$revlib_rev1\"" "$work/upperapp/Cast.lock"; then
+    pass "lockfile records uppercase rev lowercase"
+else
+    fail "lockfile records uppercase rev lowercase"
+fi
+
+# Tag-only entry resolves the tag and locks the resolved rev
+index_fixture "$work/index-tagonly" reglib "$work/reglib-src" "$work/reglib.git" \
+    '[[versions]]' \
+    'version = "2.0.0"' \
+    'tag = "v2.0.0"' \
+    'lang = "c"' \
+    'edition = "c99"' \
+    'target_type = "staticlib"' \
+    'sources = ["bar.c"]' \
+    'include_dirs = ["."]'
+registry_app tagonlyapp reglib "2.0.0" tagonly "$work/index-tagonly" "$bar_main"
+check_output_contains "tag-only registry entry builds and runs" "bar=7" sh -c "cd '$work/tagonlyapp' && CAST_HOME='$reg_home' '$cast_bin' run"
+if grep -q 'tag = "v2.0.0"' "$work/tagonlyapp/Cast.lock" && grep -q "rev = \"$reglib_rev1\"" "$work/tagonlyapp/Cast.lock"; then
+    pass "lockfile records tag-only entry tag and resolved rev"
+else
+    fail "lockfile records tag-only entry tag and resolved rev"
+fi
+check_output_contains "tag-only rebuild with lock runs" "bar=7" sh -c "cd '$work/tagonlyapp' && CAST_HOME='$reg_home' '$cast_bin' run"
+check_output_contains "tag-only offline rebuild uses cache" "bar=7" sh -c "cd '$work/tagonlyapp' && CAST_HOME='$reg_home' '$cast_bin' clean >/dev/null && CAST_HOME='$reg_home' '$cast_bin' run --offline"
+
+# Tag and rev together, agreeing, exactly as before
+index_fixture "$work/index-both" reglib "$work/reglib-src" "$work/reglib.git" \
+    '[[versions]]' \
+    'version = "2.1.0"' \
+    'tag = "v2.1.0"' \
+    "rev = \"$reglib_rev2\"" \
+    'lang = "c"' \
+    'edition = "c99"' \
+    'target_type = "staticlib"' \
+    'sources = ["bar.c"]' \
+    'include_dirs = ["."]'
+registry_app bothapp reglib "2.1.0" both "$work/index-both" "$bar_main"
+check_output_contains "tag and rev agreeing entry builds and runs" "bar=8" sh -c "cd '$work/bothapp' && CAST_HOME='$reg_home' '$cast_bin' run"
+if grep -q 'tag = "v2.1.0"' "$work/bothapp/Cast.lock" && grep -q "rev = \"$reglib_rev2\"" "$work/bothapp/Cast.lock"; then
+    pass "lockfile records agreeing tag and rev"
+else
+    fail "lockfile records agreeing tag and rev"
+fi
+
+# An entry gaining or dropping its tag is accepted by explicit update
+sed -i.bak "s/^tag = \"v2.0.0\"/tag = \"v2.0.0\"\\
+rev = \"$reglib_rev1\"/" "$work/index-tagonly/index/reglib.toml" && rm -f "$work/index-tagonly/index/reglib.toml.bak"
+git_fixture_commit "$work/index-tagonly" "index tag and rev"
+check "update accepts tag-only entry gaining rev" sh -c "cd '$work/tagonlyapp' && CAST_HOME='$reg_home' '$cast_bin' update reglib"
+check_output_contains "run after tag-only entry gains rev" "bar=7" sh -c "cd '$work/tagonlyapp' && CAST_HOME='$reg_home' '$cast_bin' run"
+sed -i.bak '/^tag = "v2.1.0"$/d' "$work/index-both/index/reglib.toml" && rm -f "$work/index-both/index/reglib.toml.bak"
+git_fixture_commit "$work/index-both" "index rev only"
+check "update accepts entry dropping tag" sh -c "cd '$work/bothapp' && CAST_HOME='$reg_home' '$cast_bin' update reglib"
+check_output_contains "run after entry drops tag" "bar=8" sh -c "cd '$work/bothapp' && CAST_HOME='$reg_home' '$cast_bin' run"
+if grep -q "rev = \"$reglib_rev2\"" "$work/bothapp/Cast.lock" && ! grep -q '^tag =' "$work/bothapp/Cast.lock"; then
+    pass "lockfile drops tag after entry drops tag"
+else
+    fail "lockfile drops tag after entry drops tag"
+fi
+
+# A moved tag is fetched and accepted only by explicit update
+mkdir -p "$work/taglib-src"
+printf '#pragma once\nint tag_value(void);\n' > "$work/taglib-src/tag.h"
+printf '#include "tag.h"\nint tag_value(void) { return 31; }\n' > "$work/taglib-src/tag.c"
+git init -q "$work/taglib-src"
+git_fixture_commit "$work/taglib-src" "tag v1"
+git -C "$work/taglib-src" tag v1.0.0
+git clone -q --bare "$work/taglib-src" "$work/taglib.git"
+index_fixture "$work/index-tagmove" taglib "$work/taglib-src" "$work/taglib.git" \
+    '[[versions]]' \
+    'version = "1.0.0"' \
+    'tag = "v1.0.0"' \
+    'lang = "c"' \
+    'edition = "c99"' \
+    'target_type = "staticlib"' \
+    'sources = ["tag.c"]' \
+    'include_dirs = ["."]'
+registry_app tagmoveapp taglib "1.0.0" tagmove "$work/index-tagmove" '#include <stdio.h>
+#include "tag.h"
+int main(void) { printf("tag=%d\n", tag_value()); return 0; }'
+check_output_contains "tag-only entry before tag moves" "tag=31" sh -c "cd '$work/tagmoveapp' && CAST_HOME='$reg_home' '$cast_bin' run"
+printf '#include "tag.h"\nint tag_value(void) { return 32; }\n' > "$work/taglib-src/tag.c"
+git_fixture_commit "$work/taglib-src" "tag v1 moved"
+git -C "$work/taglib-src" tag -f v1.0.0
+git -C "$work/taglib-src" push -q --force "$work/taglib.git" HEAD refs/tags/v1.0.0
+taglib_rev2="$(git -C "$work/taglib.git" rev-parse 'v1.0.0^{commit}')"
+check "update fetches and accepts moved tag" sh -c "cd '$work/tagmoveapp' && CAST_HOME='$reg_home' '$cast_bin' update taglib"
+check_output_contains "run after moved tag update" "tag=32" sh -c "cd '$work/tagmoveapp' && CAST_HOME='$reg_home' '$cast_bin' run"
+if grep -q "rev = \"$taglib_rev2\"" "$work/tagmoveapp/Cast.lock"; then
+    pass "lockfile follows moved tag rev"
+else
+    fail "lockfile follows moved tag rev"
+fi
+
+printf '#include "tag.h"\nint tag_value(void) { return 33; }\n' > "$work/taglib-src/tag.c"
+git_fixture_commit "$work/taglib-src" "tag v1 moved again"
+git -C "$work/taglib-src" tag -f v1.0.0
+git -C "$work/taglib-src" push -q --force "$work/taglib.git" HEAD refs/tags/v1.0.0
+registry_app tagmoveapp2 taglib "1.0.0" tagmove "$work/index-tagmove" '#include <stdio.h>
+#include "tag.h"
+int main(void) { printf("tag=%d\n", tag_value()); return 0; }'
+check "second app update refreshes moved tag cache" sh -c "cd '$work/tagmoveapp2' && CAST_HOME='$reg_home' '$cast_bin' run >/dev/null && CAST_HOME='$reg_home' '$cast_bin' update taglib"
+if (cd "$work/tagmoveapp" && CAST_HOME="$reg_home" "$cast_bin" build) >"$log" 2>&1; then
+    fail "build rejects tag moved past lock (expected failure, got success)"
+elif grep -q "does not match Cast.lock" "$log" && grep -q "now resolves to rev" "$log"; then
+    pass "build rejects tag moved past lock"
+else
+    fail "build rejects tag moved past lock"
+fi
+
+# Strict entry failures, each with its plain error and no lockfile
+index_fixture "$work/index-disagree" reglib "$work/reglib-src" "$work/reglib.git" \
+    '[[versions]]' \
+    'version = "2.0.0"' \
+    'tag = "v2.0.0"' \
+    "rev = \"$reglib_rev2\"" \
+    'lang = "c"' \
+    'edition = "c99"' \
+    'target_type = "staticlib"' \
+    'sources = ["bar.c"]' \
+    'include_dirs = ["."]'
+registry_app disagreeapp reglib "2.0.0" disagree "$work/index-disagree" "$bar_main"
+if (cd "$work/disagreeapp" && CAST_HOME="$reg_home" "$cast_bin" build) >"$log" 2>&1; then
+    fail "tag and rev disagreeing rejected (expected failure, got success)"
+elif grep -q "index pins rev $reglib_rev2" "$log" && [ ! -f "$work/disagreeapp/Cast.lock" ]; then
+    pass "tag and rev disagreeing rejected with no lockfile"
+else
+    fail "tag and rev disagreeing rejected with no lockfile"
+fi
+
+index_fixture "$work/index-neither" revlib "$work/revlib-src" "$work/revlib.git" \
+    '[[versions]]' \
+    'version = "1.0.0"' \
+    'lang = "c"' \
+    'edition = "c99"' \
+    'target_type = "staticlib"' \
+    'sources = ["rev.c"]' \
+    'include_dirs = ["."]'
+registry_app neitherapp revlib "1.0.0" neither "$work/index-neither" "$rev_main"
+if (cd "$work/neitherapp" && CAST_HOME="$reg_home" "$cast_bin" build) >"$log" 2>&1; then
+    fail "entry with neither tag nor rev rejected (expected failure, got success)"
+elif grep -q 'must set `tag`, `rev`, or both' "$log" && [ ! -f "$work/neitherapp/Cast.lock" ]; then
+    pass "entry with neither tag nor rev rejected with no lockfile"
+else
+    fail "entry with neither tag nor rev rejected with no lockfile"
+fi
+
+index_fixture "$work/index-shortrev" revlib "$work/revlib-src" "$work/revlib.git" \
+    '[[versions]]' \
+    'version = "1.0.0"' \
+    "rev = \"${revlib_rev1%?????????????????????????????????}\"" \
+    'lang = "c"' \
+    'edition = "c99"' \
+    'target_type = "staticlib"' \
+    'sources = ["rev.c"]' \
+    'include_dirs = ["."]'
+registry_app shortrevapp revlib "1.0.0" shortrev "$work/index-shortrev" "$rev_main"
+if (cd "$work/shortrevapp" && CAST_HOME="$reg_home" "$cast_bin" build) >"$log" 2>&1; then
+    fail "short rev rejected (expected failure, got success)"
+elif grep -q 'key `rev` in \[\[versions\]\] must be a full commit hash' "$log" && [ ! -f "$work/shortrevapp/Cast.lock" ]; then
+    pass "short rev rejected with no lockfile"
+else
+    fail "short rev rejected with no lockfile"
+fi
+
+index_fixture "$work/index-badrev" revlib "$work/revlib-src" "$work/revlib.git" \
+    '[[versions]]' \
+    'version = "1.0.0"' \
+    'rev = "gggggggggggggggggggggggggggggggggggggggg"' \
+    'lang = "c"' \
+    'edition = "c99"' \
+    'target_type = "staticlib"' \
+    'sources = ["rev.c"]' \
+    'include_dirs = ["."]'
+registry_app badrevapp revlib "1.0.0" badrev "$work/index-badrev" "$rev_main"
+if (cd "$work/badrevapp" && CAST_HOME="$reg_home" "$cast_bin" build) >"$log" 2>&1; then
+    fail "non-hex rev rejected (expected failure, got success)"
+elif grep -q 'must be a full commit hash' "$log"; then
+    pass "non-hex rev rejected"
+else
+    fail "non-hex rev rejected"
+fi
+
+index_fixture "$work/index-missingrev" revlib "$work/revlib-src" "$work/revlib.git" \
+    '[[versions]]' \
+    'version = "1.0.0"' \
+    'rev = "0000000000000000000000000000000000000000"' \
+    'lang = "c"' \
+    'edition = "c99"' \
+    'target_type = "staticlib"' \
+    'sources = ["rev.c"]' \
+    'include_dirs = ["."]'
+registry_app missingrevapp revlib "1.0.0" missingrev "$work/index-missingrev" "$rev_main"
+if (cd "$work/missingrevapp" && CAST_HOME="$reg_home" "$cast_bin" build) >"$log" 2>&1; then
+    fail "rev missing upstream rejected (expected failure, got success)"
+elif grep -q 'rev `0000000000000000000000000000000000000000` not found' "$log" && [ ! -f "$work/missingrevapp/Cast.lock" ]; then
+    pass "rev missing upstream rejected with no lockfile"
+else
+    fail "rev missing upstream rejected with no lockfile"
+fi
+
+index_fixture "$work/index-missingtag" reglib "$work/reglib-src" "$work/reglib.git" \
+    '[[versions]]' \
+    'version = "9.9.9"' \
+    'tag = "v9.9.9"' \
+    'lang = "c"' \
+    'edition = "c99"' \
+    'target_type = "staticlib"' \
+    'sources = ["bar.c"]' \
+    'include_dirs = ["."]'
+registry_app missingtagapp reglib "9.9.9" missingtag "$work/index-missingtag" "$bar_main"
+if (cd "$work/missingtagapp" && CAST_HOME="$reg_home" "$cast_bin" build) >"$log" 2>&1; then
+    fail "tag missing upstream rejected (expected failure, got success)"
+elif grep -q 'tag `v9.9.9` not found' "$log"; then
+    pass "tag missing upstream rejected"
+else
+    fail "tag missing upstream rejected"
+fi
+
+index_fixture "$work/index-emptytag" revlib "$work/revlib-src" "$work/revlib.git" \
+    '[[versions]]' \
+    'version = "1.0.0"' \
+    'tag = ""' \
+    "rev = \"$revlib_rev1\"" \
+    'lang = "c"' \
+    'edition = "c99"' \
+    'target_type = "staticlib"' \
+    'sources = ["rev.c"]' \
+    'include_dirs = ["."]'
+registry_app emptytagapp revlib "1.0.0" emptytag "$work/index-emptytag" "$rev_main"
+if (cd "$work/emptytagapp" && CAST_HOME="$reg_home" "$cast_bin" build) >"$log" 2>&1; then
+    fail "empty tag rejected (expected failure, got success)"
+elif grep -q 'key `tag` in \[\[versions\]\] must be a non-empty string' "$log"; then
+    pass "empty tag rejected"
+else
+    fail "empty tag rejected"
+fi
+
+index_fixture "$work/index-noversion" revlib "$work/revlib-src" "$work/revlib.git" \
+    '[[versions]]' \
+    "rev = \"$revlib_rev1\"" \
+    'lang = "c"' \
+    'edition = "c99"' \
+    'target_type = "staticlib"' \
+    'sources = ["rev.c"]' \
+    'include_dirs = ["."]'
+registry_app noversionapp revlib "1.0.0" noversion "$work/index-noversion" "$rev_main"
+if (cd "$work/noversionapp" && CAST_HOME="$reg_home" "$cast_bin" build) >"$log" 2>&1; then
+    fail "entry without version rejected (expected failure, got success)"
+elif grep -q 'missing required key `version`' "$log"; then
+    pass "entry without version rejected"
+else
+    fail "entry without version rejected"
+fi
+
+# A rev that lands upstream after the cache was primed is fetched
+mkdir -p "$work/fetchlib-src"
+printf '#pragma once\nint fetch_value(void);\n' > "$work/fetchlib-src/fetch.h"
+printf '#include "fetch.h"\nint fetch_value(void) { return 21; }\n' > "$work/fetchlib-src/fetch.c"
+git init -q "$work/fetchlib-src"
+git_fixture_commit "$work/fetchlib-src" "fetch v1"
+git clone -q --bare "$work/fetchlib-src" "$work/fetchlib.git"
+fetchlib_rev1="$(git -C "$work/fetchlib.git" rev-parse 'HEAD')"
+index_fixture "$work/index-fetch" fetchlib "$work/fetchlib-src" "$work/fetchlib.git" \
+    '[[versions]]' \
+    'version = "1.0.0"' \
+    "rev = \"$fetchlib_rev1\"" \
+    'lang = "c"' \
+    'edition = "c99"' \
+    'target_type = "staticlib"' \
+    'sources = ["fetch.c"]' \
+    'include_dirs = ["."]'
+registry_app fetchapp fetchlib "1.0.0" fetch "$work/index-fetch" '#include <stdio.h>
+#include "fetch.h"
+int main(void) { printf("fetch=%d\n", fetch_value()); return 0; }'
+check_output_contains "rev-only entry primes cache" "fetch=21" sh -c "cd '$work/fetchapp' && CAST_HOME='$reg_home' '$cast_bin' run"
+printf '#include "fetch.h"\nint fetch_value(void) { return 22; }\n' > "$work/fetchlib-src/fetch.c"
+git_fixture_commit "$work/fetchlib-src" "fetch v2"
+git -C "$work/fetchlib-src" push -q "$work/fetchlib.git" HEAD
+fetchlib_rev2="$(git -C "$work/fetchlib.git" rev-parse 'HEAD')"
+printf '\n[[versions]]\nversion = "2.0.0"\nrev = "%s"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["fetch.c"]\ninclude_dirs = ["."]\n' "$fetchlib_rev2" >> "$work/index-fetch/index/fetchlib.toml"
+git_fixture_commit "$work/index-fetch" "index fetch 2.0.0"
+check_output_contains "update fetches rev landed after cache primed" "Updating fetchlib 1.0.0 -> 2.0.0" sh -c "cd '$work/fetchapp' && CAST_HOME='$reg_home' '$cast_bin' update fetchlib"
+check_output_contains "run after fetched rev update" "fetch=22" sh -c "cd '$work/fetchapp' && CAST_HOME='$reg_home' '$cast_bin' run"
+check_output_contains "fetched rev offline rebuild uses cache" "fetch=22" sh -c "cd '$work/fetchapp' && CAST_HOME='$reg_home' '$cast_bin' clean >/dev/null && CAST_HOME='$reg_home' '$cast_bin' run --offline"
+
 # Same name at two revs in one graph is a conflict
 "$cast_bin" new midlib --c --lib >"$log" 2>&1
 printf '\n[dependencies.gitlib]\ngit = "%s"\ntag = "v1.1.0"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["foo.c"]\ninclude_dirs = ["."]\ndefines = ["FOO_BONUS=2"]\n' "$(winpath "$work/gitlib.git")" >> "$work/midlib/Cast.toml"

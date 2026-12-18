@@ -785,28 +785,36 @@ static bool index_load(const char *index_dir, const char *dep_name, Index *out_i
             }
         }
         if (!ok) break;
-        static const char *const required[] = { "version", "tag", "rev" };
-        for (size_t k = 0; ok && k < 3; k++) {
-            const TomlPair *pair = toml_find_pair(sec, required[k]);
-            if (!pair) {
-                string_append_fmt(out_error, "%s: line %d: [[versions]] entry is missing required key `%s`", context.data, sec->line, required[k]);
-                ok = false;
-            } else if (pair->type != TOML_STRING || pair->s_val[0] == 0) {
-                string_append_fmt(out_error, "%s: line %d: key `%s` in [[versions]] must be a non-empty string", context.data, pair->line, required[k]);
-                ok = false;
-            }
+        const TomlPair *version_pair = toml_find_pair(sec, "version");
+        const TomlPair *tag_pair = toml_find_pair(sec, "tag");
+        const TomlPair *rev_pair = toml_find_pair(sec, "rev");
+        if (!version_pair) {
+            string_append_fmt(out_error, "%s: line %d: [[versions]] entry is missing required key `version`", context.data, sec->line);
+            ok = false;
+        } else if (version_pair->type != TOML_STRING || version_pair->s_val[0] == 0) {
+            string_append_fmt(out_error, "%s: line %d: key `version` in [[versions]] must be a non-empty string", context.data, version_pair->line);
+            ok = false;
+        } else if (!tag_pair && !rev_pair) {
+            string_append_fmt(out_error, "%s: line %d: [[versions]] entry must set `tag`, `rev`, or both", context.data, sec->line);
+            ok = false;
+        } else if (tag_pair && (tag_pair->type != TOML_STRING || tag_pair->s_val[0] == 0)) {
+            string_append_fmt(out_error, "%s: line %d: key `tag` in [[versions]] must be a non-empty string", context.data, tag_pair->line);
+            ok = false;
+        } else if (rev_pair && (rev_pair->type != TOML_STRING || rev_pair->s_val[0] == 0)) {
+            string_append_fmt(out_error, "%s: line %d: key `rev` in [[versions]] must be a non-empty string", context.data, rev_pair->line);
+            ok = false;
         }
         if (!ok) break;
-        const char *version = toml_find_pair(sec, "version")->s_val;
-        const char *tag = toml_find_pair(sec, "tag")->s_val;
-        const char *rev = toml_find_pair(sec, "rev")->s_val;
-        if (!cast_valid_tag(tag)) {
-            string_append_fmt(out_error, "%s: line %d: key `tag` in [[versions]] is not a valid git tag name", context.data, toml_find_pair(sec, "tag")->line);
+        const char *version = version_pair->s_val;
+        const char *tag = tag_pair ? tag_pair->s_val : NULL;
+        const char *rev = rev_pair ? rev_pair->s_val : NULL;
+        if (tag && !cast_valid_tag(tag)) {
+            string_append_fmt(out_error, "%s: line %d: key `tag` in [[versions]] is not a valid git tag name", context.data, tag_pair->line);
             ok = false;
             break;
         }
-        if (!cast_valid_rev(rev, true)) {
-            string_append_fmt(out_error, "%s: line %d: key `rev` in [[versions]] must be a full commit hash", context.data, toml_find_pair(sec, "rev")->line);
+        if (rev && !cast_valid_rev(rev, true)) {
+            string_append_fmt(out_error, "%s: line %d: key `rev` in [[versions]] must be a full commit hash", context.data, rev_pair->line);
             ok = false;
             break;
         }
@@ -820,8 +828,9 @@ static bool index_load(const char *index_dir, const char *dep_name, Index *out_i
         if (!ok) break;
         IndexEntry *entry = malloc(sizeof(IndexEntry));
         entry->version = string_create(version);
-        entry->tag = string_create(tag);
-        entry->rev = string_create(rev);
+        entry->tag = string_create(tag ? tag : "");
+        entry->rev = string_create(rev ? rev : "");
+        for (size_t j = 0; j < entry->rev.len; j++) entry->rev.data[j] = (char)tolower((unsigned char)entry->rev.data[j]);
         entry->line = sec->line;
         if (!recipe_parse_section(sec, context.data, &entry->recipe, out_error)) {
             string_free(&entry->version);
@@ -1367,6 +1376,11 @@ static PinnedPackage *finish_pinned(Collect *collect, const Manifest *declaring,
     return pkg;
 }
 
+static bool lock_matches_entry(const LockEntry *lock_entry, const Index *index, const IndexEntry *entry) {
+    return string_equals(&lock_entry->git, index->git.data) && string_equals(&lock_entry->tag, entry->tag.data) &&
+           (entry->rev.len == 0 || string_equals(&lock_entry->rev, entry->rev.data));
+}
+
 static PinnedPackage *resolve_registry_dependency(Collect *collect, const Manifest *declaring, const Dependency *dep,
                                                   const LockEntry *lock_entry, bool selected, String *out_error) {
     const Registry *registry = manifest_find_registry(declaring, dep->registry.data);
@@ -1479,8 +1493,7 @@ static PinnedPackage *resolve_registry_dependency(Collect *collect, const Manife
         lock_used = true;
     } else if (lock_version_ok && index_find(&index, lock_entry->version.data)) {
         const IndexEntry *entry = index_find(&index, lock_entry->version.data);
-        if (string_equals(&lock_entry->git, index.git.data) && string_equals(&lock_entry->tag, entry->tag.data) &&
-            string_equals(&lock_entry->rev, entry->rev.data)) {
+        if (lock_matches_entry(lock_entry, &index, entry)) {
             string_append_str(&chosen, lock_entry->version.data);
             lock_used = true;
         } else {
@@ -1528,13 +1541,12 @@ static PinnedPackage *resolve_registry_dependency(Collect *collect, const Manife
         index_free(&index);
         return NULL;
     }
-    if (lock_used && (!string_equals(&lock_entry->git, index.git.data) ||
-                      !string_equals(&lock_entry->tag, entry->tag.data) ||
-                      !string_equals(&lock_entry->rev, entry->rev.data))) {
+    if (lock_used && !selected && !lock_matches_entry(lock_entry, &index, entry)) {
         String detail = string_create(NULL);
         string_append_fmt(&detail, "lock pins %s tag %s rev %s, index pins %s tag %s rev %s",
-                          lock_entry->git.data, lock_entry->tag.data, lock_entry->rev.data,
-                          index.git.data, entry->tag.data, entry->rev.data);
+                          lock_entry->git.data, lock_entry->tag.len > 0 ? lock_entry->tag.data : "none", lock_entry->rev.data,
+                          index.git.data, entry->tag.len > 0 ? entry->tag.data : "none",
+                          entry->rev.len > 0 ? entry->rev.data : "none");
         lock_mismatch(out_error, dep->name.data, detail.data);
         string_free(&detail);
         string_free(&chosen);
@@ -1555,22 +1567,40 @@ static PinnedPackage *resolve_registry_dependency(Collect *collect, const Manife
 
     String bare_path = string_create(NULL);
     PinnedPackage *pkg = NULL;
-    if (ensure_bare(dep->name.data, git_url.data, collect->offline, &bare_path, out_error)) {
+    bool bare_ok = ensure_bare(dep->name.data, git_url.data, collect->offline, &bare_path, out_error);
+    if (bare_ok && selected && !collect->offline) {
+        bare_ok = fetch_bare(dep->name.data, bare_path.data, git_url.data, out_error);
+    }
+    if (bare_ok) {
         String spec = string_create(NULL);
-        string_append_fmt(&spec, "refs/tags/%s", tag.data);
+        if (tag.len > 0) {
+            string_append_fmt(&spec, "refs/tags/%s", tag.data);
+        } else {
+            string_append_str(&spec, rev.data);
+        }
         String resolved = string_create(NULL);
         String fetch_error = string_create(NULL);
         bool resolved_ok = resolve_rev_with_fetch(dep->name.data, bare_path.data, git_url.data, spec.data,
                                                   collect->offline, &resolved, &fetch_error);
         string_free(&spec);
         if (!resolved_ok) {
-            string_append_fmt(out_error, "dependency `%s`: tag `%s` not found in `%s`", dep->name.data, tag.data, git_url.data);
+            if (tag.len > 0) {
+                string_append_fmt(out_error, "dependency `%s`: tag `%s` not found in `%s`", dep->name.data, tag.data, git_url.data);
+            } else {
+                string_append_fmt(out_error, "dependency `%s`: rev `%s` not found in `%s`", dep->name.data, rev.data, git_url.data);
+            }
             if (fetch_error.len > 0) string_append_fmt(out_error, " (%s)", fetch_error.data);
-        } else if (!string_equals(&resolved, rev.data)) {
+        } else if (rev.len > 0 && !string_equals(&resolved, rev.data)) {
             string_append_fmt(out_error, "dependency `%s`: tag `%s` in `%s` resolves to rev %s, but the index pins rev %s, run `cast update` after the index is fixed",
                               dep->name.data, tag.data, git_url.data, resolved.data, rev.data);
+        } else if (lock_used && !selected && !string_equals(&resolved, lock_entry->rev.data)) {
+            String detail = string_create(NULL);
+            string_append_fmt(&detail, "lock pins rev %s, but tag `%s` now resolves to rev %s",
+                              lock_entry->rev.data, tag.data, resolved.data);
+            lock_mismatch(out_error, dep->name.data, detail.data);
+            string_free(&detail);
         } else {
-            pkg = finish_pinned(collect, declaring, dep, source.data, chosen.data, git_url.data, tag.data, rev.data,
+            pkg = finish_pinned(collect, declaring, dep, source.data, chosen.data, git_url.data, tag.data, resolved.data,
                                 bare_path.data, &index_recipe, lock_used, lock_entry, report_from.data, out_error);
         }
         string_free(&resolved);
