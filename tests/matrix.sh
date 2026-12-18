@@ -441,7 +441,7 @@ git -C "$work/reglib-src" push -q "$work/reglib.git" HEAD v2.1.0
 reglib_rev1="$(git -C "$work/reglib.git" rev-parse 'v2.0.0^{commit}')"
 reglib_rev2="$(git -C "$work/reglib.git" rev-parse 'v2.1.0^{commit}')"
 mkdir -p "$work/index-src/index"
-printf 'name = "reglib"\nupstream = "%s"\nmirror = "%s"\n\n[[versions]]\nversion = "2.0.0"\ntag = "v2.0.0"\nrev = "%s"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["bar.c"]\ninclude_dirs = ["."]\n\n[[versions]]\nversion = "2.1.0"\ntag = "v2.1.0"\nrev = "%s"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["bar.c"]\ninclude_dirs = ["."]\n' "$(winpath "$work/reglib-src")" "$(winpath "$work/reglib.git")" "$reglib_rev1" "$reglib_rev2" > "$work/index-src/index/reglib.toml"
+printf 'name = "reglib"\nupstream = "%s"\ngit = "%s"\n\n[[versions]]\nversion = "2.0.0"\ntag = "v2.0.0"\nrev = "%s"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["bar.c"]\ninclude_dirs = ["."]\n\n[[versions]]\nversion = "2.1.0"\ntag = "v2.1.0"\nrev = "%s"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["bar.c"]\ninclude_dirs = ["."]\n' "$(winpath "$work/reglib-src")" "$(winpath "$work/reglib.git")" "$reglib_rev1" "$reglib_rev2" > "$work/index-src/index/reglib.toml"
 git init -q "$work/index-src"
 git_fixture_commit "$work/index-src" "index"
 "$cast_bin" new regapp --c >"$log" 2>&1
@@ -455,6 +455,21 @@ else
 fi
 check_output_contains "update moves registry dependency to newest version" "Updating reglib 2.0.0 -> 2.1.0" sh -c "cd '$work/regapp' && CAST_HOME='$reg_home' '$cast_bin' update reglib"
 check_output_contains "run after registry update" "bar=8" sh -c "cd '$work/regapp' && CAST_HOME='$reg_home' '$cast_bin' run"
+
+# Old index mirror field is rejected strict, no dual-key fallback
+mkdir -p "$work/index-old/index"
+printf 'name = "reglib"\nupstream = "%s"\nmirror = "%s"\n\n[[versions]]\nversion = "2.0.0"\ntag = "v2.0.0"\nrev = "%s"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["bar.c"]\ninclude_dirs = ["."]\n' "$(winpath "$work/reglib-src")" "$(winpath "$work/reglib.git")" "$reglib_rev1" > "$work/index-old/index/reglib.toml"
+git init -q "$work/index-old"
+git_fixture_commit "$work/index-old" "old index"
+"$cast_bin" new oldapp --c >"$log" 2>&1
+printf '\n[registries]\nold = "%s"\n\n[dependencies.reglib]\nversion = "2.0.0"\nregistry = "old"\n' "$(winpath "$work/index-old")" >> "$work/oldapp/Cast.toml"
+if (cd "$work/oldapp" && CAST_HOME="$reg_home" "$cast_bin" build) >"$log" 2>&1; then
+    fail "old index mirror field rejected (expected failure, got success)"
+elif grep -q 'unknown key `mirror`' "$log"; then
+    pass "old index mirror field rejected"
+else
+    fail "old index mirror field rejected"
+fi
 
 # Same name at two revs in one graph is a conflict
 "$cast_bin" new midlib --c --lib >"$log" 2>&1
