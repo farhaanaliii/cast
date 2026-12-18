@@ -52,11 +52,11 @@ C++.
   executable.
 - pkg-config install hints: a missing package error can carry the exact
   install command for the user.
-- Prebuilt installers for Linux, Windows, and macOS with SHA-256 checksum
+- Prebuilt installers for Linux and Windows with SHA-256 checksum
   verification, plus bootstrap scripts that build from source without CMake.
 - A cross-platform version bump script, `scripts/bump-version.py`, runnable
   with `uv run` or plain Python.
-- CI on Linux, Windows, and macOS running a smoke test and a full black-box
+- CI on Linux and Windows running a smoke test and a full black-box
   test matrix covering every command and feature, plus a release workflow.
 
 [Unreleased]: https://github.com/farhaanaliii/cast/compare/v0.1.0-beta.1...HEAD

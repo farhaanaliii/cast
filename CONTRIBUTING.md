@@ -54,7 +54,7 @@ needs a check that fails without the fix.
 - Linear history: rebase on the latest `main`, no merge commits.
 - Open the pull request against `main` and describe what changed, why, and how
   you tested it, with exact test counts.
-- CI runs on Linux, Windows, and macOS for code changes. Docs-only changes do
+- CI runs on Linux and Windows for code changes. Docs-only changes do
   not run the test matrix.
 - Do not bump the version or add tags in a pull request. Releases are cut by
   the maintainer with `scripts/bump-version.py`.

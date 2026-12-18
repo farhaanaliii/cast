@@ -7,7 +7,7 @@
 [![CI](https://github.com/farhaanaliii/cast/actions/workflows/ci.yml/badge.svg)](https://github.com/farhaanaliii/cast/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/farhaanaliii/cast?include_prereleases&label=release)](https://github.com/farhaanaliii/cast/releases)
-[![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20%7C%20macOS-lightgrey.svg)](#installation)
+[![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows-lightgrey.svg)](#installation)
 [![C17](https://img.shields.io/badge/built%20with-C17-blue.svg)](https://en.cppreference.com/w/c)
 
 One manifest. One lockfile. Parallel incremental builds, dependencies with
@@ -98,17 +98,17 @@ Then `cast build` fetches, builds, and links it, and pins the exact commit in
 | Platform | Command |
 | --- | --- |
 | Linux (x86_64) | `curl -LsSf https://raw.githubusercontent.com/farhaanaliii/cast/main/install.sh \| sh` |
-| macOS (arm64) | `curl -LsSf https://raw.githubusercontent.com/farhaanaliii/cast/main/install.sh \| sh` |
 | Windows (x86_64, PowerShell) | `irm https://raw.githubusercontent.com/farhaanaliii/cast/main/install.ps1 \| iex` |
 
 The installers download that pinned GitHub prerelease build for your platform,
 verify its SHA-256 checksum against `SHA256SUMS.txt`, and install `cast` to
-`~/.local/bin` (Linux/macOS) or `%USERPROFILE%\.local\bin` (Windows). Pin a
+`~/.local/bin` (Linux) or `%USERPROFILE%\.local\bin` (Windows). Pin a
 version with `CAST_VERSION=v0.1.0-beta.1`, or change the install directory with
 `CAST_INSTALL_DIR`. Release archives can also be downloaded manually from
 [GitHub Releases](https://github.com/farhaanaliii/cast/releases), with checksums
 in `SHA256SUMS.txt`. Prebuilt builds are available once the first release is
-published.
+published. There is no prebuilt macOS build; on macOS, compile from
+source as below.
 
 ### Build from source
 
