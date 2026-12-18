@@ -695,6 +695,7 @@ printf 'int gui_backend(void) { return 1; }\n' > "$work/guilib/src/gui_windows.c
 printf '#include <math.h>\n#include <zlib.h>\nint gui_backend(void) { return (int)sqrt(16.0) + (compressBound(0) > 0 ? 1 : 0); }\n' > "$work/guilib/src/gui_linux.c"
 printf '#include <math.h>\nint gui_backend(void) { return (int)sqrt(16.0); }\n' > "$work/guilib/src/gui_macos.c"
 printf '1 24 "gui.manifest"\n' > "$work/guilib/app.rc"
+printf '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">\n  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">\n    <security>\n      <requestedPrivileges>\n        <requestedExecutionLevel level="asInvoker" uiAccess="false"/>\n      </requestedPrivileges>\n    </security>\n  </trustInfo>\n</assembly>\n' > "$work/guilib/gui.manifest"
 cat > "$work/guilib/Cast.toml" <<'EOF'
 [package]
 name = "guilib"
