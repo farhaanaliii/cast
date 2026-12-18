@@ -256,6 +256,17 @@ static bool resolve_dependency_tree(const char *name, const char *canonical_dir,
     }
 
     merge_all(&exposed.link_artifacts, &dep_resolved.link_artifacts);
+    for (size_t i = 0; i < dep_manifest->build.libs.len; i++) {
+        const char *lib = (const char *)array_get(&dep_manifest->build.libs, i);
+        if (lib[0] == '-') {
+            string_array_push(&exposed.link_args, lib);
+        } else {
+            String lib_flag = string_create(NULL);
+            string_append_fmt(&lib_flag, "-l%s", lib);
+            string_array_push(&exposed.link_args, lib_flag.data);
+            string_free(&lib_flag);
+        }
+    }
     merge_all(&exposed.link_args, &dep_resolved.link_args);
 
     BuiltDependency *built = malloc(sizeof(BuiltDependency));
