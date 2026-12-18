@@ -10,12 +10,12 @@ A Cargo-inspired build tool for C and C++.
 
 </div>
 
-Cast brings Cargo-style project initialization, a manifest, incremental and parallel compilation, local path dependencies, system library and pkg-config linking, test running, syntax checking, code formatting, verbose compiler command logging, and machine-readable metadata inspection into a single tool. There is no package registry, no crates system, and no dependency fetching: dependencies are local projects on disk, system libraries, and pkg-config packages only.
+Cast brings Cargo-style project initialization, a manifest, incremental and parallel compilation, path, git, and registry dependencies with recipes for upstream layouts, a lockfile, system library and pkg-config linking, test running, syntax checking, code formatting, verbose compiler command logging, and machine-readable metadata inspection into a single tool. Registries are git index repositories that you declare yourself; a public index is coming soon, and there is no custom server.
 
 
 ## Features
 
-- **Cargo-Style Workflow**: Subcommands including `new`, `init`, `build`, `run`, `test`, `check`, `clean`, `fmt`, and `info`.
+- **Cargo-Style Workflow**: Subcommands including `new`, `init`, `build`, `run`, `test`, `check`, `update`, `clean`, `fmt`, and `info`.
 - **Language & Target Flexibility**: Full support for C (`--c`) and C++ (`--cpp` / `--cxx`) across binary applications (`--bin`), static libraries (`--lib`), and dynamic/shared libraries (`--dylib` / `--shared`).
 - **Custom Modern C Abstractions**: Built with custom `String`, `Buffer`, `Array`, `TomlDoc`, `Manifest`, `Compiler`, and `Builder` C modules.
 - **Verbose Toolchain Logging**: View exact compiler (`g++`, `clang++`, `gcc`, `clang`) and archiver (`ar`) commands using `-v` / `--verbose`.
@@ -25,7 +25,9 @@ Cast brings Cargo-style project initialization, a manifest, incremental and para
 - **Manifest Configuration**: Projects are configured declaratively using `Cast.toml`.
 - **Incremental Compilation**: Compiler depfiles track exact header dependencies, so a header change recompiles only its dependents. A build fingerprint covers the manifest, flags, compiler, and profile, so configuration changes recompile and relink instead of going stale.
 - **Parallel Compilation**: Sources compile in parallel by default, using the CPU count. Pass `-j N` or `--jobs N` to control it, and `-j1` for exact sequential builds.
-- **Local Path Dependencies**: Depend on other Cast library projects by path, including transitive dependencies. System libraries link through `libs`, and pkg-config packages through `pkg_config`.
+- **Dependencies**: Depend on other Cast library projects by path, on git repositories by tag or pinned rev, or on exact versions from a registry index (a public index is coming soon), including transitive dependencies. System libraries link through `libs`, and pkg-config packages through `pkg_config`.
+- **Recipes**: Upstream C and C++ trees that do not follow the Cast layout build as-is through a recipe: language, edition, target type, exact sources or exclude, include dirs, defines, flags, libs, and pkg-config.
+- **Lockfile and Update**: `Cast.lock` pins the exact rev and recipe hash of every git and registry dependency. `cast update` moves movable dependencies to their newest allowed version or tag, and `--offline` builds from the cache only.
 - **Source Selection**: Declare an exact `sources` list, or keep discovery under `src_dir` and drop files or directories with `exclude`. Existing project layouts build without restructuring.
 - **Strict CLI**: Unknown flags, unknown subcommands, and extra arguments fail with a plain error. Every subcommand has help through `cast help <command>` and `cast <command> --help`.
 - **Compiler Auto-Detection**: Automatically detects and uses installed toolchains (`g++`, `clang++`, `gcc`, `clang`).
@@ -198,7 +200,113 @@ pkg_config = ["zlib", "openssl"]
 
 `libs` entries link as `-l<name>` unless they already start with `-`. `pkg_config` packages resolve through the `pkg-config` tool for both compile and link flags, and fail plainly when pkg-config or a package is missing.
 
-There is no registry and no fetching. If a dependency is not on disk, Cast does not download it.
+### Git dependencies and recipes
+
+A git dependency names a repository and exactly one of `tag` or `rev`. A `rev` is a commit hash and stays pinned forever; a version `tag` can move with `cast update`. Upstream repositories rarely follow the Cast layout, so a recipe describes how to build the tree as-is:
+
+```toml
+[dependencies.cjson]
+git = "https://github.com/DaveGamble/cJSON"
+tag = "v1.7.19"
+lang = "c"
+edition = "c99"
+target_type = "staticlib"
+sources = ["cJSON.c", "cJSON_Utils.c"]
+include_dirs = ["."]
+defines = []
+libs = []
+pkg_config = []
+```
+
+Recipe fields are `lang`, `edition`, `target_type`, `sources`, `exclude`, `include_dirs`, `defines`, `flags`, `libs`, and `pkg_config`. They are optional as a group: if any recipe field is present, `lang`, `edition`, and `target_type` are all required, so a partial recipe fails plain instead of defaulting. `sources` and `exclude` follow the source selection rules below and cannot combine; paths are relative to the dependency checkout root and cannot escape it. `defines` entries become `-D<entry>` compile flags and `flags` are raw compile flags. When `include_dirs` is omitted from a recipe, the checkout root is exposed. Unknown keys, wrong types, and empty strings fail with line numbers.
+
+Recipe priority when building a dependency:
+
+1. The recipe in your manifest. An explicit override wins.
+2. The recipe from the registry index entry.
+3. A native `Cast.toml` inside the dependency tree. Its package name must match the dependency name.
+4. None of these: a plain error naming the dependency and what is missing. Cast never guesses a layout and never runs build scripts; a dependency only compiles the sources its recipe or native manifest names.
+
+### Registries
+
+A registry is a git repository holding an index, declared by name in `[registries]`. A public index is coming soon; until then, declare your own index repository. There is no hardcoded default registry. A registry dependency asks for an exact version from a named registry; there are no version ranges and no solver:
+
+```toml
+[registries]
+example = "https://example.com/cast-index"
+
+[dependencies.cjson]
+version = "1.7.19"
+registry = "example"
+```
+
+A `version` without a `registry`, or a registry that is not declared, is a plain error. A recipe in your manifest still wins over the index recipe.
+
+The index repository holds one file per package at `index/<name>.toml`. The format is `name`, `upstream`, and `mirror` at the top, then one `[[versions]]` array-of-tables entry per version, newest last:
+
+```toml
+name = "cjson"
+upstream = "https://github.com/DaveGamble/cJSON"
+mirror = "https://github.com/DaveGamble/cJSON"
+
+[[versions]]
+version = "1.7.19"
+tag = "v1.7.19"
+rev = "<full commit hash the tag points at>"
+lang = "c"
+edition = "c99"
+target_type = "staticlib"
+sources = ["cJSON.c", "cJSON_Utils.c"]
+include_dirs = ["."]
+defines = []
+libs = []
+pkg_config = []
+```
+
+Cast clones from `mirror`, never straight from `upstream`, so a deleted or moved upstream cannot break consumers. `rev` pins the exact commit and the tag must resolve to it; a tag alone is never trusted. A native Cast package omits the recipe fields and Cast uses its `Cast.toml`. Index entries are validated strictly, with line numbers, when read.
+
+Everything is private by default: the index, the mirrors, and your projects stay private unless you decide otherwise per repository. Cast stores no credentials and reads none. Clones use system `git`, so authentication is whatever git already has: credential store, SSH keys, or CI tokens. Git runs non-interactive, so a missing credential fails plain and fast instead of prompting and hanging. URLs containing credentials are rejected, so tokens never land in manifests, lockfiles, index entries, or logs.
+
+### Cache and offline builds
+
+Fetched dependencies live in a cache under `~/.cast`, or under `CAST_HOME` when that environment variable is set:
+
+```text
+~/.cast/cache/git/<name>-<hash of git URL>/        bare clone
+~/.cast/cache/checkouts/<name>-<rev>/              working tree at the pinned rev
+~/.cast/cache/index/<registry name>-<hash>/        index repository clone
+```
+
+Without `--offline`, Cast fetches only what is missing or stale for the requested rev. With `--offline` on `build`, `run`, `test`, `check`, or `update`, Cast uses the cache only: no clone, no fetch, no index pull. A missing cache entry fails plain, naming the dependency and the cache path.
+
+### Lockfile
+
+`Cast.lock` sits beside `Cast.toml`, is written by Cast, and is committed by you. A first build with git or registry dependencies writes it; path-only projects get no lockfile. The format is one `[[package]]` array-of-tables entry per pinned dependency:
+
+```toml
+# Generated by Cast. Do not edit.
+
+[[package]]
+name = "cjson"
+source = "registry+example"
+version = "1.7.19"
+git = "https://github.com/DaveGamble/cJSON"
+tag = "v1.7.19"
+rev = "<full commit hash>"
+recipe_hash = "<hash of the canonical recipe fields>"
+```
+
+Git dependencies use `source = "git"` and omit `version`; rev dependencies omit `tag`. The recipe hash covers lang, edition, target type, sources, exclude, include dirs, defines, flags, libs, and pkg_config in canonical order. A build with a lock present verifies the exact rev and recipe hash; any mismatch, a moved tag, an edited recipe, or a lock entry that no longer matches the manifest fails plain and tells you to run `cast update`. The same dependency name resolving to two different sources or revs in one graph fails plain, naming both. No silent pick.
+
+### Updating
+
+```bash
+cast update            # update every dependency the manifest allows to move
+cast update cjson      # update one dependency
+cast update --offline  # cache only; fails plain when the cache lacks an entry
+```
+
+Registry dependencies move to the newest version in the index; the manifest version is the floor you asked for and the lock records the newest. Git dependencies with a version tag move to a newer tag with the same prefix shape, for example `v1.7.18` to `v1.7.19`. Rev and path dependencies never move, and neither do non-version tags or unparseable versions. Version comparison is numeric dotted after stripping a leading `v`, with pre-release suffixes sorting before the release. Update rewrites `Cast.lock` only and never edits `Cast.toml`. It prints one line per changed package, `Updating cjson 1.7.18 -> 1.7.19`, and prints that everything is up to date and exits 0 when there is nothing to do. A build after update uses the new lock.
 
 ## Source Selection
 
@@ -232,6 +340,9 @@ cast build --release  # Build release binary / library
 cast build --verbose  # Show exact compiler invocation commands (-v)
 cast build -j4        # Compile with 4 parallel jobs (default: CPU count)
 cast build -j1        # Compile sequentially
+cast build --offline  # Build from the dependency cache only
+cast update           # Move git and registry dependencies in Cast.lock
+cast update cjson     # Update one dependency
 cast run              # Build and execute target (binary mode)
 cast run -- arg1 arg2 # Pass arguments to target binary
 cast help build       # Help for one subcommand
@@ -247,7 +358,7 @@ bash tests/smoke.sh ./build/cast
 bash tests/matrix.sh ./build/cast
 ```
 
-The matrix covers every command and feature, including incremental rebuilds, parallel jobs, path dependencies, and error paths. Tools that are absent, such as `clang-format`, report explicit skips with a count.
+The matrix covers every command and feature, including incremental rebuilds, parallel jobs, path, git, and registry dependencies from local fixtures, lockfile pinning, update, offline builds, and error paths. It uses no network. Tools that are absent, such as `clang-format`, report explicit skips with a count.
 
 Place test source files under `tests/`. Cast automatically links test runners as executable binaries against package libraries.
 
