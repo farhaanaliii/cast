@@ -196,6 +196,7 @@ if [ "$count" = "0" ]; then
 else
     fail "windows depfile target parses (compiled $count)"
 fi
+sleep 1
 check_output_contains "verbose shows compiler command" "Running" sh -c "cd '$work/incr' && touch src/main.c && '$cast_bin' build -v"
 
 # Strict CLI
