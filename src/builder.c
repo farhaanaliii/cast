@@ -143,6 +143,10 @@ static bool compute_fingerprint(const Builder *b, const Array *sources, String *
     hash = fingerprint_hash_array(hash, &m->build.extra_sources);
     hash = fingerprint_hash(hash, m->build.generate_file.data);
     hash = fingerprint_hash_array(hash, &m->build.generate_lines);
+    hash = fingerprint_hash_array(hash, &m->build.defines);
+    hash = fingerprint_hash_array(hash, &m->build.public_defines);
+    hash = fingerprint_hash(hash, m->build.subsystem.data);
+    hash = fingerprint_hash_array(hash, &m->build.resources);
     hash = fingerprint_hash_array(hash, sources);
 
     String profile_text = string_create(NULL);
@@ -156,6 +160,8 @@ static bool compute_fingerprint(const Builder *b, const Array *sources, String *
         hash = fingerprint_hash_array(hash, &b->dependencies->include_dirs);
         hash = fingerprint_hash_array(hash, &b->dependencies->compile_flags);
         hash = fingerprint_hash_array(hash, &b->dependencies->link_args);
+        hash = fingerprint_hash(hash, b->dependencies->subsystem.data);
+        hash = fingerprint_hash_array(hash, &b->dependencies->resources);
     }
 
     string_clear(out_fingerprint);
@@ -331,6 +337,114 @@ static bool write_generated_file(const Builder *b, String *out_error) {
     return ok;
 }
 
+/* Windows resources declared by this package or propagated from a
+ * dependency compile with windres into the final executable. On
+ * other platforms they are skipped with a plain note. Returns false
+ * on error; out_objects gains compiled resource objects and
+ * out_recompiled reports whether any resource recompiled. */
+static bool compile_resources(const Builder *b, const char *deps_dir, Array *out_objects, bool *out_recompiled, String *out_error) {
+    *out_recompiled = false;
+    Array resources = string_array_create();
+    for (size_t i = 0; i < b->manifest->build.resources.len; i++) {
+        String path = string_create(NULL);
+        fs_path_join(b->project_dir, (const char *)array_get(&b->manifest->build.resources, i), &path);
+        if (!fs_is_file(path.data)) {
+            string_append_fmt(out_error, "resource file `%s` does not exist", (const char *)array_get(&b->manifest->build.resources, i));
+            string_free(&path);
+            string_array_free(&resources);
+            return false;
+        }
+        if (!string_array_contains(&resources, path.data)) string_array_push(&resources, path.data);
+        string_free(&path);
+    }
+    if (b->dependencies) {
+        for (size_t i = 0; i < b->dependencies->resources.len; i++) {
+            const char *path = (const char *)array_get(&b->dependencies->resources, i);
+            if (!string_array_contains(&resources, path)) string_array_push(&resources, path);
+        }
+    }
+    if (resources.len == 0) {
+        string_array_free(&resources);
+        return true;
+    }
+#if !defined(_WIN32)
+    (void)deps_dir;
+    (void)out_objects;
+    print_status("Note", COLOR_BOLD_YELLOW, "ignoring %zu Windows resource file(s) on %s", resources.len, recipe_platform_name(recipe_current_platform()));
+    string_array_free(&resources);
+    return true;
+#else
+    String windres = string_create(NULL);
+    if (!fs_which("windres", &windres)) {
+        string_append_str(out_error, "`windres` not found on PATH but this build declares Windows resources; install the MinGW binutils tools");
+        string_free(&windres);
+        string_array_free(&resources);
+        return false;
+    }
+    for (size_t i = 0; i < resources.len; i++) {
+        const char *resource = (const char *)array_get(&resources, i);
+        String obj_name = object_name_for(b->project_dir, resource);
+        String obj_path = string_create(NULL);
+        fs_path_join(deps_dir, obj_name.data, &obj_path);
+        string_free(&obj_name);
+        int64_t resource_mtime = 0;
+        int64_t obj_mtime = 0;
+        bool fresh = fs_get_mtime_ns(resource, &resource_mtime) &&
+                     fs_get_mtime_ns(obj_path.data, &obj_mtime) && obj_mtime > resource_mtime;
+        if (!fresh) {
+            Array args = string_array_create();
+            for (size_t j = 0; j < b->manifest->build.include_dirs.len; j++) {
+                const char *inc = (const char *)array_get(&b->manifest->build.include_dirs, j);
+                String full_inc = string_create(NULL);
+                if (fs_path_is_absolute(inc)) string_append_str(&full_inc, inc);
+                else fs_path_join(b->project_dir, inc, &full_inc);
+                String inc_flag = string_create(NULL);
+                string_append_fmt(&inc_flag, "-I%s", full_inc.data);
+                string_array_push(&args, inc_flag.data);
+                string_free(&full_inc);
+                string_free(&inc_flag);
+            }
+            if (b->dependencies) {
+                for (size_t j = 0; j < b->dependencies->include_dirs.len; j++) {
+                    String inc_flag = string_create(NULL);
+                    string_append_fmt(&inc_flag, "-I%s", (const char *)array_get(&b->dependencies->include_dirs, j));
+                    string_array_push(&args, inc_flag.data);
+                    string_free(&inc_flag);
+                }
+            }
+            string_array_push(&args, resource);
+            string_array_push(&args, "-O");
+            string_array_push(&args, "coff");
+            string_array_push(&args, "-o");
+            string_array_push(&args, obj_path.data);
+            if (b->verbose) {
+                String formatted = process_format_cmd(windres.data, &args);
+                print_status("Running", COLOR_BOLD_CYAN, "%s", formatted.data);
+                string_free(&formatted);
+            }
+            ProcessResult res = process_run(windres.data, &args);
+            string_array_free(&args);
+            if (res.exit_code != 0) {
+                if (res.stderr_buf.len > 0) fprintf(stderr, "%s\n", res.stderr_buf.data);
+                string_append_fmt(out_error, "could not compile resource `%s` with windres", resource);
+                process_result_free(&res);
+                string_free(&obj_path);
+                string_free(&windres);
+                string_array_free(&resources);
+                return false;
+            }
+            process_result_free(&res);
+            *out_recompiled = true;
+        }
+        string_array_push(out_objects, obj_path.data);
+        string_free(&obj_path);
+    }
+    string_free(&windres);
+    string_array_free(&resources);
+    return true;
+#endif
+}
+
 bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
     double start_time = monotonic_seconds();
     const char *mode_str = b->release ? "release" : "debug";
@@ -503,7 +617,23 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
     fs_path_join(out_dir.data, bin_name.data, &bin_path);
     string_free(&bin_name);
 
-    bool bin_relink = (compiled_count > 0 || !fs_exists(bin_path.data));
+    Array resource_objects = string_array_create();
+    bool resources_recompiled = false;
+    if (strcmp(b->manifest->package.target_type.data, "bin") == 0 &&
+        !compile_resources(b, deps_dir.data, &resource_objects, &resources_recompiled, out_error)) {
+        string_array_free(&resource_objects);
+        string_free(&bin_path);
+        string_array_free(&objects);
+        string_array_free(&sources);
+        string_free(&target_dir);
+        string_free(&out_dir);
+        string_free(&deps_dir);
+        string_free(&fingerprint);
+        string_free(&fingerprint_path);
+        return false;
+    }
+
+    bool bin_relink = (compiled_count > 0 || resources_recompiled || !fs_exists(bin_path.data));
     if (!bin_relink && b->dependencies) {
         int64_t bin_mtime = 0;
         if (fs_get_mtime_ns(bin_path.data, &bin_mtime)) {
@@ -520,13 +650,35 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
         }
     }
     if (bin_relink) {
-        ProcessResult res = compiler_link_binary(&b->compiler, b->manifest, b->project_dir, &objects, bin_path.data, b->release, b->verbose, b->dependencies ? &b->dependencies->link_artifacts : NULL, b->dependencies ? &b->dependencies->link_args : NULL);
+        Array link_objects = string_array_create();
+        for (size_t i = 0; i < objects.len; i++) string_array_push(&link_objects, (const char *)array_get(&objects, i));
+        for (size_t i = 0; i < resource_objects.len; i++) string_array_push(&link_objects, (const char *)array_get(&resource_objects, i));
+        Array link_args = string_array_create();
+        if (b->dependencies) {
+            for (size_t i = 0; i < b->dependencies->link_args.len; i++) string_array_push(&link_args, (const char *)array_get(&b->dependencies->link_args, i));
+        }
+        /* A gui subsystem declared by this package or propagated
+         * from a dependency gives a Windows GUI executable with no
+         * console window. The consumer manifest stays platform-free. */
+        const char *subsystem = b->manifest->build.subsystem.data;
+        if (subsystem[0] == 0 && b->dependencies) subsystem = b->dependencies->subsystem.data;
+#if defined(_WIN32)
+        if (strcmp(subsystem, "gui") == 0 && strcmp(b->manifest->package.target_type.data, "bin") == 0) {
+            string_array_push(&link_args, "-mwindows");
+        }
+#else
+        (void)subsystem;
+#endif
+        ProcessResult res = compiler_link_binary(&b->compiler, b->manifest, b->project_dir, &link_objects, bin_path.data, b->release, b->verbose, b->dependencies ? &b->dependencies->link_artifacts : NULL, &link_args);
+        string_array_free(&link_objects);
+        string_array_free(&link_args);
         if (res.exit_code != 0) {
             if (res.stderr_buf.len > 0) {
                 fprintf(stderr, "%s\n", res.stderr_buf.data);
             }
             string_append_fmt(out_error, "linking target `%s` failed", bin_path.data);
             process_result_free(&res);
+            string_array_free(&resource_objects);
             string_free(&bin_path);
             string_array_free(&objects);
             string_array_free(&sources);
@@ -539,6 +691,8 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
         }
         process_result_free(&res);
     }
+
+    string_array_free(&resource_objects);
 
     String fingerprint_content = string_create(fingerprint.data);
     string_append_char(&fingerprint_content, '\n');

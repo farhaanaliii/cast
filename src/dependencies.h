@@ -12,6 +12,10 @@ typedef struct {
     Array link_artifacts;
     Array compile_flags;
     Array link_args;
+    /* Propagated from dependencies so the final app link needs no
+     * platform config in the consumer manifest. */
+    String subsystem;
+    Array resources;
     String fingerprint_input;
 } ResolvedDependencies;
 

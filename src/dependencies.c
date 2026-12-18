@@ -13,6 +13,8 @@ static void resolved_init(ResolvedDependencies *resolved) {
     resolved->link_artifacts = string_array_create();
     resolved->compile_flags = string_array_create();
     resolved->link_args = string_array_create();
+    resolved->subsystem = string_create(NULL);
+    resolved->resources = string_array_create();
     resolved->fingerprint_input = string_create(NULL);
 }
 
@@ -21,6 +23,8 @@ void dependencies_free(ResolvedDependencies *resolved) {
     string_array_free(&resolved->link_artifacts);
     string_array_free(&resolved->compile_flags);
     string_array_free(&resolved->link_args);
+    string_free(&resolved->subsystem);
+    string_array_free(&resolved->resources);
     string_free(&resolved->fingerprint_input);
 }
 
@@ -39,11 +43,37 @@ static void merge_all(Array *dst, const Array *src) {
     }
 }
 
+/* Duplicate -l flags keep their last position: a later position
+ * still satisfies every earlier dependent on the link line. */
+static void dedup_link_args(Array *args) {
+    for (size_t i = 0; i < args->len; i++) {
+        const char *value = (const char *)array_get(args, i);
+        if (strncmp(value, "-l", 2) != 0) continue;
+        for (size_t j = i + 1; j < args->len; j++) {
+            if (strcmp(value, (const char *)array_get(args, j)) == 0) {
+                free(array_get(args, i));
+                for (size_t k = i + 1; k < args->len; k++) {
+                    args->items[k - 1] = args->items[k];
+                }
+                args->len--;
+                i--;
+                break;
+            }
+        }
+    }
+}
+
 static void merge_resolved(ResolvedDependencies *dst, const ResolvedDependencies *src) {
     merge_unique(&dst->include_dirs, &src->include_dirs);
     merge_all(&dst->link_artifacts, &src->link_artifacts);
     merge_unique(&dst->compile_flags, &src->compile_flags);
     merge_all(&dst->link_args, &src->link_args);
+    dedup_link_args(&dst->link_args);
+    if (src->subsystem.len > 0 && (dst->subsystem.len == 0 || strcmp(src->subsystem.data, "gui") == 0)) {
+        string_free(&dst->subsystem);
+        dst->subsystem = string_clone(&src->subsystem);
+    }
+    merge_unique(&dst->resources, &src->resources);
     string_append_str(&dst->fingerprint_input, src->fingerprint_input.data);
     string_append_char(&dst->fingerprint_input, '\n');
 }
@@ -87,21 +117,55 @@ static void split_flags(const char *text, Array *out_flags) {
     string_free(&token);
 }
 
+/* Split a pkg_config entry into package name and optional install
+ * hint: "gtk4|install with: sudo apt install libgtk-4-dev". */
+static void pkg_config_entry_parts(const char *entry, String *out_name, String *out_hint) {
+    const char *bar = strchr(entry, '|');
+    if (bar) {
+        *out_name = string_create(NULL);
+        string_append_fmt(out_name, "%.*s", (int)(bar - entry), entry);
+        *out_hint = string_create(bar + 1);
+    } else {
+        *out_name = string_create(entry);
+        *out_hint = string_create(NULL);
+    }
+}
+
 static bool resolve_pkg_config(const Manifest *manifest, ResolvedDependencies *out, String *out_error) {
     if (manifest->build.pkg_config.len == 0) return true;
 
+    Array names = string_array_create();
+    Array hints = string_array_create();
     for (size_t i = 0; i < manifest->build.pkg_config.len; i++) {
-        const char *name = (const char *)array_get(&manifest->build.pkg_config, i);
-        if (!valid_pkg_config_name(name)) {
-            string_append_fmt(out_error, "invalid pkg_config package name `%s` in Cast.toml", name);
+        const char *entry = (const char *)array_get(&manifest->build.pkg_config, i);
+        String name, hint;
+        pkg_config_entry_parts(entry, &name, &hint);
+        if (!valid_pkg_config_name(name.data)) {
+            string_append_fmt(out_error, "invalid pkg_config package name `%s` in Cast.toml", entry);
+            string_free(&name);
+            string_free(&hint);
+            string_array_free(&names);
+            string_array_free(&hints);
             return false;
         }
+        string_array_push(&names, name.data);
+        string_array_push(&hints, hint.data);
+        string_free(&name);
+        string_free(&hint);
     }
 
     String pkg_config_path = string_create(NULL);
     if (!fs_which("pkg-config", &pkg_config_path)) {
         string_append_str(out_error, "`pkg-config` not found on PATH but Cast.toml lists pkg_config packages");
+        for (size_t i = 0; i < names.len; i++) {
+            const char *hint = (const char *)array_get(&hints, i);
+            if (hint[0] != 0) {
+                string_append_fmt(out_error, "\n  `%s`: %s", (const char *)array_get(&names, i), hint);
+            }
+        }
         string_free(&pkg_config_path);
+        string_array_free(&names);
+        string_array_free(&hints);
         return false;
     }
 
@@ -109,22 +173,38 @@ static bool resolve_pkg_config(const Manifest *manifest, ResolvedDependencies *o
     for (size_t mode = 0; mode < 2; mode++) {
         Array args = string_array_create();
         string_array_push(&args, modes[mode]);
-        for (size_t i = 0; i < manifest->build.pkg_config.len; i++) {
-            string_array_push(&args, (const char *)array_get(&manifest->build.pkg_config, i));
+        for (size_t i = 0; i < names.len; i++) {
+            string_array_push(&args, (const char *)array_get(&names, i));
         }
         ProcessResult res = process_run(pkg_config_path.data, &args);
         string_array_free(&args);
         if (res.exit_code != 0) {
-            String detail = string_clone(&res.stderr_buf);
-            string_trim(&detail);
-            string_append_fmt(out_error, "pkg-config %s failed for package `%s`%s%s",
-                              modes[mode],
-                              (const char *)array_get(&manifest->build.pkg_config, 0),
-                              detail.len > 0 ? ": " : "",
-                              detail.data);
-            string_free(&detail);
             process_result_free(&res);
+            /* Name each missing package with its install hint. */
+            bool named = false;
+            for (size_t i = 0; i < names.len; i++) {
+                Array exists_args = string_array_create();
+                string_array_push(&exists_args, "--exists");
+                string_array_push(&exists_args, (const char *)array_get(&names, i));
+                ProcessResult exists = process_run(pkg_config_path.data, &exists_args);
+                string_array_free(&exists_args);
+                bool missing = exists.exit_code != 0;
+                process_result_free(&exists);
+                if (!missing) continue;
+                if (!named) {
+                    string_append_str(out_error, "pkg-config package not found:");
+                    named = true;
+                }
+                const char *hint = (const char *)array_get(&hints, i);
+                string_append_fmt(out_error, "\n  `%s`%s%s", (const char *)array_get(&names, i),
+                                  hint[0] != 0 ? " - " : "", hint);
+            }
+            if (!named) {
+                string_append_fmt(out_error, "pkg-config %s failed for package `%s`", modes[mode], (const char *)array_get(&names, 0));
+            }
             string_free(&pkg_config_path);
+            string_array_free(&names);
+            string_array_free(&hints);
             return false;
         }
         split_flags(res.stdout_buf.data, mode == 0 ? &out->compile_flags : &out->link_args);
@@ -134,6 +214,8 @@ static bool resolve_pkg_config(const Manifest *manifest, ResolvedDependencies *o
     }
 
     string_free(&pkg_config_path);
+    string_array_free(&names);
+    string_array_free(&hints);
     return true;
 }
 
@@ -289,7 +371,35 @@ static bool resolve_dependency_tree(const char *name, const char *canonical_dir,
             string_free(&lib_flag);
         }
     }
+    for (size_t i = 0; i < dep_manifest->build.ldflags.len; i++) {
+        string_array_push(&exposed.link_args, (const char *)array_get(&dep_manifest->build.ldflags, i));
+    }
     merge_all(&exposed.link_args, &dep_resolved.link_args);
+    dedup_link_args(&exposed.link_args);
+    if (dep_manifest->build.subsystem.len > 0) {
+        string_free(&exposed.subsystem);
+        exposed.subsystem = string_clone(&dep_manifest->build.subsystem);
+    }
+    if (dep_resolved.subsystem.len > 0 &&
+        (exposed.subsystem.len == 0 || strcmp(dep_resolved.subsystem.data, "gui") == 0)) {
+        string_free(&exposed.subsystem);
+        exposed.subsystem = string_clone(&dep_resolved.subsystem);
+    }
+    for (size_t i = 0; i < dep_manifest->build.resources.len; i++) {
+        const char *resource = (const char *)array_get(&dep_manifest->build.resources, i);
+        String resource_path = string_create(NULL);
+        fs_path_join(canonical_dir, resource, &resource_path);
+        if (!fs_is_file(resource_path.data)) {
+            string_append_fmt(out_error, "dependency `%s` resource file `%s` does not exist", name, resource);
+            string_free(&resource_path);
+            goto done;
+        }
+        if (!string_array_contains(&exposed.resources, resource_path.data)) {
+            string_array_push(&exposed.resources, resource_path.data);
+        }
+        string_free(&resource_path);
+    }
+    merge_unique(&exposed.resources, &dep_resolved.resources);
 
     BuiltDependency *built = malloc(sizeof(BuiltDependency));
     built->canonical_dir = string_create(canonical_dir);
