@@ -468,6 +468,18 @@ static bool resolve_rev_in_bare(const char *bare_path, const char *spec, String 
     return ok;
 }
 
+/* Resolve a spec in the bare cache, fetching once first when it is
+ * missing. A failed fetch is reported through out_fetch_error so
+ * callers can show the underlying git error instead of a bare
+ * not-found message that hides the real cause. */
+static bool resolve_rev_with_fetch(const char *dep_name, const char *bare_path, const char *url, const char *spec,
+                                   bool offline, String *out_rev, String *out_fetch_error) {
+    if (resolve_rev_in_bare(bare_path, spec, out_rev)) return true;
+    if (offline) return false;
+    if (!fetch_bare(dep_name, bare_path, url, out_fetch_error)) return false;
+    return resolve_rev_in_bare(bare_path, spec, out_rev);
+}
+
 static bool list_tags(const char *bare_path, Array *out_tags) {
     *out_tags = string_array_create();
     Array args = string_array_create();
@@ -1547,17 +1559,13 @@ static PinnedPackage *resolve_registry_dependency(Collect *collect, const Manife
         String spec = string_create(NULL);
         string_append_fmt(&spec, "refs/tags/%s", tag.data);
         String resolved = string_create(NULL);
-        bool resolved_ok = resolve_rev_in_bare(bare_path.data, spec.data, &resolved);
-        if (!resolved_ok && !collect->offline) {
-            String fetch_error = string_create(NULL);
-            if (fetch_bare(dep->name.data, bare_path.data, git_url.data, &fetch_error)) {
-                resolved_ok = resolve_rev_in_bare(bare_path.data, spec.data, &resolved);
-            }
-            string_free(&fetch_error);
-        }
+        String fetch_error = string_create(NULL);
+        bool resolved_ok = resolve_rev_with_fetch(dep->name.data, bare_path.data, git_url.data, spec.data,
+                                                  collect->offline, &resolved, &fetch_error);
         string_free(&spec);
         if (!resolved_ok) {
             string_append_fmt(out_error, "dependency `%s`: tag `%s` not found in `%s`", dep->name.data, tag.data, git_url.data);
+            if (fetch_error.len > 0) string_append_fmt(out_error, " (%s)", fetch_error.data);
         } else if (!string_equals(&resolved, rev.data)) {
             string_append_fmt(out_error, "dependency `%s`: tag `%s` in `%s` resolves to rev %s, but the index pins rev %s, run `cast update` after the index is fixed",
                               dep->name.data, tag.data, git_url.data, resolved.data, rev.data);
@@ -1566,6 +1574,7 @@ static PinnedPackage *resolve_registry_dependency(Collect *collect, const Manife
                                 bare_path.data, &index_recipe, lock_used, lock_entry, report_from.data, out_error);
         }
         string_free(&resolved);
+        string_free(&fetch_error);
     }
     string_free(&bare_path);
     recipe_free(&index_recipe);
@@ -1715,14 +1724,9 @@ static PinnedPackage *resolve_git_dependency(Collect *collect, const Dependency 
     }
 
     String resolved = string_create(NULL);
-    bool resolved_ok = resolve_rev_in_bare(bare_path.data, target_spec.data, &resolved);
-    if (!resolved_ok && !collect->offline) {
-        String fetch_error = string_create(NULL);
-        if (fetch_bare(dep->name.data, bare_path.data, dep->git.data, &fetch_error)) {
-            resolved_ok = resolve_rev_in_bare(bare_path.data, target_spec.data, &resolved);
-        }
-        string_free(&fetch_error);
-    }
+    String fetch_error = string_create(NULL);
+    bool resolved_ok = resolve_rev_with_fetch(dep->name.data, bare_path.data, dep->git.data, target_spec.data,
+                                              collect->offline, &resolved, &fetch_error);
     PinnedPackage *pkg = NULL;
     if (!resolved_ok) {
         if (dep->tag.len > 0) {
@@ -1730,6 +1734,7 @@ static PinnedPackage *resolve_git_dependency(Collect *collect, const Dependency 
         } else {
             string_append_fmt(out_error, "dependency `%s`: rev `%s` not found in `%s`", dep->name.data, dep->rev.data, dep->git.data);
         }
+        if (fetch_error.len > 0) string_append_fmt(out_error, " (%s)", fetch_error.data);
     } else if (expected_rev.len > 0 && !string_equals(&resolved, expected_rev.data)) {
         String detail = string_create(NULL);
         string_append_fmt(&detail, "lock pins rev %s, but `%s` now resolves to rev %s", expected_rev.data,
@@ -1741,6 +1746,7 @@ static PinnedPackage *resolve_git_dependency(Collect *collect, const Dependency 
                             bare_path.data, NULL, lock_used, lock_entry, report_from.data, out_error);
     }
     string_free(&resolved);
+    string_free(&fetch_error);
     string_free(&bare_path);
     string_free(&target_tag);
     string_free(&target_spec);
