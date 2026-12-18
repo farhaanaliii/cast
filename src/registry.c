@@ -599,14 +599,14 @@ typedef struct {
 typedef struct {
     String name;
     String upstream;
-    String mirror;
+    String git;
     Array entries;
 } Index;
 
 static void index_free(Index *index) {
     string_free(&index->name);
     string_free(&index->upstream);
-    string_free(&index->mirror);
+    string_free(&index->git);
     for (size_t i = 0; i < index->entries.len; i++) {
         IndexEntry *entry = (IndexEntry *)array_get(&index->entries, i);
         string_free(&entry->version);
@@ -630,7 +630,7 @@ static bool index_load(const char *index_dir, const char *dep_name, Index *out_i
 
     out_index->name = string_create(NULL);
     out_index->upstream = string_create(NULL);
-    out_index->mirror = string_create(NULL);
+    out_index->git = string_create(NULL);
     out_index->entries = array_create(4);
 
     String content = string_create(NULL);
@@ -658,7 +658,7 @@ static bool index_load(const char *index_dir, const char *dep_name, Index *out_i
     string_append_fmt(&context, "invalid index entry in `%s`", path.data);
     bool ok = true;
     const TomlSection *root = toml_get_section(&doc, "");
-    static const char *const root_keys[] = { "name", "upstream", "mirror" };
+    static const char *const root_keys[] = { "name", "upstream", "git" };
     for (size_t i = 0; ok && root && i < root->pairs.len; i++) {
         const TomlPair *pair = (const TomlPair *)array_get(&root->pairs, i);
         bool known = false;
@@ -682,13 +682,13 @@ static bool index_load(const char *index_dir, const char *dep_name, Index *out_i
         out_index->name = string_create(toml_find_pair(root, "name")->s_val);
         string_free(&out_index->upstream);
         out_index->upstream = string_create(toml_find_pair(root, "upstream")->s_val);
-        string_free(&out_index->mirror);
-        out_index->mirror = string_create(toml_find_pair(root, "mirror")->s_val);
+        string_free(&out_index->git);
+        out_index->git = string_create(toml_find_pair(root, "git")->s_val);
         if (!string_equals(&out_index->name, dep_name)) {
             string_append_fmt(out_error, "%s: index name `%s` does not match dependency `%s`", context.data, out_index->name.data, dep_name);
             ok = false;
-        } else if (!cast_valid_remote(out_index->mirror.data) || !cast_valid_remote(out_index->upstream.data)) {
-            string_append_fmt(out_error, "%s: `mirror` and `upstream` must be valid git URLs or paths without credentials", context.data);
+        } else if (!cast_valid_remote(out_index->git.data) || !cast_valid_remote(out_index->upstream.data)) {
+            string_append_fmt(out_error, "%s: `git` and `upstream` must be valid git URLs or paths without credentials", context.data);
             ok = false;
         }
     }
@@ -1348,7 +1348,7 @@ static PinnedPackage *resolve_registry_dependency(Collect *collect, const Manife
         lock_used = true;
     } else if (lock_version_ok && index_find(&index, lock_entry->version.data)) {
         const IndexEntry *entry = index_find(&index, lock_entry->version.data);
-        if (string_equals(&lock_entry->git, index.mirror.data) && string_equals(&lock_entry->tag, entry->tag.data) &&
+        if (string_equals(&lock_entry->git, index.git.data) && string_equals(&lock_entry->tag, entry->tag.data) &&
             string_equals(&lock_entry->rev, entry->rev.data)) {
             string_append_str(&chosen, lock_entry->version.data);
             lock_used = true;
@@ -1389,13 +1389,13 @@ static PinnedPackage *resolve_registry_dependency(Collect *collect, const Manife
         index_free(&index);
         return NULL;
     }
-    if (lock_used && (!string_equals(&lock_entry->git, index.mirror.data) ||
+    if (lock_used && (!string_equals(&lock_entry->git, index.git.data) ||
                       !string_equals(&lock_entry->tag, entry->tag.data) ||
                       !string_equals(&lock_entry->rev, entry->rev.data))) {
         String detail = string_create(NULL);
         string_append_fmt(&detail, "lock pins %s tag %s rev %s, index pins %s tag %s rev %s",
                           lock_entry->git.data, lock_entry->tag.data, lock_entry->rev.data,
-                          index.mirror.data, entry->tag.data, entry->rev.data);
+                          index.git.data, entry->tag.data, entry->rev.data);
         lock_mismatch(out_error, dep->name.data, detail.data);
         string_free(&detail);
         string_free(&chosen);
@@ -1406,7 +1406,7 @@ static PinnedPackage *resolve_registry_dependency(Collect *collect, const Manife
         return NULL;
     }
 
-    String git_url = string_clone(&index.mirror);
+    String git_url = string_clone(&index.git);
     String tag = string_clone(&entry->tag);
     String rev = string_clone(&entry->rev);
     Recipe index_recipe;
