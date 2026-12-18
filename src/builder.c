@@ -1,5 +1,6 @@
 #include "builder.h"
 #include "fs.h"
+#include "sources.h"
 #include "colors.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -91,7 +92,7 @@ static uint64_t fingerprint_hash_array(uint64_t hash, const Array *arr) {
     return hash;
 }
 
-static bool compute_fingerprint(const Builder *b, String *out_fingerprint, String *out_error) {
+static bool compute_fingerprint(const Builder *b, const Array *sources, String *out_fingerprint, String *out_error) {
     String manifest_path = string_create(NULL);
     fs_path_join(b->project_dir, "Cast.toml", &manifest_path);
     String manifest_content = string_create(NULL);
@@ -134,6 +135,7 @@ static bool compute_fingerprint(const Builder *b, String *out_fingerprint, Strin
     hash = fingerprint_hash_array(hash, &m->build.ldflags);
     hash = fingerprint_hash_array(hash, &m->build.include_dirs);
     hash = fingerprint_hash_array(hash, &m->build.libs);
+    hash = fingerprint_hash_array(hash, sources);
 
     String profile_text = string_create(NULL);
     string_append_fmt(&profile_text, "%d/%d", profile->opt_level, profile->debug_info ? 1 : 0);
@@ -264,21 +266,8 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
                  b->manifest->package.version.data,
                  b->project_dir);
 
-    String src_dir = string_create(NULL);
-    fs_path_join(b->project_dir, b->manifest->build.src_dir.data, &src_dir);
-
-    if (!fs_exists(src_dir.data)) {
-        string_append_fmt(out_error, "source directory `%s` does not exist", src_dir.data);
-        string_free(&src_dir);
-        return false;
-    }
-
-    const char *src_exts[] = { "cpp", "cxx", "cc", "c", "c++" };
-    Array sources = fs_walk_dir(src_dir.data, src_exts, 5);
-
-    if (sources.len == 0) {
-        string_append_fmt(out_error, "no C/C++ source files found in `%s`", src_dir.data);
-        string_free(&src_dir);
+    Array sources;
+    if (!sources_resolve(b->manifest, b->project_dir, &sources, out_error)) {
         string_array_free(&sources);
         return false;
     }
@@ -288,7 +277,6 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
         strcmp(target, "/") == 0 || strstr(target, "..") != NULL ||
         target[0] == '/' || target[0] == '\\') {
         string_append_fmt(out_error, "invalid or unsafe target directory `%s`", target ? target : "");
-        string_free(&src_dir);
         string_array_free(&sources);
         return false;
     }
@@ -304,7 +292,6 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
 
     if (!fs_mkdir_p(deps_dir.data)) {
         string_append_fmt(out_error, "failed to create build dir `%s`", deps_dir.data);
-        string_free(&src_dir);
         string_free(&target_dir);
         string_free(&out_dir);
         string_free(&deps_dir);
@@ -313,9 +300,8 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
     }
 
     String fingerprint = string_create(NULL);
-    if (!compute_fingerprint(b, &fingerprint, out_error)) {
+    if (!compute_fingerprint(b, &sources, &fingerprint, out_error)) {
         string_free(&fingerprint);
-        string_free(&src_dir);
         string_free(&target_dir);
         string_free(&out_dir);
         string_free(&deps_dir);
@@ -349,8 +335,9 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
         const char *src_path = (const char *)array_get(&sources, i);
 
         const char *rel = src_path;
-        if (strncmp(src_path, src_dir.data, src_dir.len) == 0) {
-            rel = src_path + src_dir.len;
+        size_t project_len = strlen(b->project_dir);
+        if (strncmp(src_path, b->project_dir, project_len) == 0) {
+            rel = src_path + project_len;
             if (*rel == '/' || *rel == '\\') rel++;
         }
 
@@ -427,8 +414,7 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
         if (compile_failed) {
             string_array_free(&objects);
             string_array_free(&sources);
-            string_free(&src_dir);
-            string_free(&target_dir);
+                string_free(&target_dir);
             string_free(&out_dir);
             string_free(&deps_dir);
             string_free(&fingerprint);
@@ -471,8 +457,7 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
             string_free(&bin_path);
             string_array_free(&objects);
             string_array_free(&sources);
-            string_free(&src_dir);
-            string_free(&target_dir);
+                string_free(&target_dir);
             string_free(&out_dir);
             string_free(&deps_dir);
             string_free(&fingerprint);
@@ -490,7 +475,6 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
         string_free(&bin_path);
         string_array_free(&objects);
         string_array_free(&sources);
-        string_free(&src_dir);
         string_free(&target_dir);
         string_free(&out_dir);
         string_free(&deps_dir);
@@ -509,7 +493,6 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
 
     string_array_free(&objects);
     string_array_free(&sources);
-    string_free(&src_dir);
     string_free(&target_dir);
     string_free(&out_dir);
     string_free(&deps_dir);
@@ -527,15 +510,8 @@ bool builder_check(const Builder *b, String *out_error) {
                  b->manifest->package.version.data,
                  b->project_dir);
 
-    String src_dir = string_create(NULL);
-    fs_path_join(b->project_dir, b->manifest->build.src_dir.data, &src_dir);
-
-    const char *src_exts[] = { "cpp", "cxx", "cc", "c", "c++" };
-    Array sources = fs_walk_dir(src_dir.data, src_exts, 5);
-
-    if (sources.len == 0) {
-        string_append_fmt(out_error, "no C/C++ source files found in `%s`", src_dir.data);
-        string_free(&src_dir);
+    Array sources;
+    if (!sources_resolve(b->manifest, b->project_dir, &sources, out_error)) {
         string_array_free(&sources);
         return false;
     }
@@ -566,7 +542,6 @@ bool builder_check(const Builder *b, String *out_error) {
     if (first_failed_src) {
         string_append_fmt(out_error, "checking `%s` failed", first_failed_src);
         string_array_free(&sources);
-        string_free(&src_dir);
         return false;
     }
 
@@ -574,6 +549,5 @@ bool builder_check(const Builder *b, String *out_error) {
     print_status("Finished", COLOR_BOLD_GREEN, "target(s) checked in %.2fs", elapsed);
 
     string_array_free(&sources);
-    string_free(&src_dir);
     return true;
 }

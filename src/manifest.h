@@ -24,6 +24,8 @@ typedef struct {
     String target_dir;
     Array libs;
     Array pkg_config;
+    Array sources;
+    Array exclude;
 } BuildConfig;
 
 typedef struct {

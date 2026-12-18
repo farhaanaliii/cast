@@ -1,6 +1,7 @@
 #include "commands.h"
 #include "manifest.h"
 #include "builder.h"
+#include "sources.h"
 #include "dependencies.h"
 #include "compiler.h"
 #include "fs.h"
@@ -462,31 +463,33 @@ bool cmd_fmt(bool check_only) {
         return false;
     }
 
-    String src_dir = string_create(NULL);
-    String inc_dir = string_create(NULL);
-    String tests_dir = string_create(NULL);
-    fs_path_join(cwd.data, manifest.build.src_dir.data, &src_dir);
-    fs_path_join(cwd.data, "include", &inc_dir);
-    fs_path_join(cwd.data, "tests", &tests_dir);
+    Array files;
+    String err = string_create(NULL);
+    if (!sources_resolve(&manifest, cwd.data, &files, &err)) {
+        fprintf(stderr, "error: %s\n", err.data);
+        string_free(&err);
+        string_array_free(&files);
+        manifest_free(&manifest);
+        string_free(&cwd);
+        string_free(&manifest_path);
+        string_free(&clang_fmt);
+        return false;
+    }
+    string_free(&err);
 
-    const char *code_exts[] = { "cpp", "hpp", "cxx", "hxx", "cc", "h", "c" };
-    Array files = string_array_create();
-
-    if (fs_exists(src_dir.data)) {
-        Array f = fs_walk_dir(src_dir.data, code_exts, 7);
-        for (size_t i = 0; i < f.len; i++) string_array_push(&files, (const char *)array_get(&f, i));
-        string_array_free(&f);
+    const char *hdr_exts[] = { "hpp", "hxx", "hh", "h" };
+    for (size_t i = 0; i < manifest.build.include_dirs.len; i++) {
+        String inc_dir = string_create(NULL);
+        fs_path_join(cwd.data, (const char *)array_get(&manifest.build.include_dirs, i), &inc_dir);
+        if (fs_exists(inc_dir.data)) {
+            Array f = fs_walk_dir(inc_dir.data, hdr_exts, 4);
+            for (size_t j = 0; j < f.len; j++) string_array_push(&files, (const char *)array_get(&f, j));
+            string_array_free(&f);
+        }
+        string_free(&inc_dir);
     }
-    if (fs_exists(inc_dir.data)) {
-        Array f = fs_walk_dir(inc_dir.data, code_exts, 7);
-        for (size_t i = 0; i < f.len; i++) string_array_push(&files, (const char *)array_get(&f, i));
-        string_array_free(&f);
-    }
-    if (fs_exists(tests_dir.data)) {
-        Array f = fs_walk_dir(tests_dir.data, code_exts, 7);
-        for (size_t i = 0; i < f.len; i++) string_array_push(&files, (const char *)array_get(&f, i));
-        string_array_free(&f);
-    }
+    array_sort_strings(&files);
+    array_dedup_strings(&files);
 
     if (files.len == 0) {
         print_status("Formatting", COLOR_BOLD_GREEN, "no C/C++ files found to format");
@@ -495,9 +498,6 @@ bool cmd_fmt(bool check_only) {
         string_free(&cwd);
         string_free(&manifest_path);
         string_free(&clang_fmt);
-        string_free(&src_dir);
-        string_free(&inc_dir);
-        string_free(&tests_dir);
         return true;
     }
 
@@ -532,9 +532,6 @@ bool cmd_fmt(bool check_only) {
     string_free(&cwd);
     string_free(&manifest_path);
     string_free(&clang_fmt);
-    string_free(&src_dir);
-    string_free(&inc_dir);
-    string_free(&tests_dir);
     return ok;
 }
 
@@ -564,17 +561,23 @@ bool cmd_info(bool json) {
     String src_dir = string_create(NULL);
     fs_path_join(cwd.data, manifest.build.src_dir.data, &src_dir);
 
-    Array source_files = string_array_create();
+    Array source_files;
+    if (!sources_resolve(&manifest, cwd.data, &source_files, &err)) {
+        fprintf(stderr, "error: %s\n", err.data);
+        string_array_free(&source_files);
+        compiler_free(&compiler);
+        manifest_free(&manifest);
+        string_free(&cwd);
+        string_free(&manifest_path);
+        string_free(&src_dir);
+        string_free(&err);
+        return false;
+    }
     Array header_files = string_array_create();
 
-    const char *src_exts[] = { "cpp", "cxx", "cc", "c" };
     const char *hdr_exts[] = { "hpp", "hxx", "h" };
 
     if (fs_exists(src_dir.data)) {
-        Array s = fs_walk_dir(src_dir.data, src_exts, 4);
-        for (size_t i = 0; i < s.len; i++) string_array_push(&source_files, (const char *)array_get(&s, i));
-        string_array_free(&s);
-
         Array h = fs_walk_dir(src_dir.data, hdr_exts, 3);
         for (size_t i = 0; i < h.len; i++) string_array_push(&header_files, (const char *)array_get(&h, i));
         string_array_free(&h);

@@ -38,6 +38,8 @@ Manifest manifest_create_default(const char *name, bool is_cpp, const char *targ
     m.build.target_dir = string_create("target");
     m.build.libs = string_array_create();
     m.build.pkg_config = string_array_create();
+    m.build.sources = string_array_create();
+    m.build.exclude = string_array_create();
     m.dependencies = array_create(4);
 
     m.profile_debug.opt_level = 0;
@@ -81,6 +83,8 @@ static const KeySpec key_specs[] = {
     { "build", "target_dir", TOML_STRING },
     { "build", "libs", TOML_ARRAY },
     { "build", "pkg_config", TOML_ARRAY },
+    { "build", "sources", TOML_ARRAY },
+    { "build", "exclude", TOML_ARRAY },
     { "profile.debug", "opt_level", TOML_NUMBER },
     { "profile.debug", "debug_info", TOML_BOOL },
     { "profile.debug", "flags", TOML_ARRAY },
@@ -181,6 +185,22 @@ static bool validate_manifest(const TomlDoc *doc, const char *path, String *out_
         string_append_fmt(out_error, "invalid manifest in `%s`: key `edition` in [package] is not a supported %s edition, got \"%s\"", path, is_c ? "C" : "C++", edition);
         return false;
     }
+    const TomlSection *bld_sec = toml_get_section(doc, "build");
+    const TomlPair *sources_pair = bld_sec ? toml_find_pair(bld_sec, "sources") : NULL;
+    const TomlPair *exclude_pair = bld_sec ? toml_find_pair(bld_sec, "exclude") : NULL;
+    if (sources_pair && exclude_pair) {
+        string_append_fmt(out_error, "invalid manifest in `%s`: line %d: `sources` and `exclude` in [build] cannot be used together, an exact source list needs no exclude", path, exclude_pair->line);
+        return false;
+    }
+    if (sources_pair && sources_pair->a_val.len == 0) {
+        string_append_fmt(out_error, "invalid manifest in `%s`: line %d: `sources` in [build] must not be empty", path, sources_pair->line);
+        return false;
+    }
+    if (exclude_pair && exclude_pair->a_val.len == 0) {
+        string_append_fmt(out_error, "invalid manifest in `%s`: line %d: `exclude` in [build] must not be empty", path, exclude_pair->line);
+        return false;
+    }
+
     static const char *const target_types[] = { "bin", "staticlib", "dylib", "sharedlib", "cdylib", "dll" };
     const char *target_type = toml_find_pair(pkg_sec, "target_type")->s_val;
     if (!value_in(target_type, target_types, sizeof(target_types) / sizeof(target_types[0]))) {
@@ -247,6 +267,8 @@ bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String
     m.build.target_dir = string_create(toml_get_string(bld_sec, "target_dir", "target"));
     m.build.libs = toml_get_string_array(bld_sec, "libs");
     m.build.pkg_config = toml_get_string_array(bld_sec, "pkg_config");
+    m.build.sources = toml_get_string_array(bld_sec, "sources");
+    m.build.exclude = toml_get_string_array(bld_sec, "exclude");
     m.dependencies = array_create(4);
 
     m.profile_debug.opt_level = (int)toml_get_number(dbg_sec, "opt_level", 0);
@@ -303,6 +325,8 @@ bool manifest_write_to_file(const Manifest *manifest, const char *filepath) {
     string_append_fmt(&out, "target_dir = \"%s\"\n", manifest->build.target_dir.data);
     append_array_toml(&out, "libs", &manifest->build.libs);
     append_array_toml(&out, "pkg_config", &manifest->build.pkg_config);
+    if (manifest->build.sources.len > 0) append_array_toml(&out, "sources", &manifest->build.sources);
+    if (manifest->build.exclude.len > 0) append_array_toml(&out, "exclude", &manifest->build.exclude);
     string_append_str(&out, "\n");
 
     string_append_str(&out, "[profile.debug]\n");
@@ -346,6 +370,8 @@ void manifest_free(Manifest *manifest) {
     string_free(&manifest->build.target_dir);
     string_array_free(&manifest->build.libs);
     string_array_free(&manifest->build.pkg_config);
+    string_array_free(&manifest->build.sources);
+    string_array_free(&manifest->build.exclude);
 
     for (size_t i = 0; i < manifest->dependencies.len; i++) {
         PathDependency *dependency = (PathDependency *)array_get(&manifest->dependencies, i);
