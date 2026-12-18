@@ -17,6 +17,9 @@ target_dir = "target"
 libs = []
 pkg_config = []
 
+[platforms.windows]
+flags = ["-D__USE_MINGW_ANSI_STDIO=1"]
+
 [platforms.macos]
 flags = ["-D_DARWIN_C_SOURCE"]
 

@@ -20,7 +20,8 @@ $WarnFlags = @(
 
 $Defines = @(
     "-D_POSIX_C_SOURCE=200809L",
-    "-D_XOPEN_SOURCE=700"
+    "-D_XOPEN_SOURCE=700",
+    "-D__USE_MINGW_ANSI_STDIO=1"
 )
 
 if ($Release) {

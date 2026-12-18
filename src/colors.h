@@ -9,7 +9,15 @@
 #define COLOR_BOLD_YELLOW "\033[1;33m"
 #define COLOR_BOLD_RED "\033[1;31m"
 
+#ifndef CAST_PRINTF_ARCHETYPE
+#ifdef __MINGW32__
+#define CAST_PRINTF_ARCHETYPE gnu_printf
+#else
+#define CAST_PRINTF_ARCHETYPE printf
+#endif
+#endif
+
 bool colors_use_color(void);
-void print_status(const char *header, const char *color, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
+void print_status(const char *header, const char *color, const char *fmt, ...) __attribute__((format(CAST_PRINTF_ARCHETYPE, 3, 4)));
 
 #endif
