@@ -23,6 +23,7 @@ typedef struct {
     String src_dir;
     String target_dir;
     Array libs;
+    Array pkg_config;
 } BuildConfig;
 
 typedef struct {
@@ -32,14 +33,20 @@ typedef struct {
 } ProfileConfig;
 
 typedef struct {
+    String name;
+    String path;
+} PathDependency;
+
+typedef struct {
     PackageConfig package;
     BuildConfig build;
     ProfileConfig profile_debug;
     ProfileConfig profile_release;
+    Array dependencies;
 } Manifest;
 
 Manifest manifest_create_default(const char *name, bool is_cpp, const char *target_type);
-bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String *out_path);
+bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String *out_path, String *out_error);
 bool manifest_write_to_file(const Manifest *manifest, const char *filepath);
 void manifest_free(Manifest *manifest);
 

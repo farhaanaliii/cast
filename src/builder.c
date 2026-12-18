@@ -25,12 +25,13 @@ static double monotonic_seconds(void) {
 #endif
 }
 
-bool builder_init(Builder *b, const Manifest *manifest, const char *project_dir, bool release, bool verbose, size_t jobs, String *out_error) {
+bool builder_init(Builder *b, const Manifest *manifest, const char *project_dir, bool release, bool verbose, size_t jobs, const ResolvedDependencies *dependencies, String *out_error) {
     b->manifest = manifest;
     b->project_dir = project_dir;
     b->release = release;
     b->verbose = verbose;
     b->jobs = jobs > 0 ? jobs : process_default_jobs();
+    b->dependencies = dependencies;
 
     if (!compiler_discover(manifest, &b->compiler, out_error)) {
         return false;
@@ -139,6 +140,13 @@ static bool compute_fingerprint(const Builder *b, String *out_fingerprint, Strin
     hash = fingerprint_hash(hash, profile_text.data);
     string_free(&profile_text);
     hash = fingerprint_hash_array(hash, &profile->flags);
+    hash = fingerprint_hash_array(hash, &m->build.pkg_config);
+    if (b->dependencies) {
+        hash = fingerprint_hash(hash, b->dependencies->fingerprint_input.data);
+        hash = fingerprint_hash_array(hash, &b->dependencies->include_dirs);
+        hash = fingerprint_hash_array(hash, &b->dependencies->compile_flags);
+        hash = fingerprint_hash_array(hash, &b->dependencies->link_args);
+    }
 
     string_clear(out_fingerprint);
     string_append_fmt(out_fingerprint, "%016llx", (unsigned long long)hash);
@@ -372,7 +380,7 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
     if (task_count > 0) {
         ProcessJob *jobs = calloc(task_count, sizeof(ProcessJob));
         for (size_t i = 0; i < task_count; i++) {
-            Array args = compiler_compile_args(&b->compiler, b->manifest, b->project_dir, tasks[i].src.data, tasks[i].obj.data, tasks[i].depfile.data, b->release);
+            Array args = compiler_compile_args(&b->compiler, b->manifest, b->project_dir, tasks[i].src.data, tasks[i].obj.data, tasks[i].depfile.data, b->release, b->dependencies ? &b->dependencies->include_dirs : NULL, b->dependencies ? &b->dependencies->compile_flags : NULL);
             if (b->verbose) compiler_print_command(&b->compiler, &args);
             jobs[i] = process_job_create(b->compiler.path.data, &args);
             string_array_free(&args);
@@ -432,8 +440,23 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
     string_free(&bin_name);
 
     bool bin_relink = (compiled_count > 0 || !fs_exists(bin_path.data));
+    if (!bin_relink && b->dependencies) {
+        int64_t bin_mtime = 0;
+        if (fs_get_mtime_ns(bin_path.data, &bin_mtime)) {
+            for (size_t i = 0; i < b->dependencies->link_artifacts.len; i++) {
+                int64_t artifact_mtime = 0;
+                const char *artifact = (const char *)array_get(&b->dependencies->link_artifacts, i);
+                if (!fs_get_mtime_ns(artifact, &artifact_mtime) || artifact_mtime > bin_mtime) {
+                    bin_relink = true;
+                    break;
+                }
+            }
+        } else {
+            bin_relink = true;
+        }
+    }
     if (bin_relink) {
-        ProcessResult res = compiler_link_binary(&b->compiler, b->manifest, b->project_dir, &objects, bin_path.data, b->release, b->verbose);
+        ProcessResult res = compiler_link_binary(&b->compiler, b->manifest, b->project_dir, &objects, bin_path.data, b->release, b->verbose, b->dependencies ? &b->dependencies->link_artifacts : NULL, b->dependencies ? &b->dependencies->link_args : NULL);
         if (res.exit_code != 0) {
             if (res.stderr_buf.len > 0) {
                 fprintf(stderr, "%s\n", res.stderr_buf.data);
@@ -515,7 +538,7 @@ bool builder_check(const Builder *b, String *out_error) {
     ProcessJob *jobs = calloc(sources.len, sizeof(ProcessJob));
     for (size_t i = 0; i < sources.len; i++) {
         const char *src = (const char *)array_get(&sources, i);
-        Array args = compiler_check_args(&b->compiler, b->manifest, b->project_dir, src, b->release);
+        Array args = compiler_check_args(&b->compiler, b->manifest, b->project_dir, src, b->release, b->dependencies ? &b->dependencies->include_dirs : NULL, b->dependencies ? &b->dependencies->compile_flags : NULL);
         if (b->verbose) compiler_print_command(&b->compiler, &args);
         jobs[i] = process_job_create(b->compiler.path.data, &args);
         string_array_free(&args);

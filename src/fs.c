@@ -9,6 +9,9 @@
 #include <unistd.h>
 #include <errno.h>
 #include <ctype.h>
+#ifndef _WIN32
+#include <limits.h>
+#endif
 
 bool fs_exists(const char *path) {
     if (!path) return false;
@@ -364,6 +367,26 @@ bool fs_which(const char *binary_name, String *out_path) {
 
     free(path_copy);
     return false;
+}
+
+bool fs_canonical_path(const char *path, String *out_path) {
+    string_clear(out_path);
+    if (!path || !fs_exists(path)) return false;
+#ifdef _WIN32
+    char *resolved = _fullpath(NULL, path, 0);
+#else
+    char *resolved = realpath(path, NULL);
+#endif
+    if (!resolved) return false;
+    string_append_str(out_path, resolved);
+    free(resolved);
+    return true;
+}
+
+bool fs_path_is_absolute(const char *path) {
+    if (!path || path[0] == '\0') return false;
+    if (path[0] == '/' || path[0] == '\\') return true;
+    return isalpha((unsigned char)path[0]) && path[1] == ':' && (path[2] == '/' || path[2] == '\\');
 }
 
 bool fs_get_cwd(String *out_cwd) {

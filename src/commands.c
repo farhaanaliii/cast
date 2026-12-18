@@ -1,6 +1,7 @@
 #include "commands.h"
 #include "manifest.h"
 #include "builder.h"
+#include "dependencies.h"
 #include "compiler.h"
 #include "fs.h"
 #include "colors.h"
@@ -240,47 +241,68 @@ bool cmd_init(bool is_cpp, const char *target_type) {
     return true;
 }
 
+static bool load_manifest_or_report(const char *cwd, Manifest *manifest, String *manifest_path) {
+    String err = string_create(NULL);
+    if (manifest_load_from_dir(cwd, manifest, manifest_path, &err)) {
+        string_free(&err);
+        return true;
+    }
+    fprintf(stderr, "error: %s\n", err.data);
+    string_free(&err);
+    return false;
+}
+
+static bool build_project(Manifest *manifest, const char *cwd, bool release, bool verbose, size_t jobs, BuildResult *out_res, ResolvedDependencies *out_resolved) {
+    String err = string_create(NULL);
+    if (!dependencies_resolve(manifest, cwd, release, verbose, jobs, true, out_resolved, &err)) {
+        fprintf(stderr, "error: %s\n", err.data);
+        string_free(&err);
+        return false;
+    }
+
+    Builder b;
+    if (!builder_init(&b, manifest, cwd, release, verbose, jobs, out_resolved, &err)) {
+        fprintf(stderr, "error: %s\n", err.data);
+        string_free(&err);
+        return false;
+    }
+
+    bool ok = builder_build(&b, out_res, &err);
+    if (!ok) {
+        fprintf(stderr, "error: %s\n", err.data);
+    }
+    builder_free(&b);
+    string_free(&err);
+    return ok;
+}
+
 bool cmd_build(bool release, bool verbose, size_t jobs) {
     String cwd = string_create(NULL);
     fs_get_cwd(&cwd);
 
     Manifest manifest;
     String manifest_path = string_create(NULL);
-    if (!manifest_load_from_dir(cwd.data, &manifest, &manifest_path)) {
-        fprintf(stderr, "error: could not find `Cast.toml` in `%s`\n", cwd.data);
+    if (!load_manifest_or_report(cwd.data, &manifest, &manifest_path)) {
         string_free(&cwd);
         string_free(&manifest_path);
-        return false;
-    }
-
-    Builder b;
-    String err = string_create(NULL);
-    if (!builder_init(&b, &manifest, cwd.data, release, verbose, jobs, &err)) {
-        fprintf(stderr, "error: %s\n", err.data);
-        manifest_free(&manifest);
-        string_free(&cwd);
-        string_free(&manifest_path);
-        string_free(&err);
         return false;
     }
 
     BuildResult res;
-    if (!builder_build(&b, &res, &err)) {
-        fprintf(stderr, "error: %s\n", err.data);
-        builder_free(&b);
+    ResolvedDependencies resolved;
+    if (!build_project(&manifest, cwd.data, release, verbose, jobs, &res, &resolved)) {
+        dependencies_free(&resolved);
         manifest_free(&manifest);
         string_free(&cwd);
         string_free(&manifest_path);
-        string_free(&err);
         return false;
     }
 
     string_free(&res.target_path);
-    builder_free(&b);
+    dependencies_free(&resolved);
     manifest_free(&manifest);
     string_free(&cwd);
     string_free(&manifest_path);
-    string_free(&err);
     return true;
 }
 
@@ -290,8 +312,7 @@ bool cmd_run(bool release, bool verbose, size_t jobs, const Array *args) {
 
     Manifest manifest;
     String manifest_path = string_create(NULL);
-    if (!manifest_load_from_dir(cwd.data, &manifest, &manifest_path)) {
-        fprintf(stderr, "error: could not find `Cast.toml` in `%s`\n", cwd.data);
+    if (!load_manifest_or_report(cwd.data, &manifest, &manifest_path)) {
         string_free(&cwd);
         string_free(&manifest_path);
         return false;
@@ -306,25 +327,13 @@ bool cmd_run(bool release, bool verbose, size_t jobs, const Array *args) {
         return false;
     }
 
-    Builder b;
-    String err = string_create(NULL);
-    if (!builder_init(&b, &manifest, cwd.data, release, verbose, jobs, &err)) {
-        fprintf(stderr, "error: %s\n", err.data);
-        manifest_free(&manifest);
-        string_free(&cwd);
-        string_free(&manifest_path);
-        string_free(&err);
-        return false;
-    }
-
     BuildResult build_res;
-    if (!builder_build(&b, &build_res, &err)) {
-        fprintf(stderr, "error: %s\n", err.data);
-        builder_free(&b);
+    ResolvedDependencies resolved;
+    if (!build_project(&manifest, cwd.data, release, verbose, jobs, &build_res, &resolved)) {
+        dependencies_free(&resolved);
         manifest_free(&manifest);
         string_free(&cwd);
         string_free(&manifest_path);
-        string_free(&err);
         return false;
     }
 
@@ -342,11 +351,10 @@ bool cmd_run(bool release, bool verbose, size_t jobs, const Array *args) {
     }
 
     string_free(&build_res.target_path);
-    builder_free(&b);
+    dependencies_free(&resolved);
     manifest_free(&manifest);
     string_free(&cwd);
     string_free(&manifest_path);
-    string_free(&err);
 
     return success;
 }
@@ -357,8 +365,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs) {
 
     Manifest manifest;
     String manifest_path = string_create(NULL);
-    if (!manifest_load_from_dir(cwd.data, &manifest, &manifest_path)) {
-        fprintf(stderr, "error: could not find `Cast.toml` in `%s`\n", cwd.data);
+    if (!load_manifest_or_report(cwd.data, &manifest, &manifest_path)) {
         string_free(&cwd);
         string_free(&manifest_path);
         return false;
@@ -376,22 +383,11 @@ bool cmd_test(bool release, bool verbose, size_t jobs) {
         return true;
     }
 
-    Builder b;
-    String err = string_create(NULL);
-    if (!builder_init(&b, &manifest, cwd.data, release, verbose, jobs, &err)) {
-        fprintf(stderr, "error: %s\n", err.data);
-        manifest_free(&manifest);
-        string_free(&cwd);
-        string_free(&manifest_path);
-        string_free(&tests_dir);
-        string_free(&err);
-        return false;
-    }
-
     BuildResult build_res;
-    if (!builder_build(&b, &build_res, &err)) {
-        fprintf(stderr, "error: %s\n", err.data);
-        builder_free(&b);
+    ResolvedDependencies resolved;
+    String err = string_create(NULL);
+    if (!build_project(&manifest, cwd.data, release, verbose, jobs, &build_res, &resolved)) {
+        dependencies_free(&resolved);
         manifest_free(&manifest);
         string_free(&cwd);
         string_free(&manifest_path);
@@ -406,7 +402,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs) {
     if (test_sources.len == 0) {
         print_status("Warning", COLOR_BOLD_YELLOW, "no test files found under `tests/`");
         string_free(&build_res.target_path);
-        builder_free(&b);
+        dependencies_free(&resolved);
         manifest_free(&manifest);
         string_free(&cwd);
         string_free(&manifest_path);
@@ -433,7 +429,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs) {
         fprintf(stderr, "error: %s\n", err.data);
         string_array_free(&test_sources);
         string_free(&build_res.target_path);
-        builder_free(&b);
+        dependencies_free(&resolved);
         manifest_free(&manifest);
         string_free(&cwd);
         string_free(&manifest_path);
@@ -476,7 +472,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs) {
         string_free(&obj_name);
 
         print_status("Compiling", COLOR_BOLD_GREEN, "test `%s`", targets[i].name.data);
-        Array args = compiler_compile_args(&compiler, &manifest, cwd.data, test_src, targets[i].obj.data, NULL, release);
+        Array args = compiler_compile_args(&compiler, &manifest, cwd.data, test_src, targets[i].obj.data, NULL, release, &resolved.include_dirs, &resolved.compile_flags);
         if (verbose) compiler_print_command(&compiler, &args);
         compile_jobs[i] = process_job_create(compiler.path.data, &args);
         string_array_free(&args);
@@ -508,7 +504,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs) {
             string_array_push(&link_objects, build_res.target_path.data);
         }
 
-        ProcessResult link_res = compiler_link_executable(&compiler, &manifest, cwd.data, &link_objects, targets[i].bin.data, release, verbose);
+        ProcessResult link_res = compiler_link_executable(&compiler, &manifest, cwd.data, &link_objects, targets[i].bin.data, release, verbose, &resolved.link_artifacts, &resolved.link_args);
         string_array_free(&link_objects);
 
         if (link_res.exit_code != 0) {
@@ -569,7 +565,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs) {
     compiler_free(&compiler);
     string_array_free(&test_sources);
     string_free(&build_res.target_path);
-    builder_free(&b);
+    dependencies_free(&resolved);
     manifest_free(&manifest);
     string_free(&cwd);
     string_free(&manifest_path);
@@ -586,17 +582,28 @@ bool cmd_check(bool release, bool verbose, size_t jobs) {
 
     Manifest manifest;
     String manifest_path = string_create(NULL);
-    if (!manifest_load_from_dir(cwd.data, &manifest, &manifest_path)) {
-        fprintf(stderr, "error: could not find `Cast.toml` in `%s`\n", cwd.data);
+    if (!load_manifest_or_report(cwd.data, &manifest, &manifest_path)) {
         string_free(&cwd);
         string_free(&manifest_path);
         return false;
     }
 
-    Builder b;
+    ResolvedDependencies resolved;
     String err = string_create(NULL);
-    if (!builder_init(&b, &manifest, cwd.data, release, verbose, jobs, &err)) {
+    if (!dependencies_resolve(&manifest, cwd.data, release, verbose, jobs, false, &resolved, &err)) {
         fprintf(stderr, "error: %s\n", err.data);
+        dependencies_free(&resolved);
+        manifest_free(&manifest);
+        string_free(&cwd);
+        string_free(&manifest_path);
+        string_free(&err);
+        return false;
+    }
+
+    Builder b;
+    if (!builder_init(&b, &manifest, cwd.data, release, verbose, jobs, &resolved, &err)) {
+        fprintf(stderr, "error: %s\n", err.data);
+        dependencies_free(&resolved);
         manifest_free(&manifest);
         string_free(&cwd);
         string_free(&manifest_path);
@@ -610,6 +617,7 @@ bool cmd_check(bool release, bool verbose, size_t jobs) {
     }
 
     builder_free(&b);
+    dependencies_free(&resolved);
     manifest_free(&manifest);
     string_free(&cwd);
     string_free(&manifest_path);
@@ -626,8 +634,7 @@ bool cmd_clean(void) {
 
     Manifest manifest;
     String manifest_path = string_create(NULL);
-    if (!manifest_load_from_dir(cwd.data, &manifest, &manifest_path)) {
-        fprintf(stderr, "error: could not find `Cast.toml` in `%s`\n", cwd.data);
+    if (!load_manifest_or_report(cwd.data, &manifest, &manifest_path)) {
         string_free(&cwd);
         string_free(&manifest_path);
         return false;
@@ -667,8 +674,7 @@ bool cmd_fmt(bool check_only) {
 
     Manifest manifest;
     String manifest_path = string_create(NULL);
-    if (!manifest_load_from_dir(cwd.data, &manifest, &manifest_path)) {
-        fprintf(stderr, "error: could not find `Cast.toml` in `%s`\n", cwd.data);
+    if (!load_manifest_or_report(cwd.data, &manifest, &manifest_path)) {
         string_free(&cwd);
         string_free(&manifest_path);
         return false;
@@ -766,8 +772,7 @@ bool cmd_info(bool json) {
 
     Manifest manifest;
     String manifest_path = string_create(NULL);
-    if (!manifest_load_from_dir(cwd.data, &manifest, &manifest_path)) {
-        fprintf(stderr, "error: could not find `Cast.toml` in `%s`\n", cwd.data);
+    if (!load_manifest_or_report(cwd.data, &manifest, &manifest_path)) {
         string_free(&cwd);
         string_free(&manifest_path);
         return false;
@@ -856,6 +861,20 @@ bool cmd_info(bool json) {
             const char *hf = (const char *)array_get(&header_files, i);
             printf("    \"%s\"%s\n", hf, (i + 1 < header_files.len) ? "," : "");
         }
+        printf("  ],\n");
+
+        printf("  \"dependencies\": [\n");
+        for (size_t i = 0; i < manifest.dependencies.len; i++) {
+            const PathDependency *dependency = (const PathDependency *)array_get(&manifest.dependencies, i);
+            printf("    {\"name\": \"%s\", \"path\": \"%s\"}%s\n", dependency->name.data, dependency->path.data, (i + 1 < manifest.dependencies.len) ? "," : "");
+        }
+        printf("  ],\n");
+
+        printf("  \"pkg_config\": [\n");
+        for (size_t i = 0; i < manifest.build.pkg_config.len; i++) {
+            const char *pkg = (const char *)array_get(&manifest.build.pkg_config, i);
+            printf("    \"%s\"%s\n", pkg, (i + 1 < manifest.build.pkg_config.len) ? "," : "");
+        }
         printf("  ]\n");
         printf("}\n");
     } else {
@@ -871,6 +890,15 @@ bool cmd_info(bool json) {
         printf("Headers (%zu):\n", header_files.len);
         for (size_t i = 0; i < header_files.len; i++) {
             printf("  - %s\n", (const char *)array_get(&header_files, i));
+        }
+        printf("Dependencies (%zu):\n", manifest.dependencies.len);
+        for (size_t i = 0; i < manifest.dependencies.len; i++) {
+            const PathDependency *dependency = (const PathDependency *)array_get(&manifest.dependencies, i);
+            printf("  - %s = \"%s\"\n", dependency->name.data, dependency->path.data);
+        }
+        printf("pkg-config (%zu):\n", manifest.build.pkg_config.len);
+        for (size_t i = 0; i < manifest.build.pkg_config.len; i++) {
+            printf("  - %s\n", (const char *)array_get(&manifest.build.pkg_config, i));
         }
     }
 

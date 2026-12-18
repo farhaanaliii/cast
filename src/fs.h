@@ -25,5 +25,7 @@ void fs_path_extension(const char *path, String *out_ext);
 Array fs_walk_dir(const char *dir_path, const char **ext_filter, size_t ext_count);
 bool fs_which(const char *binary_name, String *out_path);
 bool fs_get_cwd(String *out_cwd);
+bool fs_canonical_path(const char *path, String *out_path);
+bool fs_path_is_absolute(const char *path);
 
 #endif

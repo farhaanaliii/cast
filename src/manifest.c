@@ -37,6 +37,8 @@ Manifest manifest_create_default(const char *name, bool is_cpp, const char *targ
     m.build.src_dir = string_create("src");
     m.build.target_dir = string_create("target");
     m.build.libs = string_array_create();
+    m.build.pkg_config = string_array_create();
+    m.dependencies = array_create(4);
 
     m.profile_debug.opt_level = 0;
     m.profile_debug.debug_info = true;
@@ -57,14 +59,16 @@ Manifest manifest_create_default(const char *name, bool is_cpp, const char *targ
     return m;
 }
 
-bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String *out_path) {
+bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String *out_path, String *out_error) {
     fs_path_join(dir_path, "Cast.toml", out_path);
     if (!fs_exists(out_path->data)) {
+        string_append_fmt(out_error, "could not find `Cast.toml` in `%s`", dir_path);
         return false;
     }
 
     String content = string_create(NULL);
     if (!fs_read_file(out_path->data, &content)) {
+        string_append_fmt(out_error, "could not read `Cast.toml` in `%s`", dir_path);
         string_free(&content);
         return false;
     }
@@ -98,6 +102,8 @@ bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String
     m.build.src_dir = string_create(toml_get_string(bld_sec, "src_dir", "src"));
     m.build.target_dir = string_create(toml_get_string(bld_sec, "target_dir", "target"));
     m.build.libs = toml_get_string_array(bld_sec, "libs");
+    m.build.pkg_config = toml_get_string_array(bld_sec, "pkg_config");
+    m.dependencies = array_create(4);
 
     m.profile_debug.opt_level = (int)toml_get_number(dbg_sec, "opt_level", 0);
     m.profile_debug.debug_info = toml_get_bool(dbg_sec, "debug_info", true);
@@ -106,6 +112,34 @@ bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String
     m.profile_release.opt_level = (int)toml_get_number(rel_sec, "opt_level", 3);
     m.profile_release.debug_info = toml_get_bool(rel_sec, "debug_info", false);
     m.profile_release.flags = toml_get_string_array(rel_sec, "flags");
+
+    const TomlSection *deps_sec = toml_get_section(&doc, "dependencies");
+    if (deps_sec) {
+        for (size_t i = 0; i < deps_sec->pairs.len; i++) {
+            const TomlPair *pair = (const TomlPair *)array_get(&deps_sec->pairs, i);
+            if (pair->type != TOML_STRING || pair->key[0] == '\0' || pair->s_val[0] == '\0') {
+                string_append_fmt(out_error, "invalid dependency `%s` in `%s`: expected a local path string, for example %s = \"../%s\"", pair->key, out_path->data, pair->key, pair->key);
+                toml_free(&doc);
+                manifest_free(&m);
+                return false;
+            }
+            bool duplicate = false;
+            for (size_t j = 0; j < m.dependencies.len; j++) {
+                const PathDependency *existing = (const PathDependency *)array_get(&m.dependencies, j);
+                if (string_equals(&existing->name, pair->key)) duplicate = true;
+            }
+            if (duplicate) {
+                string_append_fmt(out_error, "duplicate dependency `%s` in `%s`", pair->key, out_path->data);
+                toml_free(&doc);
+                manifest_free(&m);
+                return false;
+            }
+            PathDependency *dependency = malloc(sizeof(PathDependency));
+            dependency->name = string_create(pair->key);
+            dependency->path = string_create(pair->s_val);
+            array_push(&m.dependencies, dependency);
+        }
+    }
 
     toml_free(&doc);
     *out_manifest = m;
@@ -141,6 +175,7 @@ bool manifest_write_to_file(const Manifest *manifest, const char *filepath) {
     string_append_fmt(&out, "src_dir = \"%s\"\n", manifest->build.src_dir.data);
     string_append_fmt(&out, "target_dir = \"%s\"\n", manifest->build.target_dir.data);
     append_array_toml(&out, "libs", &manifest->build.libs);
+    append_array_toml(&out, "pkg_config", &manifest->build.pkg_config);
     string_append_str(&out, "\n");
 
     string_append_str(&out, "[profile.debug]\n");
@@ -153,6 +188,14 @@ bool manifest_write_to_file(const Manifest *manifest, const char *filepath) {
     string_append_fmt(&out, "opt_level = %d\n", manifest->profile_release.opt_level);
     string_append_fmt(&out, "debug_info = %s\n", manifest->profile_release.debug_info ? "true" : "false");
     append_array_toml(&out, "flags", &manifest->profile_release.flags);
+
+    if (manifest->dependencies.len > 0) {
+        string_append_str(&out, "\n[dependencies]\n");
+        for (size_t i = 0; i < manifest->dependencies.len; i++) {
+            const PathDependency *dependency = (const PathDependency *)array_get(&manifest->dependencies, i);
+            string_append_fmt(&out, "%s = \"%s\"\n", dependency->name.data, dependency->path.data);
+        }
+    }
 
     bool res = fs_write_file(filepath, out.data);
     string_free(&out);
@@ -175,6 +218,15 @@ void manifest_free(Manifest *manifest) {
     string_free(&manifest->build.src_dir);
     string_free(&manifest->build.target_dir);
     string_array_free(&manifest->build.libs);
+    string_array_free(&manifest->build.pkg_config);
+
+    for (size_t i = 0; i < manifest->dependencies.len; i++) {
+        PathDependency *dependency = (PathDependency *)array_get(&manifest->dependencies, i);
+        string_free(&dependency->name);
+        string_free(&dependency->path);
+        free(dependency);
+    }
+    array_free(&manifest->dependencies);
 
     string_array_free(&manifest->profile_debug.flags);
     string_array_free(&manifest->profile_release.flags);

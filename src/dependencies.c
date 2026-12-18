@@ -1,0 +1,381 @@
+#include "dependencies.h"
+#include "builder.h"
+#include "fs.h"
+#include "process.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ctype.h>
+
+static void resolved_init(ResolvedDependencies *resolved) {
+    resolved->include_dirs = string_array_create();
+    resolved->link_artifacts = string_array_create();
+    resolved->compile_flags = string_array_create();
+    resolved->link_args = string_array_create();
+    resolved->fingerprint_input = string_create(NULL);
+}
+
+void dependencies_free(ResolvedDependencies *resolved) {
+    string_array_free(&resolved->include_dirs);
+    string_array_free(&resolved->link_artifacts);
+    string_array_free(&resolved->compile_flags);
+    string_array_free(&resolved->link_args);
+    string_free(&resolved->fingerprint_input);
+}
+
+static void merge_unique(Array *dst, const Array *src) {
+    for (size_t i = 0; i < src->len; i++) {
+        const char *value = (const char *)array_get(src, i);
+        if (!string_array_contains(dst, value)) {
+            string_array_push(dst, value);
+        }
+    }
+}
+
+static void merge_all(Array *dst, const Array *src) {
+    for (size_t i = 0; i < src->len; i++) {
+        string_array_push(dst, (const char *)array_get(src, i));
+    }
+}
+
+static void merge_resolved(ResolvedDependencies *dst, const ResolvedDependencies *src) {
+    merge_unique(&dst->include_dirs, &src->include_dirs);
+    merge_all(&dst->link_artifacts, &src->link_artifacts);
+    merge_unique(&dst->compile_flags, &src->compile_flags);
+    merge_all(&dst->link_args, &src->link_args);
+    string_append_str(&dst->fingerprint_input, src->fingerprint_input.data);
+    string_append_char(&dst->fingerprint_input, '\n');
+}
+
+static bool valid_pkg_config_name(const char *name) {
+    if (!name || name[0] == '\0') return false;
+    for (const char *p = name; *p; p++) {
+        if (!isalnum((unsigned char)*p) && *p != '.' && *p != '_' && *p != '+' && *p != '-') return false;
+    }
+    return true;
+}
+
+static void split_flags(const char *text, Array *out_flags) {
+    String token = string_create(NULL);
+    char quote = '\0';
+    for (const char *p = text; *p; p++) {
+        if (quote != '\0') {
+            if (*p == quote) {
+                quote = '\0';
+            } else if (*p == '\\' && p[1] != '\0') {
+                string_append_char(&token, p[1]);
+                p++;
+            } else {
+                string_append_char(&token, *p);
+            }
+        } else if (*p == '"' || *p == '\'') {
+            quote = *p;
+        } else if (*p == '\\' && p[1] != '\0') {
+            string_append_char(&token, p[1]);
+            p++;
+        } else if (isspace((unsigned char)*p)) {
+            if (token.len > 0) {
+                string_array_push(out_flags, token.data);
+                string_clear(&token);
+            }
+        } else {
+            string_append_char(&token, *p);
+        }
+    }
+    if (token.len > 0) string_array_push(out_flags, token.data);
+    string_free(&token);
+}
+
+static bool resolve_pkg_config(const Manifest *manifest, ResolvedDependencies *out, String *out_error) {
+    if (manifest->build.pkg_config.len == 0) return true;
+
+    for (size_t i = 0; i < manifest->build.pkg_config.len; i++) {
+        const char *name = (const char *)array_get(&manifest->build.pkg_config, i);
+        if (!valid_pkg_config_name(name)) {
+            string_append_fmt(out_error, "invalid pkg_config package name `%s` in Cast.toml", name);
+            return false;
+        }
+    }
+
+    String pkg_config_path = string_create(NULL);
+    if (!fs_which("pkg-config", &pkg_config_path)) {
+        string_append_str(out_error, "`pkg-config` not found on PATH but Cast.toml lists pkg_config packages");
+        string_free(&pkg_config_path);
+        return false;
+    }
+
+    const char *modes[] = { "--cflags", "--libs" };
+    for (size_t mode = 0; mode < 2; mode++) {
+        Array args = string_array_create();
+        string_array_push(&args, modes[mode]);
+        for (size_t i = 0; i < manifest->build.pkg_config.len; i++) {
+            string_array_push(&args, (const char *)array_get(&manifest->build.pkg_config, i));
+        }
+        ProcessResult res = process_run(pkg_config_path.data, &args);
+        string_array_free(&args);
+        if (res.exit_code != 0) {
+            String detail = string_clone(&res.stderr_buf);
+            string_trim(&detail);
+            string_append_fmt(out_error, "pkg-config %s failed for package `%s`%s%s",
+                              modes[mode],
+                              (const char *)array_get(&manifest->build.pkg_config, 0),
+                              detail.len > 0 ? ": " : "",
+                              detail.data);
+            string_free(&detail);
+            process_result_free(&res);
+            string_free(&pkg_config_path);
+            return false;
+        }
+        split_flags(res.stdout_buf.data, mode == 0 ? &out->compile_flags : &out->link_args);
+        string_append_str(&out->fingerprint_input, res.stdout_buf.data);
+        string_append_char(&out->fingerprint_input, '\n');
+        process_result_free(&res);
+    }
+
+    string_free(&pkg_config_path);
+    return true;
+}
+
+typedef struct {
+    String canonical_dir;
+    ResolvedDependencies exposed;
+} BuiltDependency;
+
+typedef struct {
+    Array built;
+    Array stack_dirs;
+    Array stack_names;
+    bool release;
+    bool verbose;
+    size_t jobs;
+    bool build_dependencies;
+} Resolver;
+
+static bool resolve_project(const Manifest *manifest, const char *project_dir, Resolver *resolver, ResolvedDependencies *out, String *out_error);
+
+static bool is_library_target(const char *target_type) {
+    return strcmp(target_type, "staticlib") == 0 || strcmp(target_type, "dylib") == 0 ||
+           strcmp(target_type, "sharedlib") == 0 || strcmp(target_type, "cdylib") == 0 ||
+           strcmp(target_type, "dll") == 0;
+}
+
+static bool resolve_one_dependency(const PathDependency *dependency, const char *project_dir, Resolver *resolver, ResolvedDependencies *out, String *out_error) {
+    String dep_dir = string_create(NULL);
+    if (fs_path_is_absolute(dependency->path.data)) {
+        string_append_str(&dep_dir, dependency->path.data);
+    } else {
+        fs_path_join(project_dir, dependency->path.data, &dep_dir);
+    }
+
+    String canonical_dir = string_create(NULL);
+    if (!fs_canonical_path(dep_dir.data, &canonical_dir)) {
+        string_append_fmt(out_error, "dependency `%s` path `%s` does not exist", dependency->name.data, dep_dir.data);
+        string_free(&dep_dir);
+        string_free(&canonical_dir);
+        return false;
+    }
+    string_free(&dep_dir);
+
+    for (size_t i = 0; i < resolver->stack_dirs.len; i++) {
+        const char *stack_dir = (const char *)array_get(&resolver->stack_dirs, i);
+        if (strcmp(stack_dir, canonical_dir.data) == 0) {
+            string_append_str(out_error, "dependency cycle detected: ");
+            for (size_t j = i; j < resolver->stack_names.len; j++) {
+                string_append_fmt(out_error, "%s -> ", (const char *)array_get(&resolver->stack_names, j));
+            }
+            string_append_str(out_error, dependency->name.data);
+            string_free(&canonical_dir);
+            return false;
+        }
+    }
+
+    for (size_t i = 0; i < resolver->built.len; i++) {
+        const BuiltDependency *built = (const BuiltDependency *)array_get(&resolver->built, i);
+        if (string_equals(&built->canonical_dir, canonical_dir.data)) {
+            merge_resolved(out, &built->exposed);
+            string_free(&canonical_dir);
+            return true;
+        }
+    }
+
+    Manifest dep_manifest;
+    String dep_manifest_path = string_create(NULL);
+    String dep_error = string_create(NULL);
+    if (!manifest_load_from_dir(canonical_dir.data, &dep_manifest, &dep_manifest_path, &dep_error)) {
+        string_append_fmt(out_error, "dependency `%s`: %s", dependency->name.data, dep_error.data);
+        string_free(&canonical_dir);
+        string_free(&dep_manifest_path);
+        string_free(&dep_error);
+        return false;
+    }
+    string_free(&dep_error);
+
+    if (!string_equals(&dep_manifest.package.name, dependency->name.data)) {
+        string_append_fmt(out_error, "dependency name `%s` does not match package name `%s` in `%s`",
+                          dependency->name.data, dep_manifest.package.name.data, dep_manifest_path.data);
+        manifest_free(&dep_manifest);
+        string_free(&canonical_dir);
+        string_free(&dep_manifest_path);
+        return false;
+    }
+
+    if (!is_library_target(dep_manifest.package.target_type.data)) {
+        string_append_fmt(out_error, "dependency `%s` has target_type `%s`, expected a library target (staticlib or dylib)",
+                          dependency->name.data, dep_manifest.package.target_type.data);
+        manifest_free(&dep_manifest);
+        string_free(&canonical_dir);
+        string_free(&dep_manifest_path);
+        return false;
+    }
+
+    string_array_push(&resolver->stack_dirs, canonical_dir.data);
+    string_array_push(&resolver->stack_names, dependency->name.data);
+
+    ResolvedDependencies dep_resolved;
+    resolved_init(&dep_resolved);
+    bool ok = resolve_project(&dep_manifest, canonical_dir.data, resolver, &dep_resolved, out_error);
+
+    free(array_get(&resolver->stack_dirs, resolver->stack_dirs.len - 1));
+    resolver->stack_dirs.len--;
+    free(array_get(&resolver->stack_names, resolver->stack_names.len - 1));
+    resolver->stack_names.len--;
+
+    if (!ok) {
+        dependencies_free(&dep_resolved);
+        manifest_free(&dep_manifest);
+        string_free(&canonical_dir);
+        string_free(&dep_manifest_path);
+        return false;
+    }
+
+    ResolvedDependencies exposed;
+    resolved_init(&exposed);
+
+    for (size_t i = 0; i < dep_manifest.build.include_dirs.len; i++) {
+        const char *inc = (const char *)array_get(&dep_manifest.build.include_dirs, i);
+        String inc_dir = string_create(NULL);
+        if (fs_path_is_absolute(inc)) {
+            string_append_str(&inc_dir, inc);
+        } else {
+            fs_path_join(canonical_dir.data, inc, &inc_dir);
+        }
+        if (fs_is_dir(inc_dir.data) && !string_array_contains(&exposed.include_dirs, inc_dir.data)) {
+            string_array_push(&exposed.include_dirs, inc_dir.data);
+        }
+        string_free(&inc_dir);
+    }
+    merge_unique(&exposed.include_dirs, &dep_resolved.include_dirs);
+    merge_unique(&exposed.compile_flags, &dep_resolved.compile_flags);
+
+    String manifest_content = string_create(NULL);
+    if (fs_read_file(dep_manifest_path.data, &manifest_content)) {
+        string_append_str(&exposed.fingerprint_input, manifest_content.data);
+        string_append_char(&exposed.fingerprint_input, '\n');
+    }
+    string_free(&manifest_content);
+    string_append_str(&exposed.fingerprint_input, dep_resolved.fingerprint_input.data);
+    string_append_char(&exposed.fingerprint_input, '\n');
+
+    if (resolver->build_dependencies) {
+        Builder dep_builder;
+        String build_error = string_create(NULL);
+        if (!builder_init(&dep_builder, &dep_manifest, canonical_dir.data, resolver->release, resolver->verbose, resolver->jobs, &dep_resolved, &build_error)) {
+            string_append_fmt(out_error, "dependency `%s`: %s", dependency->name.data, build_error.data);
+            string_free(&build_error);
+            dependencies_free(&exposed);
+            dependencies_free(&dep_resolved);
+            manifest_free(&dep_manifest);
+            string_free(&canonical_dir);
+            string_free(&dep_manifest_path);
+            return false;
+        }
+
+        BuildResult dep_result;
+        bool built_ok = builder_build(&dep_builder, &dep_result, &build_error);
+        builder_free(&dep_builder);
+        if (!built_ok) {
+            string_append_fmt(out_error, "dependency `%s`: %s", dependency->name.data, build_error.data);
+            string_free(&build_error);
+            dependencies_free(&exposed);
+            dependencies_free(&dep_resolved);
+            manifest_free(&dep_manifest);
+            string_free(&canonical_dir);
+            string_free(&dep_manifest_path);
+            return false;
+        }
+        string_free(&build_error);
+        string_array_push(&exposed.link_artifacts, dep_result.target_path.data);
+        string_append_str(&exposed.fingerprint_input, dep_result.target_path.data);
+        string_append_char(&exposed.fingerprint_input, '\n');
+        string_free(&dep_result.target_path);
+    }
+
+    merge_all(&exposed.link_artifacts, &dep_resolved.link_artifacts);
+    merge_all(&exposed.link_args, &dep_resolved.link_args);
+    dependencies_free(&dep_resolved);
+
+    BuiltDependency *built = malloc(sizeof(BuiltDependency));
+    built->canonical_dir = string_clone(&canonical_dir);
+    resolved_init(&built->exposed);
+    merge_resolved(&built->exposed, &exposed);
+    array_push(&resolver->built, built);
+
+    merge_resolved(out, &exposed);
+    dependencies_free(&exposed);
+    manifest_free(&dep_manifest);
+    string_free(&canonical_dir);
+    string_free(&dep_manifest_path);
+    return true;
+}
+
+static bool resolve_project(const Manifest *manifest, const char *project_dir, Resolver *resolver, ResolvedDependencies *out, String *out_error) {
+    if (!resolve_pkg_config(manifest, out, out_error)) return false;
+
+    for (size_t i = 0; i < manifest->dependencies.len; i++) {
+        const PathDependency *dependency = (const PathDependency *)array_get(&manifest->dependencies, i);
+        if (!resolve_one_dependency(dependency, project_dir, resolver, out, out_error)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool dependencies_resolve(const Manifest *manifest, const char *project_dir, bool release, bool verbose, size_t jobs, bool build_dependencies, ResolvedDependencies *out_resolved, String *out_error) {
+    resolved_init(out_resolved);
+
+    Resolver resolver;
+    resolver.built = array_create(8);
+    resolver.stack_dirs = string_array_create();
+    resolver.stack_names = string_array_create();
+    resolver.release = release;
+    resolver.verbose = verbose;
+    resolver.jobs = jobs;
+    resolver.build_dependencies = build_dependencies;
+
+    String canonical_project = string_create(NULL);
+    const char *root_dir = project_dir;
+    if (fs_canonical_path(project_dir, &canonical_project)) {
+        root_dir = canonical_project.data;
+        string_array_push(&resolver.stack_dirs, canonical_project.data);
+        string_array_push(&resolver.stack_names, manifest->package.name.data);
+    }
+
+    bool ok = resolve_project(manifest, root_dir, &resolver, out_resolved, out_error);
+
+    string_free(&canonical_project);
+    string_array_free(&resolver.stack_dirs);
+    string_array_free(&resolver.stack_names);
+    for (size_t i = 0; i < resolver.built.len; i++) {
+        BuiltDependency *built = (BuiltDependency *)array_get(&resolver.built, i);
+        string_free(&built->canonical_dir);
+        dependencies_free(&built->exposed);
+        free(built);
+    }
+    array_free(&resolver.built);
+
+    if (!ok) {
+        dependencies_free(out_resolved);
+        resolved_init(out_resolved);
+    }
+    return ok;
+}

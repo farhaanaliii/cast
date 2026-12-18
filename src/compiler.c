@@ -52,7 +52,7 @@ bool compiler_discover(const Manifest *manifest, Compiler *out_compiler, String 
     return false;
 }
 
-static void apply_common_flags(Array *args, const Compiler *compiler, const Manifest *manifest, const char *project_dir, bool release) {
+static void apply_common_flags(Array *args, const Compiler *compiler, const Manifest *manifest, const char *project_dir, bool release, const Array *extra_include_dirs, const Array *extra_flags) {
     const char *target_type = manifest->package.target_type.data;
     if (strcmp(target_type, "dylib") == 0 || strcmp(target_type, "sharedlib") == 0 ||
         strcmp(target_type, "dll") == 0 || strcmp(target_type, "cdylib") == 0) {
@@ -70,7 +70,7 @@ static void apply_common_flags(Array *args, const Compiler *compiler, const Mani
     for (size_t i = 0; i < manifest->build.include_dirs.len; i++) {
         const char *inc = (const char *)array_get(&manifest->build.include_dirs, i);
         String full_inc = string_create(NULL);
-        if (inc[0] != '/') {
+        if (!fs_path_is_absolute(inc)) {
             fs_path_join(project_dir, inc, &full_inc);
         } else {
             string_append_str(&full_inc, inc);
@@ -82,8 +82,23 @@ static void apply_common_flags(Array *args, const Compiler *compiler, const Mani
         string_free(&inc_flag);
     }
 
+    if (extra_include_dirs) {
+        for (size_t i = 0; i < extra_include_dirs->len; i++) {
+            String inc_flag = string_create(NULL);
+            string_append_fmt(&inc_flag, "-I%s", (const char *)array_get(extra_include_dirs, i));
+            string_array_push(args, inc_flag.data);
+            string_free(&inc_flag);
+        }
+    }
+
     for (size_t i = 0; i < manifest->build.flags.len; i++) {
         string_array_push(args, (const char *)array_get(&manifest->build.flags, i));
+    }
+
+    if (extra_flags) {
+        for (size_t i = 0; i < extra_flags->len; i++) {
+            string_array_push(args, (const char *)array_get(extra_flags, i));
+        }
     }
 
     if (compiler->is_cpp) {
@@ -113,7 +128,7 @@ void compiler_print_command(const Compiler *compiler, const Array *args) {
     string_free(&formatted);
 }
 
-Array compiler_compile_args(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, const char *out_obj, const char *depfile, bool release) {
+Array compiler_compile_args(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, const char *out_obj, const char *depfile, bool release, const Array *extra_include_dirs, const Array *extra_flags) {
     Array args = string_array_create();
     if (depfile) {
         string_array_push(&args, "-MMD");
@@ -126,35 +141,65 @@ Array compiler_compile_args(const Compiler *compiler, const Manifest *manifest, 
     string_array_push(&args, "-o");
     string_array_push(&args, out_obj);
 
-    apply_common_flags(&args, compiler, manifest, project_dir, release);
+    apply_common_flags(&args, compiler, manifest, project_dir, release, extra_include_dirs, extra_flags);
     return args;
 }
 
-ProcessResult compiler_compile_object(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, const char *out_obj, const char *depfile, bool release, bool verbose) {
-    Array args = compiler_compile_args(compiler, manifest, project_dir, src, out_obj, depfile, release);
+ProcessResult compiler_compile_object(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, const char *out_obj, const char *depfile, bool release, bool verbose, const Array *extra_include_dirs, const Array *extra_flags) {
+    Array args = compiler_compile_args(compiler, manifest, project_dir, src, out_obj, depfile, release, extra_include_dirs, extra_flags);
     if (verbose) compiler_print_command(compiler, &args);
     ProcessResult res = process_run(compiler->path.data, &args);
     string_array_free(&args);
     return res;
 }
 
-Array compiler_check_args(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, bool release) {
+Array compiler_check_args(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, bool release, const Array *extra_include_dirs, const Array *extra_flags) {
     Array args = string_array_create();
     string_array_push(&args, "-fsyntax-only");
     string_array_push(&args, src);
-    apply_common_flags(&args, compiler, manifest, project_dir, release);
+    apply_common_flags(&args, compiler, manifest, project_dir, release, extra_include_dirs, extra_flags);
     return args;
 }
 
-ProcessResult compiler_check_syntax(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, bool release, bool verbose) {
-    Array args = compiler_check_args(compiler, manifest, project_dir, src, release);
+ProcessResult compiler_check_syntax(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, bool release, bool verbose, const Array *extra_include_dirs, const Array *extra_flags) {
+    Array args = compiler_check_args(compiler, manifest, project_dir, src, release, extra_include_dirs, extra_flags);
     if (verbose) compiler_print_command(compiler, &args);
     ProcessResult res = process_run(compiler->path.data, &args);
     string_array_free(&args);
     return res;
 }
 
-ProcessResult compiler_link_binary(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const Array *objects, const char *out_bin, bool release, bool verbose) {
+static void append_link_args(Array *args, const Manifest *manifest, const Array *extra_link_inputs, const Array *extra_link_args) {
+    if (extra_link_inputs) {
+        for (size_t i = 0; i < extra_link_inputs->len; i++) {
+            string_array_push(args, (const char *)array_get(extra_link_inputs, i));
+        }
+    }
+
+    for (size_t i = 0; i < manifest->build.ldflags.len; i++) {
+        string_array_push(args, (const char *)array_get(&manifest->build.ldflags, i));
+    }
+
+    for (size_t i = 0; i < manifest->build.libs.len; i++) {
+        const char *lib = (const char *)array_get(&manifest->build.libs, i);
+        if (lib[0] == '-') {
+            string_array_push(args, lib);
+        } else {
+            String lib_flag = string_create(NULL);
+            string_append_fmt(&lib_flag, "-l%s", lib);
+            string_array_push(args, lib_flag.data);
+            string_free(&lib_flag);
+        }
+    }
+
+    if (extra_link_args) {
+        for (size_t i = 0; i < extra_link_args->len; i++) {
+            string_array_push(args, (const char *)array_get(extra_link_args, i));
+        }
+    }
+}
+
+ProcessResult compiler_link_binary(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const Array *objects, const char *out_bin, bool release, bool verbose, const Array *extra_link_inputs, const Array *extra_link_args) {
     (void)project_dir;
     const char *target_type = manifest->package.target_type.data;
 
@@ -195,21 +240,7 @@ ProcessResult compiler_link_binary(const Compiler *compiler, const Manifest *man
         string_array_push(&args, (const char *)array_get(objects, i));
     }
 
-    for (size_t i = 0; i < manifest->build.ldflags.len; i++) {
-        string_array_push(&args, (const char *)array_get(&manifest->build.ldflags, i));
-    }
-
-    for (size_t i = 0; i < manifest->build.libs.len; i++) {
-        const char *lib = (const char *)array_get(&manifest->build.libs, i);
-        if (lib[0] == '-') {
-            string_array_push(&args, lib);
-        } else {
-            String lib_flag = string_create(NULL);
-            string_append_fmt(&lib_flag, "-l%s", lib);
-            string_array_push(&args, lib_flag.data);
-            string_free(&lib_flag);
-        }
-    }
+    append_link_args(&args, manifest, extra_link_inputs, extra_link_args);
 
     const ProfileConfig *profile = release ? &manifest->profile_release : &manifest->profile_debug;
     for (size_t i = 0; i < profile->flags.len; i++) {
@@ -227,7 +258,7 @@ ProcessResult compiler_link_binary(const Compiler *compiler, const Manifest *man
     return res;
 }
 
-ProcessResult compiler_link_executable(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const Array *objects, const char *out_bin, bool release, bool verbose) {
+ProcessResult compiler_link_executable(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const Array *objects, const char *out_bin, bool release, bool verbose, const Array *extra_link_inputs, const Array *extra_link_args) {
     (void)project_dir;
     Array args = string_array_create();
     string_array_push(&args, "-o");
@@ -237,21 +268,7 @@ ProcessResult compiler_link_executable(const Compiler *compiler, const Manifest 
         string_array_push(&args, (const char *)array_get(objects, i));
     }
 
-    for (size_t i = 0; i < manifest->build.ldflags.len; i++) {
-        string_array_push(&args, (const char *)array_get(&manifest->build.ldflags, i));
-    }
-
-    for (size_t i = 0; i < manifest->build.libs.len; i++) {
-        const char *lib = (const char *)array_get(&manifest->build.libs, i);
-        if (lib[0] == '-') {
-            string_array_push(&args, lib);
-        } else {
-            String lib_flag = string_create(NULL);
-            string_append_fmt(&lib_flag, "-l%s", lib);
-            string_array_push(&args, lib_flag.data);
-            string_free(&lib_flag);
-        }
-    }
+    append_link_args(&args, manifest, extra_link_inputs, extra_link_args);
 
     const ProfileConfig *profile = release ? &manifest->profile_release : &manifest->profile_debug;
     for (size_t i = 0; i < profile->flags.len; i++) {

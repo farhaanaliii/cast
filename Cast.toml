@@ -15,6 +15,7 @@ include_dirs = ["src"]
 src_dir = "src"
 target_dir = "target"
 libs = []
+pkg_config = []
 
 [profile.debug]
 opt_level = 0

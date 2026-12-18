@@ -3,6 +3,7 @@
 
 #include "manifest.h"
 #include "compiler.h"
+#include "dependencies.h"
 #include <stddef.h>
 
 typedef struct {
@@ -18,9 +19,10 @@ typedef struct {
     bool release;
     bool verbose;
     size_t jobs;
+    const ResolvedDependencies *dependencies;
 } Builder;
 
-bool builder_init(Builder *b, const Manifest *manifest, const char *project_dir, bool release, bool verbose, size_t jobs, String *out_error);
+bool builder_init(Builder *b, const Manifest *manifest, const char *project_dir, bool release, bool verbose, size_t jobs, const ResolvedDependencies *dependencies, String *out_error);
 void builder_free(Builder *b);
 
 bool builder_build(const Builder *b, BuildResult *out_res, String *out_error);
