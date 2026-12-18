@@ -7,6 +7,15 @@ and Cast follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Registry index entries set `tag`, `rev`, or both. A rev-only entry pins a
+  full commit hash and resolves with no tag upstream, locking the rev with
+  no tag line. A tag-only entry locks the rev its tag resolves to. Both
+  together still require the tag to resolve to exactly the pinned rev, and
+  an entry with neither, a short rev, or a tag or rev missing upstream
+  fails plain.
+
 ## [0.1.0-beta.1]
 
 The first public beta release of Cast, a Cargo-inspired build tool for C and

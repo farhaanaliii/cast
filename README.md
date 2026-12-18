@@ -336,10 +336,15 @@ The index holds one file per package at `index/<name>.toml`: `name`, `upstream`,
 and `git` at the top, then one `[[versions]]` entry per version, newest last.
 Cast clones from `git`, which normally points straight at the upstream
 repository, because recipes never need a mirror clone. `upstream` is where
-update checks watch for new tags. Each version pins the exact `rev` its tag
-must resolve to; a tag alone is never trusted. Index entries are validated
-strictly, with line numbers, when read. A native Cast package omits the recipe
-fields and Cast uses its `Cast.toml`.
+update checks watch for new tags. Each entry sets `version` plus `tag`, `rev`,
+or both. A rev-only entry pins a full commit hash and needs no tag upstream,
+which is how a package with no tags is published. A tag-only entry resolves
+its tag upstream and the lockfile pins the resolved rev. With both, the tag
+must resolve to exactly the pinned `rev`; a tag alone is never trusted over a
+pinned rev. An entry with neither, a short or non-hex `rev`, and a `tag` or
+`rev` that does not resolve upstream all fail plain, with line numbers where
+the entry itself is wrong. Index entries are validated strictly when read. A
+native Cast package omits the recipe fields and Cast uses its `Cast.toml`.
 
 <details>
 <summary>Index entry example</summary>
@@ -363,6 +368,14 @@ libs = []
 pkg_config = []
 ```
 
+The same entry with no tag upstream drops `tag` and keeps the full hash:
+
+```toml
+[[versions]]
+version = "1.7.19"
+rev = "<full commit hash>"
+```
+
 </details>
 
 Cast stores no credentials and reads none. Clones use system `git`, so
@@ -376,7 +389,8 @@ tokens never land in manifests, lockfiles, index entries, or logs.
 `Cast.lock` sits beside `Cast.toml`, is written by Cast, and is committed by
 you. A first build with git or registry dependencies writes it; path-only
 projects get no lockfile. It pins the exact rev and a hash of the canonical
-recipe fields for every dependency. A build with a lock present verifies both;
+recipe fields for every dependency, plus the tag when the entry has one; a
+rev-only entry locks with no tag line. A build with a lock present verifies both;
 any mismatch, moved tag, or edited recipe fails plain and tells you to run
 `cast update`. The same dependency name resolving to two different sources or
 revs in one graph fails plain, naming both. No silent pick.
@@ -576,8 +590,8 @@ example a static-library marker macro. Cast passes them to every consumer.
   with no directory configuration or exclusion yet.
 - **No public index yet** - registries work today with an index repository you
   declare; the public index is coming soon.
-- **No version solver** - exact versions and tags only. Conflicts fail plain
-  instead of being resolved.
+- **No version solver** - exact versions, tags, and pinned revs only.
+  Conflicts fail plain instead of being resolved.
 - **No build scripts and no probing** - projects that need a parser generator
   or machine probing at build time do not fit recipes. Everything else is
   data: sources, defines, generated lines, platform appends.
