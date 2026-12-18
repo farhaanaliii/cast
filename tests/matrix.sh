@@ -566,7 +566,7 @@ git init -q "$work/index-prim"
 git_fixture_commit "$work/index-prim" "prim index"
 
 "$cast_bin" new primapp --c >"$log" 2>&1
-printf '#include <stdio.h>\n#include "prim.h"\nint main(void) { printf("prim=%%d\\n", prim_value()); return 0; }\n' > "$work/primapp/src/main.c"
+printf '#include <stdio.h>\n#include "prim.h"\nint main(void) { printf("prim=%%d\\n", prim_value() + PRIM_PUBLIC); return 0; }\n' > "$work/primapp/src/main.c"
 printf '\n[registries]\nprim = "%s"\n\n[dependencies.primlib]\nversion = "1.0.0"\nregistry = "prim"\n' "$(winpath "$work/index-prim")" >> "$work/primapp/Cast.toml"
 check_output_contains "platform appends, generated file, and recipe depends build and run" "prim=$prim_expected" sh -c "cd '$work/primapp' && CAST_HOME='$reg_home' '$cast_bin' run"
 if grep -q 'name = "baselib"' "$work/primapp/Cast.lock" && grep -q 'name = "primlib"' "$work/primapp/Cast.lock"; then
