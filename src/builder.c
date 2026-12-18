@@ -393,6 +393,26 @@ static bool compile_resources(const Builder *b, const char *deps_dir, Array *out
                      fs_get_mtime_ns(obj_path.data, &obj_mtime) && obj_mtime > resource_mtime;
         if (!fresh) {
             Array args = string_array_create();
+            /* Relative files referenced from the .rc, like a manifest
+             * or icon, resolve against the .rc own directory, which
+             * for a propagated dependency resource is not the
+             * consumer project directory. */
+            String resource_dir = string_create(resource);
+            char *slash = strrchr(resource_dir.data, '/');
+            char *backslash = strrchr(resource_dir.data, '\\');
+            char *sep = slash > backslash ? slash : backslash;
+            if (sep) {
+                *sep = '\0';
+                resource_dir.len = (size_t)(sep - resource_dir.data);
+            } else {
+                string_clear(&resource_dir);
+                string_append_str(&resource_dir, ".");
+            }
+            String resource_inc = string_create(NULL);
+            string_append_fmt(&resource_inc, "-I%s", resource_dir.data);
+            string_array_push(&args, resource_inc.data);
+            string_free(&resource_dir);
+            string_free(&resource_inc);
             for (size_t j = 0; j < b->manifest->build.include_dirs.len; j++) {
                 const char *inc = (const char *)array_get(&b->manifest->build.include_dirs, j);
                 String full_inc = string_create(NULL);
