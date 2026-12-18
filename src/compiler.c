@@ -107,7 +107,13 @@ static void apply_common_flags(Array *args, const Compiler *compiler, const Mani
     }
 }
 
-ProcessResult compiler_compile_object(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, const char *out_obj, const char *depfile, bool release, bool verbose) {
+void compiler_print_command(const Compiler *compiler, const Array *args) {
+    String formatted = process_format_cmd(compiler->path.data, args);
+    print_status("Running", COLOR_BOLD_CYAN, "%s", formatted.data);
+    string_free(&formatted);
+}
+
+Array compiler_compile_args(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, const char *out_obj, const char *depfile, bool release) {
     Array args = string_array_create();
     if (depfile) {
         string_array_push(&args, "-MMD");
@@ -121,31 +127,28 @@ ProcessResult compiler_compile_object(const Compiler *compiler, const Manifest *
     string_array_push(&args, out_obj);
 
     apply_common_flags(&args, compiler, manifest, project_dir, release);
+    return args;
+}
 
-    if (verbose) {
-        String formatted = process_format_cmd(compiler->path.data, &args);
-        print_status("Running", COLOR_BOLD_CYAN, "%s", formatted.data);
-        string_free(&formatted);
-    }
-
+ProcessResult compiler_compile_object(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, const char *out_obj, const char *depfile, bool release, bool verbose) {
+    Array args = compiler_compile_args(compiler, manifest, project_dir, src, out_obj, depfile, release);
+    if (verbose) compiler_print_command(compiler, &args);
     ProcessResult res = process_run(compiler->path.data, &args);
     string_array_free(&args);
     return res;
 }
 
-ProcessResult compiler_check_syntax(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, bool release, bool verbose) {
+Array compiler_check_args(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, bool release) {
     Array args = string_array_create();
     string_array_push(&args, "-fsyntax-only");
     string_array_push(&args, src);
-
     apply_common_flags(&args, compiler, manifest, project_dir, release);
+    return args;
+}
 
-    if (verbose) {
-        String formatted = process_format_cmd(compiler->path.data, &args);
-        print_status("Running", COLOR_BOLD_CYAN, "%s", formatted.data);
-        string_free(&formatted);
-    }
-
+ProcessResult compiler_check_syntax(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, bool release, bool verbose) {
+    Array args = compiler_check_args(compiler, manifest, project_dir, src, release);
+    if (verbose) compiler_print_command(compiler, &args);
     ProcessResult res = process_run(compiler->path.data, &args);
     string_array_free(&args);
     return res;

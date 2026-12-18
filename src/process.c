@@ -15,14 +15,57 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <errno.h>
+#include <time.h>
 #endif
 
-ProcessResult process_run(const char *cmd_prog, const Array *args) {
-    ProcessResult res;
-    res.exit_code = -1;
-    res.stdout_buf = string_create(NULL);
-    res.stderr_buf = string_create(NULL);
+ProcessJob process_job_create(const char *cmd_prog, const Array *args) {
+    ProcessJob job;
+    job.prog = string_create(cmd_prog);
+    job.args = string_array_create();
+    if (args) {
+        for (size_t i = 0; i < args->len; i++) {
+            string_array_push(&job.args, (const char *)array_get(args, i));
+        }
+    }
+    job.result.exit_code = -1;
+    job.result.stdout_buf = string_create(NULL);
+    job.result.stderr_buf = string_create(NULL);
+    job.started = false;
+    job.finished = false;
+    job.pid = 0;
+    job.stdout_fd = -1;
+    job.stderr_fd = -1;
+    job.process_handle = NULL;
+    job.thread_handle = NULL;
+    job.stdout_handle = NULL;
+    job.stderr_handle = NULL;
+    job.stdout_data = buffer_create(1024);
+    job.stderr_data = buffer_create(1024);
+    return job;
+}
 
+void process_job_free(ProcessJob *job) {
+    string_free(&job->prog);
+    string_array_free(&job->args);
+    process_result_free(&job->result);
+    buffer_free(&job->stdout_data);
+    buffer_free(&job->stderr_data);
+}
+
+size_t process_default_jobs(void) {
+#ifdef _WIN32
+    SYSTEM_INFO info;
+    GetSystemInfo(&info);
+    if (info.dwNumberOfProcessors > 0) return (size_t)info.dwNumberOfProcessors;
+    return 1;
+#else
+    long count = sysconf(_SC_NPROCESSORS_ONLN);
+    if (count > 0) return (size_t)count;
+    return 1;
+#endif
+}
+
+static bool job_start(ProcessJob *job) {
 #ifdef _WIN32
     HANDLE stdout_read = NULL;
     HANDLE stdout_write = NULL;
@@ -34,26 +77,23 @@ ProcessResult process_run(const char *cmd_prog, const Array *args) {
     sa.bInheritHandle = TRUE;
     sa.lpSecurityDescriptor = NULL;
 
-    if (!CreatePipe(&stdout_read, &stdout_write, &sa, 0)) {
-        return res;
-    }
+    if (!CreatePipe(&stdout_read, &stdout_write, &sa, 0)) return false;
     if (!SetHandleInformation(stdout_read, HANDLE_FLAG_INHERIT, 0)) {
         CloseHandle(stdout_read);
         CloseHandle(stdout_write);
-        return res;
+        return false;
     }
-
     if (!CreatePipe(&stderr_read, &stderr_write, &sa, 0)) {
         CloseHandle(stdout_read);
         CloseHandle(stdout_write);
-        return res;
+        return false;
     }
     if (!SetHandleInformation(stderr_read, HANDLE_FLAG_INHERIT, 0)) {
         CloseHandle(stdout_read);
         CloseHandle(stdout_write);
         CloseHandle(stderr_read);
         CloseHandle(stderr_write);
-        return res;
+        return false;
     }
 
     STARTUPINFOA si;
@@ -67,21 +107,8 @@ ProcessResult process_run(const char *cmd_prog, const Array *args) {
     PROCESS_INFORMATION pi;
     ZeroMemory(&pi, sizeof(pi));
 
-    String cmdline = process_format_cmd(cmd_prog, args);
-
-    BOOL success = CreateProcessA(
-        NULL,
-        cmdline.data,
-        NULL,
-        NULL,
-        TRUE,
-        0,
-        NULL,
-        NULL,
-        &si,
-        &pi
-    );
-
+    String cmdline = process_format_cmd(job->prog.data, &job->args);
+    BOOL success = CreateProcessA(NULL, cmdline.data, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi);
     string_free(&cmdline);
     CloseHandle(stdout_write);
     CloseHandle(stderr_write);
@@ -89,181 +116,218 @@ ProcessResult process_run(const char *cmd_prog, const Array *args) {
     if (!success) {
         CloseHandle(stdout_read);
         CloseHandle(stderr_read);
-        return res;
+        return false;
     }
 
-    Buffer out_buf = buffer_create(1024);
-    Buffer err_buf = buffer_create(1024);
-    char tmp[512];
-    DWORD bytes_read = 0;
-    DWORD bytes_avail = 0;
-    bool out_closed = false;
-    bool err_closed = false;
-
-    while (!out_closed || !err_closed) {
-        bool read_any = false;
-
-        if (!out_closed) {
-            if (PeekNamedPipe(stdout_read, NULL, 0, NULL, &bytes_avail, NULL) && bytes_avail > 0) {
-                if (ReadFile(stdout_read, tmp, sizeof(tmp), &bytes_read, NULL) && bytes_read > 0) {
-                    buffer_append(&out_buf, tmp, (size_t)bytes_read);
-                    read_any = true;
-                }
-            } else if (WaitForSingleObject(pi.hProcess, 0) == WAIT_OBJECT_0) {
-                while (ReadFile(stdout_read, tmp, sizeof(tmp), &bytes_read, NULL) && bytes_read > 0) {
-                    buffer_append(&out_buf, tmp, (size_t)bytes_read);
-                }
-                out_closed = true;
-            }
-        }
-
-        if (!err_closed) {
-            if (PeekNamedPipe(stderr_read, NULL, 0, NULL, &bytes_avail, NULL) && bytes_avail > 0) {
-                if (ReadFile(stderr_read, tmp, sizeof(tmp), &bytes_read, NULL) && bytes_read > 0) {
-                    buffer_append(&err_buf, tmp, (size_t)bytes_read);
-                    read_any = true;
-                }
-            } else if (WaitForSingleObject(pi.hProcess, 0) == WAIT_OBJECT_0) {
-                while (ReadFile(stderr_read, tmp, sizeof(tmp), &bytes_read, NULL) && bytes_read > 0) {
-                    buffer_append(&err_buf, tmp, (size_t)bytes_read);
-                }
-                err_closed = true;
-            }
-        }
-
-        if (!read_any && (!out_closed || !err_closed)) {
-            Sleep(5);
-        }
-    }
-
-    CloseHandle(stdout_read);
-    CloseHandle(stderr_read);
-
-    WaitForSingleObject(pi.hProcess, INFINITE);
-
-    DWORD exit_code = 0;
-    if (GetExitCodeProcess(pi.hProcess, &exit_code)) {
-        res.exit_code = (int)exit_code;
-    }
-
-    CloseHandle(pi.hProcess);
-    CloseHandle(pi.hThread);
-
-    char *out_str = buffer_to_cstring(&out_buf);
-    char *err_str = buffer_to_cstring(&err_buf);
-
-    string_append_str(&res.stdout_buf, out_str);
-    string_append_str(&res.stderr_buf, err_str);
-
-    buffer_free(&out_buf);
-    buffer_free(&err_buf);
+    job->process_handle = pi.hProcess;
+    job->thread_handle = pi.hThread;
+    job->stdout_handle = stdout_read;
+    job->stderr_handle = stderr_read;
+    job->started = true;
+    return true;
 #else
     int stdout_pipe[2];
     int stderr_pipe[2];
 
-    if (pipe(stdout_pipe) != 0) {
-        return res;
-    }
+    if (pipe(stdout_pipe) != 0) return false;
     if (pipe(stderr_pipe) != 0) {
         close(stdout_pipe[0]);
         close(stdout_pipe[1]);
-        return res;
+        return false;
     }
 
     pid_t pid = fork();
     if (pid < 0) {
-        close(stdout_pipe[0]); close(stdout_pipe[1]);
-        close(stderr_pipe[0]); close(stderr_pipe[1]);
-        return res;
+        close(stdout_pipe[0]);
+        close(stdout_pipe[1]);
+        close(stderr_pipe[0]);
+        close(stderr_pipe[1]);
+        return false;
     }
 
     if (pid == 0) {
         close(stdout_pipe[0]);
         close(stderr_pipe[0]);
-
         dup2(stdout_pipe[1], STDOUT_FILENO);
         dup2(stderr_pipe[1], STDERR_FILENO);
-
         close(stdout_pipe[1]);
         close(stderr_pipe[1]);
 
-        size_t num_args = (args ? args->len : 0);
+        size_t num_args = job->args.len;
         char **argv = (char **)malloc((num_args + 2) * sizeof(char *));
         if (!argv) _exit(127);
-        argv[0] = (char *)(uintptr_t)cmd_prog;
+        argv[0] = job->prog.data;
         for (size_t i = 0; i < num_args; i++) {
-            argv[i + 1] = (char *)array_get(args, i);
+            argv[i + 1] = (char *)array_get(&job->args, i);
         }
         argv[num_args + 1] = NULL;
 
-        execvp(cmd_prog, argv);
+        execvp(job->prog.data, argv);
         perror("execvp");
         _exit(127);
     }
 
     close(stdout_pipe[1]);
     close(stderr_pipe[1]);
+    job->pid = (long)pid;
+    job->stdout_fd = stdout_pipe[0];
+    job->stderr_fd = stderr_pipe[0];
+    job->started = true;
+    return true;
+#endif
+}
 
-    Buffer out_buf = buffer_create(1024);
-    Buffer err_buf = buffer_create(1024);
-    char tmp[512];
-
-    struct pollfd fds[2];
-    fds[0].fd = stdout_pipe[0];
-    fds[0].events = POLLIN;
-    fds[1].fd = stderr_pipe[0];
-    fds[1].events = POLLIN;
-
-    int active_fds = 2;
-    while (active_fds > 0) {
-        int poll_res = poll(fds, 2, -1);
-        if (poll_res < 0) {
-            if (errno == EINTR) continue;
-            break;
+static bool job_poll_io(ProcessJob *job) {
+    bool progress = false;
+    char tmp[4096];
+#ifdef _WIN32
+    HANDLE handles[2] = { (HANDLE)job->stdout_handle, (HANDLE)job->stderr_handle };
+    for (int i = 0; i < 2; i++) {
+        if (!handles[i]) continue;
+        DWORD bytes_avail = 0;
+        DWORD bytes_read = 0;
+        if (PeekNamedPipe(handles[i], NULL, 0, NULL, &bytes_avail, NULL) && bytes_avail > 0) {
+            DWORD to_read = bytes_avail < sizeof(tmp) ? bytes_avail : (DWORD)sizeof(tmp);
+            if (ReadFile(handles[i], tmp, to_read, &bytes_read, NULL) && bytes_read > 0) {
+                buffer_append(i == 0 ? &job->stdout_data : &job->stderr_data, tmp, (size_t)bytes_read);
+                progress = true;
+            }
+        } else if (WaitForSingleObject((HANDLE)job->process_handle, 0) == WAIT_OBJECT_0) {
+            while (ReadFile(handles[i], tmp, sizeof(tmp), &bytes_read, NULL) && bytes_read > 0) {
+                buffer_append(i == 0 ? &job->stdout_data : &job->stderr_data, tmp, (size_t)bytes_read);
+            }
+            CloseHandle(handles[i]);
+            if (i == 0) job->stdout_handle = NULL;
+            else job->stderr_handle = NULL;
+            progress = true;
         }
-
-        for (int i = 0; i < 2; i++) {
-            if (fds[i].fd == -1) continue;
-
-            if (fds[i].revents & (POLLIN | POLLHUP | POLLERR)) {
-                ssize_t bytes = read(fds[i].fd, tmp, sizeof(tmp));
-                if (bytes > 0) {
-                    if (i == 0) {
-                        buffer_append(&out_buf, tmp, (size_t)bytes);
-                    } else {
-                        buffer_append(&err_buf, tmp, (size_t)bytes);
-                    }
-                } else if (bytes == 0 || (bytes < 0 && errno != EAGAIN && errno != EINTR)) {
-                    close(fds[i].fd);
-                    fds[i].fd = -1;
-                    active_fds--;
-                }
+    }
+#else
+    int fds[2] = { job->stdout_fd, job->stderr_fd };
+    for (int i = 0; i < 2; i++) {
+        if (fds[i] < 0) continue;
+        struct pollfd pfd;
+        pfd.fd = fds[i];
+        pfd.events = POLLIN;
+        pfd.revents = 0;
+        int poll_res = poll(&pfd, 1, 0);
+        if (poll_res > 0 && (pfd.revents & (POLLIN | POLLHUP | POLLERR))) {
+            ssize_t bytes = read(fds[i], tmp, sizeof(tmp));
+            if (bytes > 0) {
+                buffer_append(i == 0 ? &job->stdout_data : &job->stderr_data, tmp, (size_t)bytes);
+                progress = true;
+            } else if (bytes == 0 || (bytes < 0 && errno != EAGAIN && errno != EINTR)) {
+                close(fds[i]);
+                if (i == 0) job->stdout_fd = -1;
+                else job->stderr_fd = -1;
+                progress = true;
             }
         }
     }
+#endif
+    return progress;
+}
 
-    if (fds[0].fd != -1) close(fds[0].fd);
-    if (fds[1].fd != -1) close(fds[1].fd);
+static bool job_check_finished(ProcessJob *job) {
+    if (job->finished) return true;
+#ifdef _WIN32
+    if (job->stdout_handle || job->stderr_handle) return false;
+    WaitForSingleObject((HANDLE)job->process_handle, INFINITE);
+    DWORD exit_code = 0;
+    if (GetExitCodeProcess((HANDLE)job->process_handle, &exit_code)) {
+        job->result.exit_code = (int)exit_code;
+    }
+    CloseHandle((HANDLE)job->process_handle);
+    CloseHandle((HANDLE)job->thread_handle);
+    job->process_handle = NULL;
+    job->thread_handle = NULL;
+#else
+    if (job->pid > 0) {
+        int status = 0;
+        pid_t waited = waitpid((pid_t)job->pid, &status, WNOHANG);
+        if (waited == (pid_t)job->pid) {
+            if (WIFEXITED(status)) {
+                job->result.exit_code = WEXITSTATUS(status);
+            } else if (WIFSIGNALED(status)) {
+                job->result.exit_code = 128 + WTERMSIG(status);
+            }
+            job->pid = 0;
+        } else if (waited < 0 && errno != EINTR) {
+            job->pid = 0;
+        }
+    }
+    if (job->pid > 0) return false;
+    if (job->stdout_fd >= 0 || job->stderr_fd >= 0) return false;
+#endif
+    char *out_str = buffer_to_cstring(&job->stdout_data);
+    char *err_str = buffer_to_cstring(&job->stderr_data);
+    string_clear(&job->result.stdout_buf);
+    string_clear(&job->result.stderr_buf);
+    string_append_str(&job->result.stdout_buf, out_str);
+    string_append_str(&job->result.stderr_buf, err_str);
+    job->finished = true;
+    return true;
+}
 
-    int status = 0;
-    waitpid(pid, &status, 0);
+bool process_run_jobs(ProcessJob *jobs, size_t count, size_t max_parallel) {
+    if (count == 0) return true;
+    if (max_parallel == 0) max_parallel = 1;
 
-    if (WIFEXITED(status)) {
-        res.exit_code = WEXITSTATUS(status);
-    } else if (WIFSIGNALED(status)) {
-        res.exit_code = 128 + WTERMSIG(status);
+    size_t next = 0;
+    size_t running = 0;
+    size_t finished = 0;
+    bool failed = false;
+
+    while (finished < count) {
+        while (!failed && next < count && running < max_parallel) {
+            ProcessJob *job = &jobs[next];
+            next++;
+            if (!job_start(job)) {
+                job->started = false;
+                job->finished = true;
+                job->result.exit_code = -1;
+                finished++;
+                failed = true;
+            } else {
+                running++;
+            }
+        }
+
+        if (running == 0) break;
+
+        bool progress = false;
+        for (size_t i = 0; i < count; i++) {
+            ProcessJob *job = &jobs[i];
+            if (!job->started || job->finished) continue;
+            if (job_poll_io(job)) progress = true;
+            if (job_check_finished(job)) {
+                running--;
+                finished++;
+                if (job->result.exit_code != 0) failed = true;
+                progress = true;
+            }
+        }
+
+        if (!progress) {
+#ifdef _WIN32
+            Sleep(1);
+#else
+            struct timespec delay = { .tv_sec = 0, .tv_nsec = 1000000 };
+            nanosleep(&delay, NULL);
+#endif
+        }
     }
 
-    char *out_str = buffer_to_cstring(&out_buf);
-    char *err_str = buffer_to_cstring(&err_buf);
+    return !failed && finished == count;
+}
 
-    string_append_str(&res.stdout_buf, out_str);
-    string_append_str(&res.stderr_buf, err_str);
-
-    buffer_free(&out_buf);
-    buffer_free(&err_buf);
-#endif
-
+ProcessResult process_run(const char *cmd_prog, const Array *args) {
+    ProcessJob job = process_job_create(cmd_prog, args);
+    process_run_jobs(&job, 1, 1);
+    ProcessResult res = job.result;
+    job.result.stdout_buf = string_create(NULL);
+    job.result.stderr_buf = string_create(NULL);
+    process_job_free(&job);
     return res;
 }
 
@@ -277,40 +341,20 @@ int process_spawn_interactive(const char *cmd_prog, const Array *args) {
     ZeroMemory(&pi, sizeof(pi));
 
     String cmdline = process_format_cmd(cmd_prog, args);
-
-    BOOL success = CreateProcessA(
-        NULL,
-        cmdline.data,
-        NULL,
-        NULL,
-        FALSE,
-        0,
-        NULL,
-        NULL,
-        &si,
-        &pi
-    );
-
+    BOOL success = CreateProcessA(NULL, cmdline.data, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi);
     string_free(&cmdline);
 
-    if (!success) {
-        return -1;
-    }
+    if (!success) return -1;
 
     WaitForSingleObject(pi.hProcess, INFINITE);
-
     DWORD exit_code = 0;
     GetExitCodeProcess(pi.hProcess, &exit_code);
-
     CloseHandle(pi.hProcess);
     CloseHandle(pi.hThread);
-
     return (int)exit_code;
 #else
     pid_t pid = fork();
-    if (pid < 0) {
-        return -1;
-    }
+    if (pid < 0) return -1;
 
     if (pid == 0) {
         size_t num_args = (args ? args->len : 0);
@@ -330,12 +374,8 @@ int process_spawn_interactive(const char *cmd_prog, const Array *args) {
     int status = 0;
     waitpid(pid, &status, 0);
 
-    if (WIFEXITED(status)) {
-        return WEXITSTATUS(status);
-    } else if (WIFSIGNALED(status)) {
-        return 128 + WTERMSIG(status);
-    }
-
+    if (WIFEXITED(status)) return WEXITSTATUS(status);
+    if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
     return -1;
 #endif
 }

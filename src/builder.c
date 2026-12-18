@@ -7,12 +7,30 @@
 #include <time.h>
 #include <stdint.h>
 #include <ctype.h>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
-bool builder_init(Builder *b, const Manifest *manifest, const char *project_dir, bool release, bool verbose, String *out_error) {
+static double monotonic_seconds(void) {
+#ifdef _WIN32
+    LARGE_INTEGER frequency;
+    LARGE_INTEGER counter;
+    QueryPerformanceFrequency(&frequency);
+    QueryPerformanceCounter(&counter);
+    return (double)counter.QuadPart / (double)frequency.QuadPart;
+#else
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (double)now.tv_sec + (double)now.tv_nsec / 1000000000.0;
+#endif
+}
+
+bool builder_init(Builder *b, const Manifest *manifest, const char *project_dir, bool release, bool verbose, size_t jobs, String *out_error) {
     b->manifest = manifest;
     b->project_dir = project_dir;
     b->release = release;
     b->verbose = verbose;
+    b->jobs = jobs > 0 ? jobs : process_default_jobs();
 
     if (!compiler_discover(manifest, &b->compiler, out_error)) {
         return false;
@@ -224,7 +242,7 @@ static bool is_recompile_needed(const char *src, const char *obj, const char *de
 }
 
 bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
-    clock_t start_clk = clock();
+    double start_time = monotonic_seconds();
     const char *mode_str = b->release ? "release" : "debug";
     const char *profile_info = b->release ? "release [optimized]" : "dev [unoptimized + debuginfo]";
 
@@ -306,6 +324,14 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
     Array objects = string_array_create();
     size_t compiled_count = 0;
 
+    typedef struct {
+        String src;
+        String obj;
+        String depfile;
+    } CompileTask;
+    CompileTask *tasks = calloc(sources.len, sizeof(CompileTask));
+    size_t task_count = 0;
+
     for (size_t i = 0; i < sources.len; i++) {
         const char *src_path = (const char *)array_get(&sources, i);
 
@@ -330,47 +356,74 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
         string_free(&depfile_name);
         string_free(&obj_name);
 
+        string_array_push(&objects, obj_path.data);
+
         if (is_recompile_needed(src_path, obj_path.data, depfile_path.data, force_recompile)) {
-            ProcessResult res = compiler_compile_object(&b->compiler, b->manifest, b->project_dir, src_path, obj_path.data, depfile_path.data, b->release, b->verbose);
-            if (res.exit_code != 0) {
-                if (res.stderr_buf.len > 0) {
-                    fprintf(stderr, "%s\n", res.stderr_buf.data);
-                }
-                string_append_fmt(out_error, "could not compile `%s`", src_path);
-                process_result_free(&res);
-                string_free(&obj_path);
-                string_free(&depfile_path);
-                string_array_free(&objects);
-                string_array_free(&sources);
-                string_free(&src_dir);
-                string_free(&target_dir);
-                string_free(&out_dir);
-                string_free(&deps_dir);
-                string_free(&fingerprint);
-                string_free(&fingerprint_path);
-                return false;
-            }
-            process_result_free(&res);
-            if (!fs_exists(depfile_path.data)) {
-                string_append_fmt(out_error, "compiler did not write depfile `%s`", depfile_path.data);
-                string_free(&obj_path);
-                string_free(&depfile_path);
-                string_array_free(&objects);
-                string_array_free(&sources);
-                string_free(&src_dir);
-                string_free(&target_dir);
-                string_free(&out_dir);
-                string_free(&deps_dir);
-                string_free(&fingerprint);
-                string_free(&fingerprint_path);
-                return false;
-            }
-            compiled_count++;
+            tasks[task_count].src = string_create(src_path);
+            tasks[task_count].obj = string_clone(&obj_path);
+            tasks[task_count].depfile = string_clone(&depfile_path);
+            task_count++;
         }
 
-        string_array_push(&objects, obj_path.data);
         string_free(&obj_path);
         string_free(&depfile_path);
+    }
+
+    if (task_count > 0) {
+        ProcessJob *jobs = calloc(task_count, sizeof(ProcessJob));
+        for (size_t i = 0; i < task_count; i++) {
+            Array args = compiler_compile_args(&b->compiler, b->manifest, b->project_dir, tasks[i].src.data, tasks[i].obj.data, tasks[i].depfile.data, b->release);
+            if (b->verbose) compiler_print_command(&b->compiler, &args);
+            jobs[i] = process_job_create(b->compiler.path.data, &args);
+            string_array_free(&args);
+        }
+
+        process_run_jobs(jobs, task_count, b->jobs);
+
+        const char *first_failed_src = NULL;
+        const char *first_missing_depfile = NULL;
+        for (size_t i = 0; i < task_count; i++) {
+            if (!jobs[i].finished || jobs[i].result.exit_code != 0) {
+                if (jobs[i].result.stderr_buf.len > 0) {
+                    fprintf(stderr, "%s\n", jobs[i].result.stderr_buf.data);
+                }
+                if (!first_failed_src) first_failed_src = tasks[i].src.data;
+            } else if (!fs_exists(tasks[i].depfile.data)) {
+                if (!first_missing_depfile) first_missing_depfile = tasks[i].depfile.data;
+            } else {
+                compiled_count++;
+            }
+        }
+
+        bool compile_failed = first_failed_src != NULL || first_missing_depfile != NULL;
+        if (first_failed_src) {
+            string_append_fmt(out_error, "could not compile `%s`", first_failed_src);
+        } else if (first_missing_depfile) {
+            string_append_fmt(out_error, "compiler did not write depfile `%s`", first_missing_depfile);
+        }
+
+        for (size_t i = 0; i < task_count; i++) {
+            process_job_free(&jobs[i]);
+            string_free(&tasks[i].src);
+            string_free(&tasks[i].obj);
+            string_free(&tasks[i].depfile);
+        }
+        free(jobs);
+        free(tasks);
+
+        if (compile_failed) {
+            string_array_free(&objects);
+            string_array_free(&sources);
+            string_free(&src_dir);
+            string_free(&target_dir);
+            string_free(&out_dir);
+            string_free(&deps_dir);
+            string_free(&fingerprint);
+            string_free(&fingerprint_path);
+            return false;
+        }
+    } else {
+        free(tasks);
     }
 
     String bin_name = get_output_name(b->manifest);
@@ -419,7 +472,7 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
     }
     string_free(&fingerprint_content);
 
-    double elapsed = (double)(clock() - start_clk) / CLOCKS_PER_SEC;
+    double elapsed = monotonic_seconds() - start_time;
     print_status("Finished", COLOR_BOLD_GREEN, "%s target(s) in %.2fs", profile_info, elapsed);
 
     out_res->target_path = bin_path;
@@ -439,7 +492,7 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
 }
 
 bool builder_check(const Builder *b, String *out_error) {
-    clock_t start_clk = clock();
+    double start_time = monotonic_seconds();
 
     print_status("Checking", COLOR_BOLD_GREEN, "%s v%s (%s)",
                  b->manifest->package.name.data,
@@ -459,23 +512,37 @@ bool builder_check(const Builder *b, String *out_error) {
         return false;
     }
 
+    ProcessJob *jobs = calloc(sources.len, sizeof(ProcessJob));
     for (size_t i = 0; i < sources.len; i++) {
         const char *src = (const char *)array_get(&sources, i);
-        ProcessResult res = compiler_check_syntax(&b->compiler, b->manifest, b->project_dir, src, b->release, b->verbose);
-        if (res.exit_code != 0) {
-            if (res.stderr_buf.len > 0) {
-                fprintf(stderr, "%s\n", res.stderr_buf.data);
-            }
-            string_append_fmt(out_error, "checking `%s` failed", src);
-            process_result_free(&res);
-            string_array_free(&sources);
-            string_free(&src_dir);
-            return false;
-        }
-        process_result_free(&res);
+        Array args = compiler_check_args(&b->compiler, b->manifest, b->project_dir, src, b->release);
+        if (b->verbose) compiler_print_command(&b->compiler, &args);
+        jobs[i] = process_job_create(b->compiler.path.data, &args);
+        string_array_free(&args);
     }
 
-    double elapsed = (double)(clock() - start_clk) / CLOCKS_PER_SEC;
+    process_run_jobs(jobs, sources.len, b->jobs);
+
+    const char *first_failed_src = NULL;
+    for (size_t i = 0; i < sources.len; i++) {
+        if (!jobs[i].finished || jobs[i].result.exit_code != 0) {
+            if (jobs[i].result.stderr_buf.len > 0) {
+                fprintf(stderr, "%s\n", jobs[i].result.stderr_buf.data);
+            }
+            if (!first_failed_src) first_failed_src = (const char *)array_get(&sources, i);
+        }
+        process_job_free(&jobs[i]);
+    }
+    free(jobs);
+
+    if (first_failed_src) {
+        string_append_fmt(out_error, "checking `%s` failed", first_failed_src);
+        string_array_free(&sources);
+        string_free(&src_dir);
+        return false;
+    }
+
+    double elapsed = monotonic_seconds() - start_time;
     print_status("Finished", COLOR_BOLD_GREEN, "target(s) checked in %.2fs", elapsed);
 
     string_array_free(&sources);

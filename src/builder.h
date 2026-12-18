@@ -3,6 +3,7 @@
 
 #include "manifest.h"
 #include "compiler.h"
+#include <stddef.h>
 
 typedef struct {
     String target_path;
@@ -16,9 +17,10 @@ typedef struct {
     Compiler compiler;
     bool release;
     bool verbose;
+    size_t jobs;
 } Builder;
 
-bool builder_init(Builder *b, const Manifest *manifest, const char *project_dir, bool release, bool verbose, String *out_error);
+bool builder_init(Builder *b, const Manifest *manifest, const char *project_dir, bool release, bool verbose, size_t jobs, String *out_error);
 void builder_free(Builder *b);
 
 bool builder_build(const Builder *b, BuildResult *out_res, String *out_error);

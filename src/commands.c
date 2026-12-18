@@ -240,7 +240,7 @@ bool cmd_init(bool is_cpp, const char *target_type) {
     return true;
 }
 
-bool cmd_build(bool release, bool verbose) {
+bool cmd_build(bool release, bool verbose, size_t jobs) {
     String cwd = string_create(NULL);
     fs_get_cwd(&cwd);
 
@@ -255,7 +255,7 @@ bool cmd_build(bool release, bool verbose) {
 
     Builder b;
     String err = string_create(NULL);
-    if (!builder_init(&b, &manifest, cwd.data, release, verbose, &err)) {
+    if (!builder_init(&b, &manifest, cwd.data, release, verbose, jobs, &err)) {
         fprintf(stderr, "error: %s\n", err.data);
         manifest_free(&manifest);
         string_free(&cwd);
@@ -284,7 +284,7 @@ bool cmd_build(bool release, bool verbose) {
     return true;
 }
 
-bool cmd_run(bool release, bool verbose, const Array *args) {
+bool cmd_run(bool release, bool verbose, size_t jobs, const Array *args) {
     String cwd = string_create(NULL);
     fs_get_cwd(&cwd);
 
@@ -308,7 +308,7 @@ bool cmd_run(bool release, bool verbose, const Array *args) {
 
     Builder b;
     String err = string_create(NULL);
-    if (!builder_init(&b, &manifest, cwd.data, release, verbose, &err)) {
+    if (!builder_init(&b, &manifest, cwd.data, release, verbose, jobs, &err)) {
         fprintf(stderr, "error: %s\n", err.data);
         manifest_free(&manifest);
         string_free(&cwd);
@@ -351,7 +351,7 @@ bool cmd_run(bool release, bool verbose, const Array *args) {
     return success;
 }
 
-bool cmd_test(bool release, bool verbose) {
+bool cmd_test(bool release, bool verbose, size_t jobs) {
     String cwd = string_create(NULL);
     fs_get_cwd(&cwd);
 
@@ -378,7 +378,7 @@ bool cmd_test(bool release, bool verbose) {
 
     Builder b;
     String err = string_create(NULL);
-    if (!builder_init(&b, &manifest, cwd.data, release, verbose, &err)) {
+    if (!builder_init(&b, &manifest, cwd.data, release, verbose, jobs, &err)) {
         fprintf(stderr, "error: %s\n", err.data);
         manifest_free(&manifest);
         string_free(&cwd);
@@ -446,87 +446,109 @@ bool cmd_test(bool release, bool verbose) {
     size_t passed = 0;
     size_t failed = 0;
 
+    typedef struct {
+        String name;
+        String bin;
+        String obj;
+        bool compiled;
+    } TestTarget;
+    TestTarget *targets = calloc(test_sources.len, sizeof(TestTarget));
+    ProcessJob *compile_jobs = calloc(test_sources.len, sizeof(ProcessJob));
+
     for (size_t i = 0; i < test_sources.len; i++) {
         const char *test_src = (const char *)array_get(&test_sources, i);
 
-        String test_name = string_create(NULL);
-        fs_path_file_stem(test_src, &test_name);
+        targets[i].name = string_create(NULL);
+        fs_path_file_stem(test_src, &targets[i].name);
 
-        String test_bin = string_create(NULL);
-        fs_path_join(test_bin_dir.data, test_name.data, &test_bin);
+        String bin_name = string_clone(&targets[i].name);
+#ifdef _WIN32
+        string_append_str(&bin_name, ".exe");
+#endif
+        targets[i].bin = string_create(NULL);
+        fs_path_join(test_bin_dir.data, bin_name.data, &targets[i].bin);
+        string_free(&bin_name);
 
-        print_status("Compiling", COLOR_BOLD_GREEN, "test `%s`", test_name.data);
+        String obj_name = string_create(NULL);
+        string_append_fmt(&obj_name, "%s.o", targets[i].name.data);
+        targets[i].obj = string_create(NULL);
+        fs_path_join(test_bin_dir.data, obj_name.data, &targets[i].obj);
+        string_free(&obj_name);
 
-        String test_obj_name = string_create(NULL);
-        string_append_fmt(&test_obj_name, "%s.o", test_name.data);
-        String test_obj = string_create(NULL);
-        fs_path_join(test_bin_dir.data, test_obj_name.data, &test_obj);
-        string_free(&test_obj_name);
+        print_status("Compiling", COLOR_BOLD_GREEN, "test `%s`", targets[i].name.data);
+        Array args = compiler_compile_args(&compiler, &manifest, cwd.data, test_src, targets[i].obj.data, NULL, release);
+        if (verbose) compiler_print_command(&compiler, &args);
+        compile_jobs[i] = process_job_create(compiler.path.data, &args);
+        string_array_free(&args);
+    }
 
-        ProcessResult compile_res = compiler_compile_object(&compiler, &manifest, cwd.data, test_src, test_obj.data, NULL, release, verbose);
-        if (compile_res.exit_code != 0) {
-            if (compile_res.stderr_buf.len > 0) {
-                fprintf(stderr, "%s\n", compile_res.stderr_buf.data);
+    process_run_jobs(compile_jobs, test_sources.len, jobs > 0 ? jobs : process_default_jobs());
+
+    for (size_t i = 0; i < test_sources.len; i++) {
+        if (!compile_jobs[i].finished || compile_jobs[i].result.exit_code != 0) {
+            if (compile_jobs[i].result.stderr_buf.len > 0) {
+                fprintf(stderr, "%s\n", compile_jobs[i].result.stderr_buf.data);
             }
-            fprintf(stderr, "error: failed to compile test `%s`\n", test_name.data);
-            process_result_free(&compile_res);
+            fprintf(stderr, "error: failed to compile test `%s`\n", targets[i].name.data);
+            targets[i].compiled = false;
             failed++;
-            string_free(&test_name);
-            string_free(&test_bin);
-            string_free(&test_obj);
-            continue;
+        } else {
+            targets[i].compiled = true;
         }
-        process_result_free(&compile_res);
+        process_job_free(&compile_jobs[i]);
+    }
+    free(compile_jobs);
+
+    for (size_t i = 0; i < test_sources.len; i++) {
+        if (!targets[i].compiled) continue;
 
         Array link_objects = string_array_create();
-        string_array_push(&link_objects, test_obj.data);
+        string_array_push(&link_objects, targets[i].obj.data);
         if (!string_equals(&manifest.package.target_type, "bin")) {
             string_array_push(&link_objects, build_res.target_path.data);
         }
 
-        ProcessResult link_res = compiler_link_executable(&compiler, &manifest, cwd.data, &link_objects, test_bin.data, release, verbose);
+        ProcessResult link_res = compiler_link_executable(&compiler, &manifest, cwd.data, &link_objects, targets[i].bin.data, release, verbose);
         string_array_free(&link_objects);
 
         if (link_res.exit_code != 0) {
             if (link_res.stderr_buf.len > 0) {
                 fprintf(stderr, "%s\n", link_res.stderr_buf.data);
             }
-            fprintf(stderr, "error: failed to link test `%s`\n", test_name.data);
+            fprintf(stderr, "error: failed to link test `%s`\n", targets[i].name.data);
             process_result_free(&link_res);
             failed++;
-            string_free(&test_name);
-            string_free(&test_bin);
-            string_free(&test_obj);
             continue;
         }
         process_result_free(&link_res);
 
-        print_status("Running", COLOR_BOLD_GREEN, "%s", test_name.data);
+        print_status("Running", COLOR_BOLD_GREEN, "%s", targets[i].name.data);
 
-        int exit_code = process_spawn_interactive(test_bin.data, NULL);
-
+        int exit_code = process_spawn_interactive(targets[i].bin.data, NULL);
+        bool use_color = colors_use_color();
         if (exit_code == 0) {
-            bool use_color = colors_use_color();
             if (use_color) {
-                printf("test %s ... %sok%s\n", test_name.data, COLOR_BOLD_GREEN, COLOR_RESET);
+                printf("test %s ... %sok%s\n", targets[i].name.data, COLOR_BOLD_GREEN, COLOR_RESET);
             } else {
-                printf("test %s ... ok\n", test_name.data);
+                printf("test %s ... ok\n", targets[i].name.data);
             }
             passed++;
         } else {
-            bool use_color = colors_use_color();
             if (use_color) {
-                printf("test %s ... %sFAILED%s\n", test_name.data, COLOR_BOLD_RED, COLOR_RESET);
+                printf("test %s ... %sFAILED%s\n", targets[i].name.data, COLOR_BOLD_RED, COLOR_RESET);
             } else {
-                printf("test %s ... FAILED\n", test_name.data);
+                printf("test %s ... FAILED\n", targets[i].name.data);
             }
             failed++;
         }
-
-        string_free(&test_name);
-        string_free(&test_bin);
-        string_free(&test_obj);
     }
+
+    for (size_t i = 0; i < test_sources.len; i++) {
+        string_free(&targets[i].name);
+        string_free(&targets[i].bin);
+        string_free(&targets[i].obj);
+    }
+    free(targets);
 
     printf("\n");
     bool use_color = colors_use_color();
@@ -558,7 +580,7 @@ bool cmd_test(bool release, bool verbose) {
     return (failed == 0);
 }
 
-bool cmd_check(bool release, bool verbose) {
+bool cmd_check(bool release, bool verbose, size_t jobs) {
     String cwd = string_create(NULL);
     fs_get_cwd(&cwd);
 
@@ -573,7 +595,7 @@ bool cmd_check(bool release, bool verbose) {
 
     Builder b;
     String err = string_create(NULL);
-    if (!builder_init(&b, &manifest, cwd.data, release, verbose, &err)) {
+    if (!builder_init(&b, &manifest, cwd.data, release, verbose, jobs, &err)) {
         fprintf(stderr, "error: %s\n", err.data);
         manifest_free(&manifest);
         string_free(&cwd);

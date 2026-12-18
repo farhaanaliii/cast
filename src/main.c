@@ -2,6 +2,8 @@
 #include "array.h"
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
+#include <ctype.h>
 
 static void print_main_help(void) {
     printf("Cast is a build tool for C and C++ projects. It automates compiler toolchain detection, manifest configuration via `Cast.toml`, incremental compilation tracking source and header modifications, test runner execution, syntax validation, and code formatting.\n\n");
@@ -63,6 +65,7 @@ static void print_command_help(const char *cmd) {
         printf("Usage: cast build [OPTIONS]\n\n");
         printf("Options:\n");
         printf("  -r, --release Build in release mode\n");
+        printf("  -j, --jobs <N> Compile with N parallel jobs (default: CPU count)\n");
         printf("  -v, --verbose Use verbose output\n");
         printf("  -h, --help    Print help\n");
     } else if (strcmp(cmd, "run") == 0) {
@@ -72,6 +75,7 @@ static void print_command_help(const char *cmd) {
         printf("  <ARGS>...  Arguments passed to the program, after `--`\n\n");
         printf("Options:\n");
         printf("  -r, --release Build in release mode\n");
+        printf("  -j, --jobs <N> Compile with N parallel jobs (default: CPU count)\n");
         printf("  -v, --verbose Use verbose output\n");
         printf("  -h, --help    Print help\n");
     } else if (strcmp(cmd, "test") == 0) {
@@ -79,6 +83,7 @@ static void print_command_help(const char *cmd) {
         printf("Usage: cast test [OPTIONS]\n\n");
         printf("Options:\n");
         printf("  -r, --release Build in release mode\n");
+        printf("  -j, --jobs <N> Compile with N parallel jobs (default: CPU count)\n");
         printf("  -v, --verbose Use verbose output\n");
         printf("  -h, --help    Print help\n");
     } else if (strcmp(cmd, "check") == 0) {
@@ -86,6 +91,7 @@ static void print_command_help(const char *cmd) {
         printf("Usage: cast check [OPTIONS]\n\n");
         printf("Options:\n");
         printf("  -r, --release Check in release mode\n");
+        printf("  -j, --jobs <N> Check with N parallel jobs (default: CPU count)\n");
         printf("  -v, --verbose Use verbose output\n");
         printf("  -h, --help    Print help\n");
     } else if (strcmp(cmd, "clean") == 0) {
@@ -173,7 +179,47 @@ static int parse_scaffold_options(const char *cmd, int argc, char **argv, int st
 typedef struct {
     bool release;
     bool verbose;
+    size_t jobs;
 } BuildOptions;
+
+static bool parse_jobs_value(const char *cmd, const char *value, size_t *out_jobs) {
+    if (!value || *value == '\0') {
+        (void)fprintf(stderr, "error: `--jobs` requires a positive number for `cast %s`\n", cmd);
+        return false;
+    }
+    for (const char *p = value; *p; p++) {
+        if (!isdigit((unsigned char)*p)) {
+            (void)fprintf(stderr, "error: invalid value `%s` for `--jobs` for `cast %s`: expected a positive number\n", value, cmd);
+            return false;
+        }
+    }
+    long parsed = strtol(value, NULL, 10);
+    if (parsed < 1 || parsed > 256) {
+        (void)fprintf(stderr, "error: invalid value `%s` for `--jobs` for `cast %s`: expected a number from 1 to 256\n", value, cmd);
+        return false;
+    }
+    *out_jobs = (size_t)parsed;
+    return true;
+}
+
+static int parse_jobs_argument(const char *cmd, int argc, char **argv, int *index, BuildOptions *options) {
+    const char *arg = argv[*index];
+    const char *value = NULL;
+    if (strcmp(arg, "-j") == 0 || strcmp(arg, "--jobs") == 0) {
+        if (*index + 1 >= argc) {
+            (void)fprintf(stderr, "error: `--jobs` requires a positive number for `cast %s`\n", cmd);
+            return 1;
+        }
+        value = argv[++(*index)];
+    } else if (strncmp(arg, "--jobs=", 7) == 0) {
+        value = arg + 7;
+    } else if (strncmp(arg, "-j", 2) == 0 && arg[2] != '\0') {
+        value = arg + 2;
+    } else {
+        return -1;
+    }
+    return parse_jobs_value(cmd, value, &options->jobs) ? 0 : 1;
+}
 
 static int parse_build_options(const char *cmd, int argc, char **argv, int start, BuildOptions *options) {
     for (int i = start; i < argc; i++) {
@@ -186,7 +232,9 @@ static int parse_build_options(const char *cmd, int argc, char **argv, int start
         } else if (is_verbose_flag(arg)) {
             options->verbose = true;
         } else {
-            return error_unexpected(cmd, arg);
+            int jobs_parsed = parse_jobs_argument(cmd, argc, argv, &i, options);
+            if (jobs_parsed > 0) return jobs_parsed;
+            if (jobs_parsed < 0) return error_unexpected(cmd, arg);
         }
     }
     return 0;
@@ -274,16 +322,16 @@ int main(int argc, char **argv) {
     }
 
     if (strcmp(cmd, "build") == 0 || strcmp(cmd, "test") == 0 || strcmp(cmd, "check") == 0) {
-        BuildOptions options = { .release = false, .verbose = verbose };
+        BuildOptions options = { .release = false, .verbose = verbose, .jobs = 0 };
         int parsed = parse_build_options(cmd, argc, argv, args_start, &options);
         if (parsed != 0) return parsed < 0 ? 0 : parsed;
-        if (strcmp(cmd, "build") == 0) return cmd_build(options.release, options.verbose) ? 0 : 1;
-        if (strcmp(cmd, "test") == 0) return cmd_test(options.release, options.verbose) ? 0 : 1;
-        return cmd_check(options.release, options.verbose) ? 0 : 1;
+        if (strcmp(cmd, "build") == 0) return cmd_build(options.release, options.verbose, options.jobs) ? 0 : 1;
+        if (strcmp(cmd, "test") == 0) return cmd_test(options.release, options.verbose, options.jobs) ? 0 : 1;
+        return cmd_check(options.release, options.verbose, options.jobs) ? 0 : 1;
     }
 
     if (strcmp(cmd, "run") == 0) {
-        BuildOptions options = { .release = false, .verbose = verbose };
+        BuildOptions options = { .release = false, .verbose = verbose, .jobs = 0 };
         Array trailing_args = string_array_create();
         bool after_separator = false;
 
@@ -301,6 +349,12 @@ int main(int argc, char **argv) {
                 options.release = true;
             } else if (is_verbose_flag(arg)) {
                 options.verbose = true;
+            } else if (strcmp(arg, "-j") == 0 || strcmp(arg, "--jobs") == 0 || strncmp(arg, "--jobs=", 7) == 0 || (strncmp(arg, "-j", 2) == 0 && arg[2] != '\0')) {
+                int jobs_parsed = parse_jobs_argument(cmd, argc, argv, &i, &options);
+                if (jobs_parsed > 0) {
+                    string_array_free(&trailing_args);
+                    return jobs_parsed;
+                }
             } else if (arg[0] == '-' && arg[1] != '\0') {
                 string_array_free(&trailing_args);
                 return error_unexpected(cmd, arg);
@@ -309,7 +363,7 @@ int main(int argc, char **argv) {
             }
         }
 
-        bool ok = cmd_run(options.release, options.verbose, &trailing_args);
+        bool ok = cmd_run(options.release, options.verbose, options.jobs, &trailing_args);
         string_array_free(&trailing_args);
         return ok ? 0 : 1;
     }
