@@ -168,10 +168,11 @@ static bool array_closed(const char *raw) {
     return false;
 }
 
-static TomlSection *create_section(const char *name, int line) {
+static TomlSection *create_section(const char *name, int line, bool array_table) {
     TomlSection *sec = malloc(sizeof(TomlSection));
     sec->name = strdup(name);
     sec->line = line;
+    sec->array_table = array_table;
     sec->pairs = array_create(8);
     return sec;
 }
@@ -249,7 +250,7 @@ bool toml_parse(const char *content, TomlDoc *out_doc, String *out_error) {
     *out_doc = doc;
     if (!content) return fail_at(out_error, 1, "manifest is empty");
 
-    TomlSection *current_sec = create_section("", 0);
+    TomlSection *current_sec = create_section("", 0, false);
     array_push(&doc.sections, current_sec);
 
     const char *p = content;
@@ -287,23 +288,40 @@ bool toml_parse(const char *content, TomlDoc *out_doc, String *out_error) {
 
         if (trimmed[0] == '[') {
             size_t len = strlen(trimmed);
-            if (len < 2 || trimmed[len - 1] != ']') {
-                ok = fail_at(out_error, line_number, "unclosed section header, expected [section]");
-                break;
+            bool array_table = len >= 2 && trimmed[1] == '[';
+            if (array_table) {
+                if (len < 4 || trimmed[len - 1] != ']' || trimmed[len - 2] != ']') {
+                    ok = fail_at(out_error, line_number, "unclosed array-of-tables header, expected [[section]]");
+                    break;
+                }
+                trimmed[len - 2] = '\0';
+            } else {
+                if (len < 2 || trimmed[len - 1] != ']') {
+                    ok = fail_at(out_error, line_number, "unclosed section header, expected [section]");
+                    break;
+                }
+                trimmed[len - 1] = '\0';
             }
-            trimmed[len - 1] = '\0';
-            char *sec_name = trim_str(trimmed + 1);
+            char *sec_name = trim_str(trimmed + (array_table ? 2 : 1));
             if (!valid_section_name(sec_name)) {
                 string_append_fmt(out_error, "line %d: invalid section header `[%s]`", line_number, sec_name);
                 ok = false;
                 break;
             }
-            if (toml_get_section(&doc, sec_name)) {
+            if (!array_table && toml_get_section(&doc, sec_name)) {
                 string_append_fmt(out_error, "line %d: duplicate section [%s]", line_number, sec_name);
                 ok = false;
                 break;
             }
-            current_sec = create_section(sec_name, line_number);
+            if (array_table) {
+                const TomlSection *existing = toml_get_section(&doc, sec_name);
+                if (existing && !existing->array_table) {
+                    string_append_fmt(out_error, "line %d: section [%s] already declared, cannot also be [[%s]]", line_number, sec_name, sec_name);
+                    ok = false;
+                    break;
+                }
+            }
+            current_sec = create_section(sec_name, line_number, array_table);
             array_push(&doc.sections, current_sec);
             continue;
         }

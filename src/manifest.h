@@ -3,6 +3,7 @@
 
 #include "str.h"
 #include "array.h"
+#include "toml.h"
 #include <stdbool.h>
 
 typedef struct {
@@ -34,10 +35,45 @@ typedef struct {
     Array flags;
 } ProfileConfig;
 
+/* A recipe describes how to build an upstream tree as-is, without a
+ * native Cast.toml. Present only when at least one recipe field was
+ * declared; lang, edition, and target_type are then all required. */
+typedef struct {
+    bool present;
+    String lang;
+    String edition;
+    String target_type;
+    Array sources;
+    Array exclude;
+    Array include_dirs;
+    Array defines;
+    Array flags;
+    Array libs;
+    Array pkg_config;
+} Recipe;
+
+typedef enum {
+    DEP_PATH,
+    DEP_GIT,
+    DEP_REGISTRY
+} DependencyKind;
+
 typedef struct {
     String name;
+    DependencyKind kind;
     String path;
-} PathDependency;
+    String git;
+    String tag;
+    String rev;
+    String version;
+    String registry;
+    Recipe recipe;
+} Dependency;
+
+typedef struct {
+    String name;
+    String url;
+} Registry;
 
 typedef struct {
     PackageConfig package;
@@ -45,11 +81,24 @@ typedef struct {
     ProfileConfig profile_debug;
     ProfileConfig profile_release;
     Array dependencies;
+    Array registries;
 } Manifest;
 
 Manifest manifest_create_default(const char *name, bool is_cpp, const char *target_type);
 bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String *out_path, String *out_error);
 bool manifest_write_to_file(const Manifest *manifest, const char *filepath);
 void manifest_free(Manifest *manifest);
+
+const Registry *manifest_find_registry(const Manifest *manifest, const char *name);
+void recipe_init(Recipe *recipe);
+void recipe_free(Recipe *recipe);
+void recipe_clone(const Recipe *src, Recipe *dst);
+/* Validate and read the recipe fields of one TOML section. Non-recipe
+ * keys are the caller's responsibility. Errors carry line numbers and
+ * the given context, for example "invalid manifest in `Cast.toml`". */
+bool recipe_parse_section(const TomlSection *sec, const char *context, Recipe *out_recipe, String *out_error);
+bool cast_valid_remote(const char *url);
+bool cast_valid_tag(const char *tag);
+bool cast_valid_rev(const char *rev, bool full);
 
 #endif

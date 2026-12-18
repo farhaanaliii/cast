@@ -640,8 +640,9 @@ bool cmd_info(bool json) {
 
         printf("  \"dependencies\": [\n");
         for (size_t i = 0; i < manifest.dependencies.len; i++) {
-            const PathDependency *dependency = (const PathDependency *)array_get(&manifest.dependencies, i);
-            printf("    {\"name\": \"%s\", \"path\": \"%s\"}%s\n", dependency->name.data, dependency->path.data, (i + 1 < manifest.dependencies.len) ? "," : "");
+            const Dependency *dependency = (const Dependency *)array_get(&manifest.dependencies, i);
+            const char *source = dependency->kind == DEP_PATH ? dependency->path.data : (dependency->kind == DEP_GIT ? dependency->git.data : dependency->registry.data);
+            printf("    {\"name\": \"%s\", \"source\": \"%s\"}%s\n", dependency->name.data, source, (i + 1 < manifest.dependencies.len) ? "," : "");
         }
         printf("  ],\n");
 
@@ -668,8 +669,15 @@ bool cmd_info(bool json) {
         }
         printf("Dependencies (%zu):\n", manifest.dependencies.len);
         for (size_t i = 0; i < manifest.dependencies.len; i++) {
-            const PathDependency *dependency = (const PathDependency *)array_get(&manifest.dependencies, i);
-            printf("  - %s = \"%s\"\n", dependency->name.data, dependency->path.data);
+            const Dependency *dependency = (const Dependency *)array_get(&manifest.dependencies, i);
+            if (dependency->kind == DEP_PATH) {
+                printf("  - %s = \"%s\"\n", dependency->name.data, dependency->path.data);
+            } else if (dependency->kind == DEP_GIT) {
+                printf("  - %s = git \"%s\" %s \"%s\"\n", dependency->name.data, dependency->git.data,
+                       dependency->tag.len > 0 ? "tag" : "rev", dependency->tag.len > 0 ? dependency->tag.data : dependency->rev.data);
+            } else {
+                printf("  - %s = version \"%s\" registry \"%s\"\n", dependency->name.data, dependency->version.data, dependency->registry.data);
+            }
         }
         printf("pkg-config (%zu):\n", manifest.build.pkg_config.len);
         for (size_t i = 0; i < manifest.build.pkg_config.len; i++) {

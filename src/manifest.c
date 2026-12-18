@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
+#include <stddef.h>
 
 Manifest manifest_create_default(const char *name, bool is_cpp, const char *target_type) {
     Manifest m;
@@ -41,6 +43,7 @@ Manifest manifest_create_default(const char *name, bool is_cpp, const char *targ
     m.build.sources = string_array_create();
     m.build.exclude = string_array_create();
     m.dependencies = array_create(4);
+    m.registries = array_create(2);
 
     m.profile_debug.opt_level = 0;
     m.profile_debug.debug_info = true;
@@ -59,6 +62,113 @@ Manifest manifest_create_default(const char *name, bool is_cpp, const char *targ
     string_array_push(&m.profile_release.flags, "-fstack-protector-strong");
 
     return m;
+}
+
+void recipe_init(Recipe *recipe) {
+    recipe->present = false;
+    recipe->lang = string_create(NULL);
+    recipe->edition = string_create(NULL);
+    recipe->target_type = string_create(NULL);
+    recipe->sources = string_array_create();
+    recipe->exclude = string_array_create();
+    recipe->include_dirs = string_array_create();
+    recipe->defines = string_array_create();
+    recipe->flags = string_array_create();
+    recipe->libs = string_array_create();
+    recipe->pkg_config = string_array_create();
+}
+
+void recipe_free(Recipe *recipe) {
+    string_free(&recipe->lang);
+    string_free(&recipe->edition);
+    string_free(&recipe->target_type);
+    string_array_free(&recipe->sources);
+    string_array_free(&recipe->exclude);
+    string_array_free(&recipe->include_dirs);
+    string_array_free(&recipe->defines);
+    string_array_free(&recipe->flags);
+    string_array_free(&recipe->libs);
+    string_array_free(&recipe->pkg_config);
+}
+
+static void clone_string_array(const Array *src, Array *dst) {
+    *dst = string_array_create();
+    for (size_t i = 0; i < src->len; i++) {
+        string_array_push(dst, (const char *)array_get(src, i));
+    }
+}
+
+void recipe_clone(const Recipe *src, Recipe *dst) {
+    dst->present = src->present;
+    dst->lang = string_clone(&src->lang);
+    dst->edition = string_clone(&src->edition);
+    dst->target_type = string_clone(&src->target_type);
+    clone_string_array(&src->sources, &dst->sources);
+    clone_string_array(&src->exclude, &dst->exclude);
+    clone_string_array(&src->include_dirs, &dst->include_dirs);
+    clone_string_array(&src->defines, &dst->defines);
+    clone_string_array(&src->flags, &dst->flags);
+    clone_string_array(&src->libs, &dst->libs);
+    clone_string_array(&src->pkg_config, &dst->pkg_config);
+}
+
+const Registry *manifest_find_registry(const Manifest *manifest, const char *name) {
+    for (size_t i = 0; i < manifest->registries.len; i++) {
+        const Registry *registry = (const Registry *)array_get(&manifest->registries, i);
+        if (string_equals(&registry->name, name)) return registry;
+    }
+    return NULL;
+}
+
+bool cast_valid_remote(const char *url) {
+    if (!url || url[0] == '\0' || url[0] == '-') return false;
+    for (const char *p = url; *p; p++) {
+        if (isspace((unsigned char)*p) || (unsigned char)*p < 0x20 || *p == '"' || *p == '\'') return false;
+    }
+    const char *scheme_end = strstr(url, "://");
+    if (scheme_end) {
+        if (scheme_end == url) return false;
+        for (const char *p = url; p < scheme_end; p++) {
+            if (!isalnum((unsigned char)*p) && *p != '+' && *p != '-' && *p != '.') return false;
+        }
+        const char *authority = scheme_end + 3;
+        const char *slash = strchr(authority, '/');
+        const char *at = strchr(authority, '@');
+        if (at && (!slash || at < slash)) {
+            /* Credentials in a URL would land in the lockfile and logs. */
+            for (const char *p = authority; p < at; p++) {
+                if (*p == ':') return false;
+            }
+        }
+        if (authority[0] == '\0' || (slash && slash == authority)) return false;
+    }
+    return true;
+}
+
+bool cast_valid_tag(const char *tag) {
+    if (!tag || tag[0] == '\0' || tag[0] == '-' || tag[0] == '.' || tag[0] == '/') return false;
+    if (strstr(tag, "..") || strstr(tag, "@{")) return false;
+    size_t len = strlen(tag);
+    if (tag[len - 1] == '/' || tag[len - 1] == '.') return false;
+    for (const char *p = tag; *p; p++) {
+        if (isspace((unsigned char)*p) || (unsigned char)*p < 0x20) return false;
+        if (strchr("~^:?*[\\", *p)) return false;
+    }
+    return true;
+}
+
+bool cast_valid_rev(const char *rev, bool full) {
+    if (!rev) return false;
+    size_t len = strlen(rev);
+    if (full) {
+        if (len != 40 && len != 64) return false;
+    } else if (len < 4 || len > 64) {
+        return false;
+    }
+    for (size_t i = 0; i < len; i++) {
+        if (!isxdigit((unsigned char)rev[i])) return false;
+    }
+    return true;
 }
 
 typedef struct {
@@ -110,27 +220,289 @@ static bool value_in(const char *value, const char *const *options, size_t count
     return false;
 }
 
+static bool valid_lang_edition_target(const char *lang, const char *edition, const char *target_type,
+                                      const char *context, int lang_line, int edition_line, int target_line,
+                                      const char *where, String *out_error) {
+    bool is_c = strcmp(lang, "c") == 0 || strcmp(lang, "C") == 0;
+    bool is_cpp = strcmp(lang, "cpp") == 0 || strcmp(lang, "CPP") == 0;
+    if (!is_c && !is_cpp) {
+        string_append_fmt(out_error, "%s: line %d: key `lang` in %s must be \"c\" or \"cpp\", got \"%s\"", context, lang_line, where, lang);
+        return false;
+    }
+    static const char *const c_editions[] = { "c89", "c90", "c99", "c11", "c17", "c23", "gnu89", "gnu90", "gnu99", "gnu11", "gnu17", "gnu23" };
+    static const char *const cpp_editions[] = { "c++98", "c++03", "c++11", "c++14", "c++17", "c++20", "c++23", "c++26", "gnu++98", "gnu++03", "gnu++11", "gnu++14", "gnu++17", "gnu++20", "gnu++23", "gnu++26" };
+    bool edition_ok = is_c ? value_in(edition, c_editions, sizeof(c_editions) / sizeof(c_editions[0]))
+                           : value_in(edition, cpp_editions, sizeof(cpp_editions) / sizeof(cpp_editions[0]));
+    if (!edition_ok) {
+        string_append_fmt(out_error, "%s: line %d: key `edition` in %s is not a supported %s edition, got \"%s\"", context, edition_line, where, is_c ? "C" : "C++", edition);
+        return false;
+    }
+    static const char *const target_types[] = { "bin", "staticlib", "dylib", "sharedlib", "cdylib", "dll" };
+    if (!value_in(target_type, target_types, sizeof(target_types) / sizeof(target_types[0]))) {
+        string_append_fmt(out_error, "%s: line %d: key `target_type` in %s must be \"bin\", \"staticlib\", or \"dylib\", got \"%s\"", context, target_line, where, target_type);
+        return false;
+    }
+    return true;
+}
+
+static bool recipe_relative_path(const char *entry) {
+    if (!entry || entry[0] == '\0') return false;
+    if (entry[0] == '/' || entry[0] == '\\') return false;
+    if (isalpha((unsigned char)entry[0]) && entry[1] == ':') return false;
+    const char *p = entry;
+    while (*p) {
+        while (*p == '/' || *p == '\\') p++;
+        if (!*p) break;
+        const char *start = p;
+        while (*p && *p != '/' && *p != '\\') p++;
+        if ((size_t)(p - start) == 2 && start[0] == '.' && start[1] == '.') return false;
+    }
+    return true;
+}
+
+typedef struct {
+    const char *key;
+    TomlType type;
+    size_t offset;
+} RecipeKeySpec;
+
+bool recipe_parse_section(const TomlSection *sec, const char *context, Recipe *out_recipe, String *out_error) {
+    recipe_init(out_recipe);
+    static const RecipeKeySpec specs[] = {
+        { "lang", TOML_STRING, offsetof(Recipe, lang) },
+        { "edition", TOML_STRING, offsetof(Recipe, edition) },
+        { "target_type", TOML_STRING, offsetof(Recipe, target_type) },
+        { "sources", TOML_ARRAY, offsetof(Recipe, sources) },
+        { "exclude", TOML_ARRAY, offsetof(Recipe, exclude) },
+        { "include_dirs", TOML_ARRAY, offsetof(Recipe, include_dirs) },
+        { "defines", TOML_ARRAY, offsetof(Recipe, defines) },
+        { "flags", TOML_ARRAY, offsetof(Recipe, flags) },
+        { "libs", TOML_ARRAY, offsetof(Recipe, libs) },
+        { "pkg_config", TOML_ARRAY, offsetof(Recipe, pkg_config) },
+    };
+    String where = string_create(NULL);
+    string_append_fmt(&where, "[%s]", sec->name);
+    bool any = false;
+    for (size_t i = 0; i < sizeof(specs) / sizeof(specs[0]); i++) {
+        const TomlPair *pair = toml_find_pair(sec, specs[i].key);
+        if (!pair) continue;
+        any = true;
+        if (pair->type != specs[i].type) {
+            string_append_fmt(out_error, "%s: line %d: key `%s` in %s must be %s", context, pair->line, specs[i].key, where.data, type_name(specs[i].type));
+            string_free(&where);
+            recipe_free(out_recipe);
+            return false;
+        }
+        if (specs[i].type == TOML_STRING) {
+            if (pair->s_val[0] == '\0') {
+                string_append_fmt(out_error, "%s: line %d: key `%s` in %s must not be empty", context, pair->line, specs[i].key, where.data);
+                string_free(&where);
+                recipe_free(out_recipe);
+                return false;
+            }
+            String *dst = (String *)((char *)out_recipe + specs[i].offset);
+            string_free(dst);
+            *dst = string_create(pair->s_val);
+        } else {
+            Array *dst = (Array *)((char *)out_recipe + specs[i].offset);
+            for (size_t j = 0; j < pair->a_val.len; j++) {
+                const char *entry = (const char *)array_get(&pair->a_val, j);
+                if (entry[0] == '\0') {
+                    string_append_fmt(out_error, "%s: line %d: key `%s` in %s must not contain empty entries", context, pair->line, specs[i].key, where.data);
+                    string_free(&where);
+                    recipe_free(out_recipe);
+                    return false;
+                }
+                if ((strcmp(specs[i].key, "sources") == 0 || strcmp(specs[i].key, "exclude") == 0 ||
+                     strcmp(specs[i].key, "include_dirs") == 0) && !recipe_relative_path(entry)) {
+                    string_append_fmt(out_error, "%s: line %d: invalid `%s` entry `%s` in %s: expected a relative path inside the dependency, without `..`", context, pair->line, specs[i].key, entry, where.data);
+                    string_free(&where);
+                    recipe_free(out_recipe);
+                    return false;
+                }
+                if (strcmp(specs[i].key, "defines") == 0 && entry[0] == '-') {
+                    string_append_fmt(out_error, "%s: line %d: invalid `defines` entry `%s` in %s: write the macro without `-D`", context, pair->line, entry, where.data);
+                    string_free(&where);
+                    recipe_free(out_recipe);
+                    return false;
+                }
+                string_array_push(dst, entry);
+            }
+        }
+    }
+    if (!any) {
+        string_free(&where);
+        return true;
+    }
+    out_recipe->present = true;
+    static const char *const required[] = { "lang", "edition", "target_type" };
+    for (size_t i = 0; i < sizeof(required) / sizeof(required[0]); i++) {
+        if (!toml_find_pair(sec, required[i])) {
+            string_append_fmt(out_error, "%s: line %d: partial recipe in %s: key `%s` is required when any recipe field is present", context, sec->line, where.data, required[i]);
+            string_free(&where);
+            recipe_free(out_recipe);
+            return false;
+        }
+    }
+    const TomlPair *sources_pair = toml_find_pair(sec, "sources");
+    const TomlPair *exclude_pair = toml_find_pair(sec, "exclude");
+    if (sources_pair && exclude_pair) {
+        string_append_fmt(out_error, "%s: line %d: `sources` and `exclude` in %s cannot be used together, an exact source list needs no exclude", context, exclude_pair->line, where.data);
+        string_free(&where);
+        recipe_free(out_recipe);
+        return false;
+    }
+    if (sources_pair && sources_pair->a_val.len == 0) {
+        string_append_fmt(out_error, "%s: line %d: `sources` in %s must not be empty", context, sources_pair->line, where.data);
+        string_free(&where);
+        recipe_free(out_recipe);
+        return false;
+    }
+    if (exclude_pair && exclude_pair->a_val.len == 0) {
+        string_append_fmt(out_error, "%s: line %d: `exclude` in %s must not be empty", context, exclude_pair->line, where.data);
+        string_free(&where);
+        recipe_free(out_recipe);
+        return false;
+    }
+    bool ok = valid_lang_edition_target(out_recipe->lang.data, out_recipe->edition.data, out_recipe->target_type.data,
+                                        context, toml_find_pair(sec, "lang")->line, toml_find_pair(sec, "edition")->line,
+                                        toml_find_pair(sec, "target_type")->line, where.data, out_error);
+    string_free(&where);
+    if (!ok) recipe_free(out_recipe);
+    return ok;
+}
+
+static const char *dependency_section_name(const TomlSection *sec) {
+    const char *prefix = "dependencies.";
+    if (strncmp(sec->name, prefix, strlen(prefix)) != 0) return NULL;
+    const char *name = sec->name + strlen(prefix);
+    if (name[0] == '\0' || strchr(name, '.')) return NULL;
+    return name;
+}
+
+static bool validate_dependency_section(const TomlDoc *doc, const TomlSection *sec, const char *context, String *out_error) {
+    static const char *const string_keys[] = { "git", "tag", "rev", "version", "registry", "lang", "edition", "target_type" };
+    static const char *const array_keys[] = { "sources", "exclude", "include_dirs", "defines", "flags", "libs", "pkg_config" };
+    for (size_t j = 0; j < sec->pairs.len; j++) {
+        const TomlPair *pair = (const TomlPair *)array_get(&sec->pairs, j);
+        bool is_string = value_in(pair->key, string_keys, sizeof(string_keys) / sizeof(string_keys[0]));
+        bool is_array = value_in(pair->key, array_keys, sizeof(array_keys) / sizeof(array_keys[0]));
+        if (!is_string && !is_array) {
+            string_append_fmt(out_error, "%s: line %d: unknown key `%s` in [%s]", context, pair->line, pair->key, sec->name);
+            return false;
+        }
+        TomlType expected = is_string ? TOML_STRING : TOML_ARRAY;
+        if (pair->type != expected) {
+            string_append_fmt(out_error, "%s: line %d: key `%s` in [%s] must be %s", context, pair->line, pair->key, sec->name, type_name(expected));
+            return false;
+        }
+        if (is_string && pair->s_val[0] == '\0') {
+            string_append_fmt(out_error, "%s: line %d: key `%s` in [%s] must not be empty", context, pair->line, pair->key, sec->name);
+            return false;
+        }
+    }
+
+    Recipe recipe;
+    if (!recipe_parse_section(sec, context, &recipe, out_error)) return false;
+    recipe_free(&recipe);
+
+    const TomlPair *git = toml_find_pair(sec, "git");
+    const TomlPair *tag = toml_find_pair(sec, "tag");
+    const TomlPair *rev = toml_find_pair(sec, "rev");
+    const TomlPair *version = toml_find_pair(sec, "version");
+    const TomlPair *registry = toml_find_pair(sec, "registry");
+    const char *name = dependency_section_name(sec);
+    if (git && version) {
+        string_append_fmt(out_error, "%s: line %d: dependency `%s` has both `git` and `version`, expected exactly one source", context, version->line, name);
+        return false;
+    }
+    if (!git && !version) {
+        string_append_fmt(out_error, "%s: line %d: dependency `%s` in [%s] needs `git` with `tag` or `rev`, or `version` with `registry`", context, sec->line, name, sec->name);
+        return false;
+    }
+    if (git) {
+        if (!cast_valid_remote(git->s_val)) {
+            string_append_fmt(out_error, "%s: line %d: key `git` in [%s] is not a valid git URL or path, and must not contain credentials", context, git->line, sec->name);
+            return false;
+        }
+        if (registry) {
+            string_append_fmt(out_error, "%s: line %d: dependency `%s` has both `git` and `registry`, expected exactly one source", context, registry->line, name);
+            return false;
+        }
+        if (tag && rev) {
+            string_append_fmt(out_error, "%s: line %d: dependency `%s` has both `tag` and `rev`, expected exactly one", context, rev->line, name);
+            return false;
+        }
+        if (!tag && !rev) {
+            string_append_fmt(out_error, "%s: line %d: dependency `%s` with `git` needs exactly one of `tag` or `rev`", context, sec->line, name);
+            return false;
+        }
+        if (tag && !cast_valid_tag(tag->s_val)) {
+            string_append_fmt(out_error, "%s: line %d: key `tag` in [%s] is not a valid git tag name", context, tag->line, sec->name);
+            return false;
+        }
+        if (rev && !cast_valid_rev(rev->s_val, false)) {
+            string_append_fmt(out_error, "%s: line %d: key `rev` in [%s] must be a commit hash of 4 to 64 hex characters", context, rev->line, sec->name);
+            return false;
+        }
+    } else {
+        if (tag || rev) {
+            const TomlPair *bad = tag ? tag : rev;
+            string_append_fmt(out_error, "%s: line %d: dependency `%s` with `version` must not set `%s`", context, bad->line, name, bad->key);
+            return false;
+        }
+        if (!registry) {
+            string_append_fmt(out_error, "%s: line %d: dependency `%s` has `version` but no `registry`, add `registry = \"<name>\"` and a [registries] entry", context, version->line, name);
+            return false;
+        }
+        const TomlSection *registries = toml_get_section(doc, "registries");
+        if (!registries || !toml_find_pair(registries, registry->s_val)) {
+            string_append_fmt(out_error, "%s: line %d: dependency `%s` uses registry `%s`, which is not declared in [registries]", context, registry->line, name, registry->s_val);
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool validate_manifest(const TomlDoc *doc, const char *path, String *out_error) {
-    static const char *const sections[] = { "package", "build", "profile.debug", "profile.release", "dependencies" };
+    String context = string_create(NULL);
+    string_append_fmt(&context, "invalid manifest in `%s`", path);
+    static const char *const sections[] = { "package", "build", "profile.debug", "profile.release", "dependencies", "registries" };
     for (size_t i = 0; i < doc->sections.len; i++) {
         const TomlSection *sec = (const TomlSection *)array_get(&doc->sections, i);
         if (sec->name[0] == '\0') {
             if (sec->pairs.len > 0) {
                 const TomlPair *pair = (const TomlPair *)array_get(&sec->pairs, 0);
-                string_append_fmt(out_error, "invalid manifest in `%s`: line %d: key `%s` is outside any section, expected [package], [build], [profile.debug], [profile.release], or [dependencies]", path, pair->line, pair->key);
+                string_append_fmt(out_error, "%s: line %d: key `%s` is outside any section, expected [package], [build], [profile.debug], [profile.release], [dependencies], [dependencies.<name>], or [registries]", context.data, pair->line, pair->key);
+                string_free(&context);
                 return false;
             }
             continue;
         }
-        if (!value_in(sec->name, sections, sizeof(sections) / sizeof(sections[0]))) {
-            string_append_fmt(out_error, "invalid manifest in `%s`: line %d: unknown section [%s]", path, sec->line, sec->name);
+        if (sec->array_table) {
+            string_append_fmt(out_error, "%s: line %d: array-of-tables section [[%s]] is not allowed in Cast.toml", context.data, sec->line, sec->name);
+            string_free(&context);
             return false;
         }
+        bool is_dep_section = dependency_section_name(sec) != NULL;
+        if (!is_dep_section && !value_in(sec->name, sections, sizeof(sections) / sizeof(sections[0]))) {
+            string_append_fmt(out_error, "%s: line %d: unknown section [%s]", context.data, sec->line, sec->name);
+            string_free(&context);
+            return false;
+        }
+        if (is_dep_section) {
+            if (!validate_dependency_section(doc, sec, context.data, out_error)) {
+                string_free(&context);
+                return false;
+            }
+            continue;
+        }
         bool is_dependencies = strcmp(sec->name, "dependencies") == 0;
+        bool is_registries = strcmp(sec->name, "registries") == 0;
         for (size_t j = 0; j < sec->pairs.len; j++) {
             const TomlPair *pair = (const TomlPair *)array_get(&sec->pairs, j);
             TomlType expected = TOML_STRING;
-            bool known = is_dependencies;
+            bool known = is_dependencies || is_registries;
             for (size_t k = 0; !known && k < sizeof(key_specs) / sizeof(key_specs[0]); k++) {
                 if (strcmp(key_specs[k].section, sec->name) == 0 && strcmp(key_specs[k].key, pair->key) == 0) {
                     expected = key_specs[k].type;
@@ -138,75 +510,85 @@ static bool validate_manifest(const TomlDoc *doc, const char *path, String *out_
                 }
             }
             if (!known) {
-                string_append_fmt(out_error, "invalid manifest in `%s`: line %d: unknown key `%s` in [%s]", path, pair->line, pair->key, sec->name);
+                string_append_fmt(out_error, "%s: line %d: unknown key `%s` in [%s]", context.data, pair->line, pair->key, sec->name);
+                string_free(&context);
                 return false;
             }
             if (pair->type != expected) {
-                string_append_fmt(out_error, "invalid manifest in `%s`: line %d: key `%s` in [%s] must be %s", path, pair->line, pair->key, sec->name, type_name(expected));
+                string_append_fmt(out_error, "%s: line %d: key `%s` in [%s] must be %s", context.data, pair->line, pair->key, sec->name, type_name(expected));
+                string_free(&context);
                 return false;
             }
             if (expected == TOML_STRING && pair->s_val[0] == '\0') {
-                string_append_fmt(out_error, "invalid manifest in `%s`: line %d: key `%s` in [%s] must not be empty", path, pair->line, pair->key, sec->name);
+                string_append_fmt(out_error, "%s: line %d: key `%s` in [%s] must not be empty", context.data, pair->line, pair->key, sec->name);
+                string_free(&context);
+                return false;
+            }
+            if (is_registries && !cast_valid_remote(pair->s_val)) {
+                string_append_fmt(out_error, "%s: line %d: registry `%s` in [registries] is not a valid git URL or path, and must not contain credentials", context.data, pair->line, pair->key);
+                string_free(&context);
                 return false;
             }
             if (strcmp(pair->key, "opt_level") == 0 && (pair->n_val < 0 || pair->n_val > 3)) {
-                string_append_fmt(out_error, "invalid manifest in `%s`: line %d: key `opt_level` in [%s] must be between 0 and 3, got %ld", path, pair->line, sec->name, pair->n_val);
+                string_append_fmt(out_error, "%s: line %d: key `opt_level` in [%s] must be between 0 and 3, got %ld", context.data, pair->line, sec->name, pair->n_val);
+                string_free(&context);
                 return false;
             }
+        }
+    }
+
+    const TomlSection *deps_sec = toml_get_section(doc, "dependencies");
+    for (size_t i = 0; i < doc->sections.len; i++) {
+        const TomlSection *sec = (const TomlSection *)array_get(&doc->sections, i);
+        const char *name = dependency_section_name(sec);
+        if (!name) continue;
+        if (deps_sec && toml_find_pair(deps_sec, name)) {
+            string_append_fmt(out_error, "%s: line %d: dependency `%s` is declared both in [dependencies] and [%s], expected exactly one source", context.data, sec->line, name, sec->name);
+            string_free(&context);
+            return false;
         }
     }
 
     const TomlSection *pkg_sec = toml_get_section(doc, "package");
     if (!pkg_sec) {
-        string_append_fmt(out_error, "invalid manifest in `%s`: missing required section [package]", path);
+        string_append_fmt(out_error, "%s: missing required section [package]", context.data);
+        string_free(&context);
         return false;
     }
     static const char *const required[] = { "name", "version", "lang", "edition", "target_type" };
     for (size_t i = 0; i < sizeof(required) / sizeof(required[0]); i++) {
         if (!toml_find_pair(pkg_sec, required[i])) {
-            string_append_fmt(out_error, "invalid manifest in `%s`: missing required key `%s` in [package]", path, required[i]);
+            string_append_fmt(out_error, "%s: missing required key `%s` in [package]", context.data, required[i]);
+            string_free(&context);
             return false;
         }
     }
-
-    const char *lang = toml_find_pair(pkg_sec, "lang")->s_val;
-    bool is_c = strcmp(lang, "c") == 0 || strcmp(lang, "C") == 0;
-    bool is_cpp = strcmp(lang, "cpp") == 0 || strcmp(lang, "CPP") == 0;
-    if (!is_c && !is_cpp) {
-        string_append_fmt(out_error, "invalid manifest in `%s`: key `lang` in [package] must be \"c\" or \"cpp\", got \"%s\"", path, lang);
-        return false;
-    }
-    static const char *const c_editions[] = { "c89", "c90", "c99", "c11", "c17", "c23", "gnu89", "gnu90", "gnu99", "gnu11", "gnu17", "gnu23" };
-    static const char *const cpp_editions[] = { "c++98", "c++03", "c++11", "c++14", "c++17", "c++20", "c++23", "c++26", "gnu++98", "gnu++03", "gnu++11", "gnu++14", "gnu++17", "gnu++20", "gnu++23", "gnu++26" };
-    const char *edition = toml_find_pair(pkg_sec, "edition")->s_val;
-    bool edition_ok = is_c ? value_in(edition, c_editions, sizeof(c_editions) / sizeof(c_editions[0]))
-                           : value_in(edition, cpp_editions, sizeof(cpp_editions) / sizeof(cpp_editions[0]));
-    if (!edition_ok) {
-        string_append_fmt(out_error, "invalid manifest in `%s`: key `edition` in [package] is not a supported %s edition, got \"%s\"", path, is_c ? "C" : "C++", edition);
+    if (!valid_lang_edition_target(toml_find_pair(pkg_sec, "lang")->s_val, toml_find_pair(pkg_sec, "edition")->s_val,
+                                   toml_find_pair(pkg_sec, "target_type")->s_val, context.data,
+                                   toml_find_pair(pkg_sec, "lang")->line, toml_find_pair(pkg_sec, "edition")->line,
+                                   toml_find_pair(pkg_sec, "target_type")->line, "[package]", out_error)) {
+        string_free(&context);
         return false;
     }
     const TomlSection *bld_sec = toml_get_section(doc, "build");
     const TomlPair *sources_pair = bld_sec ? toml_find_pair(bld_sec, "sources") : NULL;
     const TomlPair *exclude_pair = bld_sec ? toml_find_pair(bld_sec, "exclude") : NULL;
     if (sources_pair && exclude_pair) {
-        string_append_fmt(out_error, "invalid manifest in `%s`: line %d: `sources` and `exclude` in [build] cannot be used together, an exact source list needs no exclude", path, exclude_pair->line);
+        string_append_fmt(out_error, "%s: line %d: `sources` and `exclude` in [build] cannot be used together, an exact source list needs no exclude", context.data, exclude_pair->line);
+        string_free(&context);
         return false;
     }
     if (sources_pair && sources_pair->a_val.len == 0) {
-        string_append_fmt(out_error, "invalid manifest in `%s`: line %d: `sources` in [build] must not be empty", path, sources_pair->line);
+        string_append_fmt(out_error, "%s: line %d: `sources` in [build] must not be empty", context.data, sources_pair->line);
+        string_free(&context);
         return false;
     }
     if (exclude_pair && exclude_pair->a_val.len == 0) {
-        string_append_fmt(out_error, "invalid manifest in `%s`: line %d: `exclude` in [build] must not be empty", path, exclude_pair->line);
+        string_append_fmt(out_error, "%s: line %d: `exclude` in [build] must not be empty", context.data, exclude_pair->line);
+        string_free(&context);
         return false;
     }
-
-    static const char *const target_types[] = { "bin", "staticlib", "dylib", "sharedlib", "cdylib", "dll" };
-    const char *target_type = toml_find_pair(pkg_sec, "target_type")->s_val;
-    if (!value_in(target_type, target_types, sizeof(target_types) / sizeof(target_types[0]))) {
-        string_append_fmt(out_error, "invalid manifest in `%s`: key `target_type` in [package] must be \"bin\", \"staticlib\", or \"dylib\", got \"%s\"", path, target_type);
-        return false;
-    }
+    string_free(&context);
     return true;
 }
 
@@ -270,6 +652,7 @@ bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String
     m.build.sources = toml_get_string_array(bld_sec, "sources");
     m.build.exclude = toml_get_string_array(bld_sec, "exclude");
     m.dependencies = array_create(4);
+    m.registries = array_create(2);
 
     m.profile_debug.opt_level = (int)toml_get_number(dbg_sec, "opt_level", 0);
     m.profile_debug.debug_info = toml_get_bool(dbg_sec, "debug_info", true);
@@ -279,15 +662,51 @@ bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String
     m.profile_release.debug_info = toml_get_bool(rel_sec, "debug_info", false);
     m.profile_release.flags = toml_get_string_array(rel_sec, "flags");
 
+    const TomlSection *registries_sec = toml_get_section(&doc, "registries");
+    if (registries_sec) {
+        for (size_t i = 0; i < registries_sec->pairs.len; i++) {
+            const TomlPair *pair = (const TomlPair *)array_get(&registries_sec->pairs, i);
+            Registry *registry = malloc(sizeof(Registry));
+            registry->name = string_create(pair->key);
+            registry->url = string_create(pair->s_val);
+            array_push(&m.registries, registry);
+        }
+    }
+
     const TomlSection *deps_sec = toml_get_section(&doc, "dependencies");
     if (deps_sec) {
         for (size_t i = 0; i < deps_sec->pairs.len; i++) {
             const TomlPair *pair = (const TomlPair *)array_get(&deps_sec->pairs, i);
-            PathDependency *dependency = malloc(sizeof(PathDependency));
+            Dependency *dependency = malloc(sizeof(Dependency));
             dependency->name = string_create(pair->key);
+            dependency->kind = DEP_PATH;
             dependency->path = string_create(pair->s_val);
+            dependency->git = string_create(NULL);
+            dependency->tag = string_create(NULL);
+            dependency->rev = string_create(NULL);
+            dependency->version = string_create(NULL);
+            dependency->registry = string_create(NULL);
+            recipe_init(&dependency->recipe);
             array_push(&m.dependencies, dependency);
         }
+    }
+    for (size_t i = 0; i < doc.sections.len; i++) {
+        const TomlSection *sec = (const TomlSection *)array_get(&doc.sections, i);
+        const char *name = dependency_section_name(sec);
+        if (!name) continue;
+        Dependency *dependency = malloc(sizeof(Dependency));
+        dependency->name = string_create(name);
+        dependency->path = string_create(NULL);
+        dependency->git = string_create(toml_get_string(sec, "git", ""));
+        dependency->tag = string_create(toml_get_string(sec, "tag", ""));
+        dependency->rev = string_create(toml_get_string(sec, "rev", ""));
+        dependency->version = string_create(toml_get_string(sec, "version", ""));
+        dependency->registry = string_create(toml_get_string(sec, "registry", ""));
+        dependency->kind = dependency->git.len > 0 ? DEP_GIT : DEP_REGISTRY;
+        String recipe_error = string_create(NULL);
+        recipe_parse_section(sec, "invalid manifest", &dependency->recipe, &recipe_error);
+        string_free(&recipe_error);
+        array_push(&m.dependencies, dependency);
     }
 
     toml_free(&doc);
@@ -340,11 +759,48 @@ bool manifest_write_to_file(const Manifest *manifest, const char *filepath) {
     string_append_fmt(&out, "debug_info = %s\n", manifest->profile_release.debug_info ? "true" : "false");
     append_array_toml(&out, "flags", &manifest->profile_release.flags);
 
-    if (manifest->dependencies.len > 0) {
-        string_append_str(&out, "\n[dependencies]\n");
-        for (size_t i = 0; i < manifest->dependencies.len; i++) {
-            const PathDependency *dependency = (const PathDependency *)array_get(&manifest->dependencies, i);
-            string_append_fmt(&out, "%s = \"%s\"\n", dependency->name.data, dependency->path.data);
+    if (manifest->registries.len > 0) {
+        string_append_str(&out, "\n[registries]\n");
+        for (size_t i = 0; i < manifest->registries.len; i++) {
+            const Registry *registry = (const Registry *)array_get(&manifest->registries, i);
+            string_append_fmt(&out, "%s = \"%s\"\n", registry->name.data, registry->url.data);
+        }
+    }
+
+    bool wrote_path_deps = false;
+    for (size_t i = 0; i < manifest->dependencies.len; i++) {
+        const Dependency *dependency = (const Dependency *)array_get(&manifest->dependencies, i);
+        if (dependency->kind != DEP_PATH) continue;
+        if (!wrote_path_deps) {
+            string_append_str(&out, "\n[dependencies]\n");
+            wrote_path_deps = true;
+        }
+        string_append_fmt(&out, "%s = \"%s\"\n", dependency->name.data, dependency->path.data);
+    }
+    for (size_t i = 0; i < manifest->dependencies.len; i++) {
+        const Dependency *dependency = (const Dependency *)array_get(&manifest->dependencies, i);
+        if (dependency->kind == DEP_PATH) continue;
+        string_append_fmt(&out, "\n[dependencies.%s]\n", dependency->name.data);
+        if (dependency->kind == DEP_GIT) {
+            string_append_fmt(&out, "git = \"%s\"\n", dependency->git.data);
+            if (dependency->tag.len > 0) string_append_fmt(&out, "tag = \"%s\"\n", dependency->tag.data);
+            if (dependency->rev.len > 0) string_append_fmt(&out, "rev = \"%s\"\n", dependency->rev.data);
+        } else {
+            string_append_fmt(&out, "version = \"%s\"\n", dependency->version.data);
+            string_append_fmt(&out, "registry = \"%s\"\n", dependency->registry.data);
+        }
+        const Recipe *recipe = &dependency->recipe;
+        if (recipe->present) {
+            string_append_fmt(&out, "lang = \"%s\"\n", recipe->lang.data);
+            string_append_fmt(&out, "edition = \"%s\"\n", recipe->edition.data);
+            string_append_fmt(&out, "target_type = \"%s\"\n", recipe->target_type.data);
+            if (recipe->sources.len > 0) append_array_toml(&out, "sources", &recipe->sources);
+            if (recipe->exclude.len > 0) append_array_toml(&out, "exclude", &recipe->exclude);
+            if (recipe->include_dirs.len > 0) append_array_toml(&out, "include_dirs", &recipe->include_dirs);
+            if (recipe->defines.len > 0) append_array_toml(&out, "defines", &recipe->defines);
+            if (recipe->flags.len > 0) append_array_toml(&out, "flags", &recipe->flags);
+            if (recipe->libs.len > 0) append_array_toml(&out, "libs", &recipe->libs);
+            if (recipe->pkg_config.len > 0) append_array_toml(&out, "pkg_config", &recipe->pkg_config);
         }
     }
 
@@ -374,12 +830,26 @@ void manifest_free(Manifest *manifest) {
     string_array_free(&manifest->build.exclude);
 
     for (size_t i = 0; i < manifest->dependencies.len; i++) {
-        PathDependency *dependency = (PathDependency *)array_get(&manifest->dependencies, i);
+        Dependency *dependency = (Dependency *)array_get(&manifest->dependencies, i);
         string_free(&dependency->name);
         string_free(&dependency->path);
+        string_free(&dependency->git);
+        string_free(&dependency->tag);
+        string_free(&dependency->rev);
+        string_free(&dependency->version);
+        string_free(&dependency->registry);
+        recipe_free(&dependency->recipe);
         free(dependency);
     }
     array_free(&manifest->dependencies);
+
+    for (size_t i = 0; i < manifest->registries.len; i++) {
+        Registry *registry = (Registry *)array_get(&manifest->registries, i);
+        string_free(&registry->name);
+        string_free(&registry->url);
+        free(registry);
+    }
+    array_free(&manifest->registries);
 
     string_array_free(&manifest->profile_debug.flags);
     string_array_free(&manifest->profile_release.flags);

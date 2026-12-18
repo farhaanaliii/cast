@@ -159,7 +159,11 @@ static bool is_library_target(const char *target_type) {
            strcmp(target_type, "dll") == 0;
 }
 
-static bool resolve_one_dependency(const PathDependency *dependency, const char *project_dir, Resolver *resolver, ResolvedDependencies *out, String *out_error) {
+static bool resolve_one_dependency(const Dependency *dependency, const char *project_dir, Resolver *resolver, ResolvedDependencies *out, String *out_error) {
+    if (dependency->kind != DEP_PATH) {
+        string_append_fmt(out_error, "dependency `%s` is not a path dependency", dependency->name.data);
+        return false;
+    }
     String dep_dir = string_create(NULL);
     if (fs_path_is_absolute(dependency->path.data)) {
         string_append_str(&dep_dir, dependency->path.data);
@@ -332,7 +336,7 @@ static bool resolve_project(const Manifest *manifest, const char *project_dir, R
     if (!resolve_pkg_config(manifest, out, out_error)) return false;
 
     for (size_t i = 0; i < manifest->dependencies.len; i++) {
-        const PathDependency *dependency = (const PathDependency *)array_get(&manifest->dependencies, i);
+        const Dependency *dependency = (const Dependency *)array_get(&manifest->dependencies, i);
         if (!resolve_one_dependency(dependency, project_dir, resolver, out, out_error)) {
             return false;
         }

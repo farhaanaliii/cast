@@ -26,6 +26,7 @@ typedef struct {
 typedef struct {
     char *name;
     int line;
+    bool array_table;
     Array pairs;
 } TomlSection;
 
