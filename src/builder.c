@@ -312,7 +312,12 @@ static bool write_generated_file(const Builder *b, String *out_error) {
             string_append_str(&content, (const char *)array_get(&b->manifest->build.generate_lines, i));
             string_append_char(&content, '\n');
         }
-        ok = fs_write_file(path.data, content.data);
+        String existing = string_create(NULL);
+        bool same = fs_read_file(path.data, &existing) && string_equals(&existing, content.data);
+        string_free(&existing);
+        /* Rewriting an unchanged generated file would bump its mtime
+         * and recompile every dependent on every build. */
+        ok = same || fs_write_file(path.data, content.data);
         string_free(&content);
     }
     if (!ok) {

@@ -624,6 +624,11 @@ esac
 printf '#include <stdio.h>\n#include "gen.h"\nint main(void) { printf("gen=%%d\\n", gen_value()); return 0; }\n' > "$work/genapp/src/main.c"
 printf '\n[dependencies.genlib]\ngit = "%s"\ntag = "v1.0.0"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["gen.c"]\ninclude_dirs = ["."]\n\n[dependencies.genlib.generate]\nfile = "gen_config.h"\nlines = ["#define GEN_VALUE 40"]\n\n[dependencies.genlib.platforms.windows]\nsources = ["plat_windows.c"]\n\n[dependencies.genlib.platforms.linux]\nsources = ["plat_linux.c"]\n\n[dependencies.genlib.platforms.macos]\nsources = ["plat_macos.c"]\n' "$(winpath "$work/genlib.git")" >> "$work/genapp/Cast.toml"
 check_output_contains "consumer recipe generate and platform sections build and run" "gen=$gen_expected" sh -c "cd '$work/genapp' && CAST_HOME='$reg_home' '$cast_bin' run"
+if (cd "$work/genapp" && CAST_HOME="$reg_home" "$cast_bin" build -v) >"$log" 2>&1 && ! grep -q "gen.c" "$log"; then
+    pass "unchanged generated file does not force recompile"
+else
+    fail "unchanged generated file does not force recompile"
+fi
 
 # Strict recipe subsection rules
 depstrict_manifest '[dependencies.foo]
