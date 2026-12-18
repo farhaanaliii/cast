@@ -26,6 +26,7 @@ Cast brings Cargo-style project initialization, a manifest, incremental and para
 - **Incremental Compilation**: Compiler depfiles track exact header dependencies, so a header change recompiles only its dependents. A build fingerprint covers the manifest, flags, compiler, and profile, so configuration changes recompile and relink instead of going stale.
 - **Parallel Compilation**: Sources compile in parallel by default, using the CPU count. Pass `-j N` or `--jobs N` to control it, and `-j1` for exact sequential builds.
 - **Local Path Dependencies**: Depend on other Cast library projects by path, including transitive dependencies. System libraries link through `libs`, and pkg-config packages through `pkg_config`.
+- **Source Selection**: Declare an exact `sources` list, or keep discovery under `src_dir` and drop files or directories with `exclude`. Existing project layouts build without restructuring.
 - **Strict CLI**: Unknown flags, unknown subcommands, and extra arguments fail with a plain error. Every subcommand has help through `cast help <command>` and `cast <command> --help`.
 - **Compiler Auto-Detection**: Automatically detects and uses installed toolchains (`g++`, `clang++`, `gcc`, `clang`).
 - **Code Formatting**: Integrated code formatting using `clang-format`.
@@ -198,6 +199,28 @@ pkg_config = ["zlib", "openssl"]
 `libs` entries link as `-l<name>` unless they already start with `-`. `pkg_config` packages resolve through the `pkg-config` tool for both compile and link flags, and fail plainly when pkg-config or a package is missing.
 
 There is no registry and no fetching. If a dependency is not on disk, Cast does not download it.
+
+## Source Selection
+
+By default Cast discovers C/C++ sources recursively under `src_dir`. Two `[build]` keys control that selection for projects whose layout does not match, so existing trees build without moving files.
+
+`sources` is an exact list of project-relative files and turns discovery off. A library that keeps its sources at the repository root, like cJSON, builds as-is:
+
+```toml
+[build]
+sources = ["cJSON.c", "cJSON_Utils.c"]
+include_dirs = ["."]
+```
+
+`exclude` keeps discovery under `src_dir` and drops project-relative files or directory prefixes from it. A project with one file that must not compile, like the fmt C++ module interface, excludes just that file:
+
+```toml
+[build]
+src_dir = "src"
+exclude = ["src/fmt.cc"]
+```
+
+Rules are strict, and violations fail with a plain error naming the entry: `sources` and `exclude` cannot be used together, lists must not be empty, entries must be relative paths inside the project without `..`, listed sources must exist and be C/C++ source files, duplicates are rejected, and an `exclude` entry that matches nothing is an error so typos cannot silently do nothing. There are no glob patterns. Backslashes and forward slashes are both accepted and normalized. Build, check, info, and fmt all use the same resolved source list.
 
 ## Usage Reference
 
