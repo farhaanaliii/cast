@@ -263,6 +263,27 @@ fi
 sed -i.bak 's/^pkg_config = \[\]/pkg_config = ["no-such-pkg-xyz"]/' "$work/pkgmissing/Cast.toml" && rm -f "$work/pkgmissing/Cast.toml.bak"
 check_fails "missing pkg-config package rejected" sh -c "cd '$work/pkgmissing' && '$cast_bin' build"
 
+# Strict manifest validation
+"$cast_bin" new strictapp --c >"$log" 2>&1
+printf '[package]\nname = "strictapp"\nversion = "0.1.0"\nlang = "c"\nedition = "c17"\ntarget_type = "bin"\n' > "$work/strictapp/Cast.toml"
+check "minimal manifest builds" sh -c "cd '$work/strictapp' && '$cast_bin' build"
+printf '[package\nname = \n' > "$work/strictapp/Cast.toml"
+check_fails "malformed manifest rejected" sh -c "cd '$work/strictapp' && '$cast_bin' build"
+printf '[package]\nname = 42\nversion = "0.1.0"\nlang = "c"\nedition = "c17"\ntarget_type = "bin"\n' > "$work/strictapp/Cast.toml"
+check_fails "wrong manifest value type rejected" sh -c "cd '$work/strictapp' && '$cast_bin' build"
+printf '[package]\nname = "strictapp"\nversion = "0.1.0"\nlang = "c"\nedition = "c17"\ntarget_type = "bin"\nnme = "strictapp"\n' > "$work/strictapp/Cast.toml"
+check_fails "unknown manifest key rejected" sh -c "cd '$work/strictapp' && '$cast_bin' build"
+printf '[package]\nname = "strictapp"\nversion = "0.1.0"\nlang = "c"\nedition = "c17"\ntarget_type = "bin"\n[packge]\nname = "strictapp"\n' > "$work/strictapp/Cast.toml"
+check_fails "unknown manifest section rejected" sh -c "cd '$work/strictapp' && '$cast_bin' build"
+printf '[package]\nversion = "0.1.0"\nlang = "c"\nedition = "c17"\ntarget_type = "bin"\n' > "$work/strictapp/Cast.toml"
+check_fails "missing required manifest field rejected" sh -c "cd '$work/strictapp' && '$cast_bin' build"
+printf '[package]\nname = "strictapp"\nversion = "0.1.0"\nlang = "rust"\nedition = "c17"\ntarget_type = "bin"\n' > "$work/strictapp/Cast.toml"
+check_fails "invalid manifest lang rejected" sh -c "cd '$work/strictapp' && '$cast_bin' build"
+printf '[package]\nname = "strictapp"\nversion = "0.1.0"\nlang = "c"\nedition = "c17"\ntarget_type = "executable"\n' > "$work/strictapp/Cast.toml"
+check_fails "invalid manifest target_type rejected" sh -c "cd '$work/strictapp' && '$cast_bin' build"
+printf '[package]\nname = "strictapp"\nname = "other"\nversion = "0.1.0"\nlang = "c"\nedition = "c17"\ntarget_type = "bin"\n' > "$work/strictapp/Cast.toml"
+check_fails "duplicate manifest key rejected" sh -c "cd '$work/strictapp' && '$cast_bin' build"
+
 echo ""
 echo "matrix: $passed passed, $skipped skipped, $failed failed"
 if [ "$failed" -ne 0 ]; then

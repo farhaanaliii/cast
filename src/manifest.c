@@ -59,6 +59,137 @@ Manifest manifest_create_default(const char *name, bool is_cpp, const char *targ
     return m;
 }
 
+typedef struct {
+    const char *section;
+    const char *key;
+    TomlType type;
+} KeySpec;
+
+static const KeySpec key_specs[] = {
+    { "package", "name", TOML_STRING },
+    { "package", "version", TOML_STRING },
+    { "package", "lang", TOML_STRING },
+    { "package", "edition", TOML_STRING },
+    { "package", "target_type", TOML_STRING },
+    { "build", "compiler", TOML_STRING },
+    { "build", "flags", TOML_ARRAY },
+    { "build", "cflags", TOML_ARRAY },
+    { "build", "cxxflags", TOML_ARRAY },
+    { "build", "ldflags", TOML_ARRAY },
+    { "build", "include_dirs", TOML_ARRAY },
+    { "build", "src_dir", TOML_STRING },
+    { "build", "target_dir", TOML_STRING },
+    { "build", "libs", TOML_ARRAY },
+    { "build", "pkg_config", TOML_ARRAY },
+    { "profile.debug", "opt_level", TOML_NUMBER },
+    { "profile.debug", "debug_info", TOML_BOOL },
+    { "profile.debug", "flags", TOML_ARRAY },
+    { "profile.release", "opt_level", TOML_NUMBER },
+    { "profile.release", "debug_info", TOML_BOOL },
+    { "profile.release", "flags", TOML_ARRAY },
+};
+
+static const char *type_name(TomlType type) {
+    switch (type) {
+        case TOML_STRING: return "a string";
+        case TOML_NUMBER: return "an integer";
+        case TOML_BOOL: return "a boolean";
+        case TOML_ARRAY: return "an array of strings";
+    }
+    return "a value";
+}
+
+static bool value_in(const char *value, const char *const *options, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        if (strcmp(value, options[i]) == 0) return true;
+    }
+    return false;
+}
+
+static bool validate_manifest(const TomlDoc *doc, const char *path, String *out_error) {
+    static const char *const sections[] = { "package", "build", "profile.debug", "profile.release", "dependencies" };
+    for (size_t i = 0; i < doc->sections.len; i++) {
+        const TomlSection *sec = (const TomlSection *)array_get(&doc->sections, i);
+        if (sec->name[0] == '\0') {
+            if (sec->pairs.len > 0) {
+                const TomlPair *pair = (const TomlPair *)array_get(&sec->pairs, 0);
+                string_append_fmt(out_error, "invalid manifest in `%s`: line %d: key `%s` is outside any section, expected [package], [build], [profile.debug], [profile.release], or [dependencies]", path, pair->line, pair->key);
+                return false;
+            }
+            continue;
+        }
+        if (!value_in(sec->name, sections, sizeof(sections) / sizeof(sections[0]))) {
+            string_append_fmt(out_error, "invalid manifest in `%s`: line %d: unknown section [%s]", path, sec->line, sec->name);
+            return false;
+        }
+        bool is_dependencies = strcmp(sec->name, "dependencies") == 0;
+        for (size_t j = 0; j < sec->pairs.len; j++) {
+            const TomlPair *pair = (const TomlPair *)array_get(&sec->pairs, j);
+            TomlType expected = TOML_STRING;
+            bool known = is_dependencies;
+            for (size_t k = 0; !known && k < sizeof(key_specs) / sizeof(key_specs[0]); k++) {
+                if (strcmp(key_specs[k].section, sec->name) == 0 && strcmp(key_specs[k].key, pair->key) == 0) {
+                    expected = key_specs[k].type;
+                    known = true;
+                }
+            }
+            if (!known) {
+                string_append_fmt(out_error, "invalid manifest in `%s`: line %d: unknown key `%s` in [%s]", path, pair->line, pair->key, sec->name);
+                return false;
+            }
+            if (pair->type != expected) {
+                string_append_fmt(out_error, "invalid manifest in `%s`: line %d: key `%s` in [%s] must be %s", path, pair->line, pair->key, sec->name, type_name(expected));
+                return false;
+            }
+            if (expected == TOML_STRING && pair->s_val[0] == '\0') {
+                string_append_fmt(out_error, "invalid manifest in `%s`: line %d: key `%s` in [%s] must not be empty", path, pair->line, pair->key, sec->name);
+                return false;
+            }
+            if (strcmp(pair->key, "opt_level") == 0 && (pair->n_val < 0 || pair->n_val > 3)) {
+                string_append_fmt(out_error, "invalid manifest in `%s`: line %d: key `opt_level` in [%s] must be between 0 and 3, got %ld", path, pair->line, sec->name, pair->n_val);
+                return false;
+            }
+        }
+    }
+
+    const TomlSection *pkg_sec = toml_get_section(doc, "package");
+    if (!pkg_sec) {
+        string_append_fmt(out_error, "invalid manifest in `%s`: missing required section [package]", path);
+        return false;
+    }
+    static const char *const required[] = { "name", "version", "lang", "edition", "target_type" };
+    for (size_t i = 0; i < sizeof(required) / sizeof(required[0]); i++) {
+        if (!toml_find_pair(pkg_sec, required[i])) {
+            string_append_fmt(out_error, "invalid manifest in `%s`: missing required key `%s` in [package]", path, required[i]);
+            return false;
+        }
+    }
+
+    const char *lang = toml_find_pair(pkg_sec, "lang")->s_val;
+    bool is_c = strcmp(lang, "c") == 0 || strcmp(lang, "C") == 0;
+    bool is_cpp = strcmp(lang, "cpp") == 0 || strcmp(lang, "CPP") == 0;
+    if (!is_c && !is_cpp) {
+        string_append_fmt(out_error, "invalid manifest in `%s`: key `lang` in [package] must be \"c\" or \"cpp\", got \"%s\"", path, lang);
+        return false;
+    }
+    static const char *const c_editions[] = { "c89", "c90", "c99", "c11", "c17", "c23", "gnu89", "gnu90", "gnu99", "gnu11", "gnu17", "gnu23" };
+    static const char *const cpp_editions[] = { "c++98", "c++03", "c++11", "c++14", "c++17", "c++20", "c++23", "c++26", "gnu++98", "gnu++03", "gnu++11", "gnu++14", "gnu++17", "gnu++20", "gnu++23", "gnu++26" };
+    const char *edition = toml_find_pair(pkg_sec, "edition")->s_val;
+    bool edition_ok = is_c ? value_in(edition, c_editions, sizeof(c_editions) / sizeof(c_editions[0]))
+                           : value_in(edition, cpp_editions, sizeof(cpp_editions) / sizeof(cpp_editions[0]));
+    if (!edition_ok) {
+        string_append_fmt(out_error, "invalid manifest in `%s`: key `edition` in [package] is not a supported %s edition, got \"%s\"", path, is_c ? "C" : "C++", edition);
+        return false;
+    }
+    static const char *const target_types[] = { "bin", "staticlib", "dylib", "sharedlib", "cdylib", "dll" };
+    const char *target_type = toml_find_pair(pkg_sec, "target_type")->s_val;
+    if (!value_in(target_type, target_types, sizeof(target_types) / sizeof(target_types[0]))) {
+        string_append_fmt(out_error, "invalid manifest in `%s`: key `target_type` in [package] must be \"bin\", \"staticlib\", or \"dylib\", got \"%s\"", path, target_type);
+        return false;
+    }
+    return true;
+}
+
 bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String *out_path, String *out_error) {
     fs_path_join(dir_path, "Cast.toml", out_path);
     if (!fs_exists(out_path->data)) {
@@ -73,8 +204,21 @@ bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String
         return false;
     }
 
-    TomlDoc doc = toml_parse(content.data);
+    TomlDoc doc;
+    String parse_error = string_create(NULL);
+    bool parsed = toml_parse(content.data, &doc, &parse_error);
     string_free(&content);
+    if (!parsed) {
+        string_append_fmt(out_error, "invalid manifest in `%s`: %s", out_path->data, parse_error.data);
+        string_free(&parse_error);
+        return false;
+    }
+    string_free(&parse_error);
+
+    if (!validate_manifest(&doc, out_path->data, out_error)) {
+        toml_free(&doc);
+        return false;
+    }
 
     const TomlSection *pkg_sec = toml_get_section(&doc, "package");
     const TomlSection *bld_sec = toml_get_section(&doc, "build");
@@ -82,11 +226,11 @@ bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String
     const TomlSection *rel_sec = toml_get_section(&doc, "profile.release");
 
     Manifest m;
-    m.package.name = string_create(toml_get_string(pkg_sec, "name", "app"));
-    m.package.version = string_create(toml_get_string(pkg_sec, "version", "0.1.0"));
-    m.package.lang = string_create(toml_get_string(pkg_sec, "lang", "cpp"));
-    m.package.edition = string_create(toml_get_string(pkg_sec, "edition", "c++20"));
-    m.package.target_type = string_create(toml_get_string(pkg_sec, "target_type", "bin"));
+    m.package.name = string_create(toml_find_pair(pkg_sec, "name")->s_val);
+    m.package.version = string_create(toml_find_pair(pkg_sec, "version")->s_val);
+    m.package.lang = string_create(toml_find_pair(pkg_sec, "lang")->s_val);
+    m.package.edition = string_create(toml_find_pair(pkg_sec, "edition")->s_val);
+    m.package.target_type = string_create(toml_find_pair(pkg_sec, "target_type")->s_val);
 
     m.build.compiler = string_create(toml_get_string(bld_sec, "compiler", "auto"));
     m.build.flags = toml_get_string_array(bld_sec, "flags");
@@ -117,23 +261,6 @@ bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String
     if (deps_sec) {
         for (size_t i = 0; i < deps_sec->pairs.len; i++) {
             const TomlPair *pair = (const TomlPair *)array_get(&deps_sec->pairs, i);
-            if (pair->type != TOML_STRING || pair->key[0] == '\0' || pair->s_val[0] == '\0') {
-                string_append_fmt(out_error, "invalid dependency `%s` in `%s`: expected a local path string, for example %s = \"../%s\"", pair->key, out_path->data, pair->key, pair->key);
-                toml_free(&doc);
-                manifest_free(&m);
-                return false;
-            }
-            bool duplicate = false;
-            for (size_t j = 0; j < m.dependencies.len; j++) {
-                const PathDependency *existing = (const PathDependency *)array_get(&m.dependencies, j);
-                if (string_equals(&existing->name, pair->key)) duplicate = true;
-            }
-            if (duplicate) {
-                string_append_fmt(out_error, "duplicate dependency `%s` in `%s`", pair->key, out_path->data);
-                toml_free(&doc);
-                manifest_free(&m);
-                return false;
-            }
             PathDependency *dependency = malloc(sizeof(PathDependency));
             dependency->name = string_create(pair->key);
             dependency->path = string_create(pair->s_val);
