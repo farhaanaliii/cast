@@ -21,9 +21,6 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-gnu
             archive: zip
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            archive: tar.gz
     defaults:
       run:
         shell: ${{ matrix.os == 'windows-latest' && 'msys2 {0}' || 'bash' }}

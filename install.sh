@@ -10,7 +10,10 @@ arch="$(uname -m)"
 
 case "$os/$arch" in
     Linux/x86_64|Linux/amd64) target="x86_64-unknown-linux-gnu" ;;
-    Darwin/arm64|Darwin/aarch64) target="aarch64-apple-darwin" ;;
+    Darwin/*)
+        echo "error: no prebuilt cast for macOS, build from source instead: https://github.com/farhaanaliii/cast#build-from-source" >&2
+        exit 1
+        ;;
     *)
         echo "error: no prebuilt cast for $os/$arch yet, build from source instead" >&2
         exit 1
