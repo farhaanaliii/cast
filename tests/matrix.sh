@@ -185,6 +185,17 @@ if [ "$count" = "2" ]; then
 else
     fail "flag change recompiles all sources (compiled $count)"
 fi
+printf 'C:\\proj\\target\\debug\\deps\\main.c.o: src/main.c include\\a.h\ninclude\\a.h:\n' > "$work/incr/target/debug/deps/main.c.o.d"
+printf 'C:\\proj\\target\\debug\\deps\\other.c.o: src/other.c\n' > "$work/incr/target/debug/deps/other.c.o.d"
+printf '#pragma once\n#define VALUE 1\n' > "$work/incr/include\\a.h"
+touch "$work/incr/target/debug/deps/main.c.o" "$work/incr/target/debug/deps/other.c.o"
+(cd "$work/incr" && "$cast_bin" build -v) >"$log" 2>&1
+count="$(grep -c ' -c ' "$log" || true)"
+if [ "$count" = "0" ]; then
+    pass "windows depfile target parses"
+else
+    fail "windows depfile target parses (compiled $count)"
+fi
 check_output_contains "verbose shows compiler command" "Running" sh -c "cd '$work/incr' && touch src/main.c && '$cast_bin' build -v"
 
 # Strict CLI

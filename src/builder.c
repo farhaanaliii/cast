@@ -167,7 +167,7 @@ static bool parse_depfile(const char *depfile_path, Array *out_deps) {
             p += 2;
             continue;
         }
-        if (*p == ':' && (p[1] == ' ' || p[1] == '\t' || p[1] == '\n' || p[1] == '\r' || p[1] == '\\')) {
+        if (*p == ':' && (p[1] == ' ' || p[1] == '\t' || p[1] == '\n' || p[1] == '\r' || (p[1] == '\\' && (p[2] == '\n' || p[2] == '\r')))) {
             p++;
             found_rule = true;
             break;
@@ -198,8 +198,13 @@ static bool parse_depfile(const char *depfile_path, Array *out_deps) {
             continue;
         }
         if (*p == '\\' && p[1] != '\0') {
-            string_append_char(&token, p[1]);
-            p += 2;
+            if (p[1] == ' ' || p[1] == '\t' || p[1] == '#' || p[1] == ':' || p[1] == '$' || p[1] == '\\') {
+                string_append_char(&token, p[1]);
+                p += 2;
+            } else {
+                string_append_char(&token, *p);
+                p++;
+            }
             continue;
         }
         if (*p == '$' && p[1] == '$') {
