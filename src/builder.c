@@ -256,6 +256,30 @@ static bool is_recompile_needed(const char *src, const char *obj, const char *de
     return needed;
 }
 
+/* Object name from the project-relative source path plus a short
+ * hash of that path, so a/b_c.c and a_b/c.c cannot collide and
+ * sources outside src_dir still get a stable name. */
+static String object_name_for(const char *project_dir, const char *src_path) {
+    const char *rel = src_path;
+    size_t project_len = strlen(project_dir);
+    if (strncmp(src_path, project_dir, project_len) == 0) {
+        rel = src_path + project_len;
+        while (*rel == '/' || *rel == '\\') rel++;
+    }
+    String normalized = string_create(rel);
+    string_replace_char(&normalized, '\\', '/');
+    uint32_t hash = 2166136261u;
+    for (size_t i = 0; i < normalized.len; i++) {
+        hash ^= (uint32_t)(unsigned char)normalized.data[i];
+        hash *= 16777619u;
+    }
+    String out = string_clone(&normalized);
+    string_replace_char(&out, '/', '_');
+    string_append_fmt(&out, "-%08x.o", hash);
+    string_free(&normalized);
+    return out;
+}
+
 bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
     double start_time = monotonic_seconds();
     const char *mode_str = b->release ? "release" : "debug";
@@ -334,17 +358,7 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
     for (size_t i = 0; i < sources.len; i++) {
         const char *src_path = (const char *)array_get(&sources, i);
 
-        const char *rel = src_path;
-        size_t project_len = strlen(b->project_dir);
-        if (strncmp(src_path, b->project_dir, project_len) == 0) {
-            rel = src_path + project_len;
-            if (*rel == '/' || *rel == '\\') rel++;
-        }
-
-        String obj_name = string_create(rel);
-        string_replace_char(&obj_name, '/', '_');
-        string_replace_char(&obj_name, '\\', '_');
-        string_append_str(&obj_name, ".o");
+        String obj_name = object_name_for(b->project_dir, src_path);
 
         String obj_path = string_create(NULL);
         fs_path_join(deps_dir.data, obj_name.data, &obj_path);
