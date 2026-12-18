@@ -150,7 +150,7 @@ typedef struct {
     bool verbose;
     size_t jobs;
     bool build_dependencies;
-    const RegistryResolution *resolution;
+    RegistryResolution *resolution;
 } Resolver;
 
 static bool resolve_project(const Manifest *manifest, const char *project_dir, Resolver *resolver, ResolvedDependencies *out, String *out_error);
@@ -282,7 +282,7 @@ done:
 
 static bool resolve_one_dependency(const Dependency *dependency, const char *project_dir, Resolver *resolver, ResolvedDependencies *out, String *out_error) {
     if (dependency->kind != DEP_PATH) {
-        const PinnedPackage *pinned = registry_find(resolver->resolution, dependency->name.data);
+        PinnedPackage *pinned = registry_find(resolver->resolution, dependency->name.data);
         if (!pinned) {
             string_append_fmt(out_error, "dependency `%s` was not resolved", dependency->name.data);
             return false;
@@ -295,7 +295,7 @@ static bool resolve_one_dependency(const Dependency *dependency, const char *pro
         }
         String manifest_path = string_create(NULL);
         fs_path_join(canonical_dir.data, "Cast.toml", &manifest_path);
-        bool ok = resolve_dependency_tree(dependency->name.data, canonical_dir.data, (Manifest *)&pinned->manifest, false,
+        bool ok = resolve_dependency_tree(dependency->name.data, canonical_dir.data, &pinned->manifest, false,
                                           fs_exists(manifest_path.data) ? manifest_path.data : NULL,
                                           pinned->identity.data, resolver, out, out_error);
         string_free(&manifest_path);

@@ -49,6 +49,6 @@ bool registry_collect(const Manifest *root, const char *root_dir, bool offline, 
                       const char *update_name, RegistryResolution *out_resolution,
                       Array *out_changes, String *out_error);
 void registry_resolution_free(RegistryResolution *resolution);
-const PinnedPackage *registry_find(const RegistryResolution *resolution, const char *name);
+PinnedPackage *registry_find(RegistryResolution *resolution, const char *name);
 
 #endif

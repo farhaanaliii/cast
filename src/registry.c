@@ -1009,9 +1009,9 @@ void registry_resolution_free(RegistryResolution *resolution) {
     array_free(&resolution->packages);
 }
 
-const PinnedPackage *registry_find(const RegistryResolution *resolution, const char *name) {
+PinnedPackage *registry_find(RegistryResolution *resolution, const char *name) {
     for (size_t i = 0; i < resolution->packages.len; i++) {
-        const PinnedPackage *pkg = (const PinnedPackage *)array_get(&resolution->packages, i);
+        PinnedPackage *pkg = (PinnedPackage *)array_get(&resolution->packages, i);
         if (string_equals(&pkg->name, name)) return pkg;
     }
     return NULL;
