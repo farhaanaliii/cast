@@ -180,6 +180,19 @@ bool fs_get_mtime(const char *path, time_t *out_mtime) {
     return true;
 }
 
+bool fs_get_mtime_ns(const char *path, int64_t *out_mtime_ns) {
+    struct stat st;
+    if (stat(path, &st) != 0) return false;
+#ifdef _WIN32
+    *out_mtime_ns = (int64_t)st.st_mtime * 1000000000LL;
+#elif defined(__APPLE__)
+    *out_mtime_ns = (int64_t)st.st_mtimespec.tv_sec * 1000000000LL + (int64_t)st.st_mtimespec.tv_nsec;
+#else
+    *out_mtime_ns = (int64_t)st.st_mtim.tv_sec * 1000000000LL + (int64_t)st.st_mtim.tv_nsec;
+#endif
+    return true;
+}
+
 void fs_path_join(const char *base, const char *child, String *out_path) {
     string_clear(out_path);
     if (!base || strlen(base) == 0) {

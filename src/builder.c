@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <stdint.h>
+#include <ctype.h>
 
 bool builder_init(Builder *b, const Manifest *manifest, const char *project_dir, bool release, bool verbose, String *out_error) {
     b->manifest = manifest;
@@ -52,42 +54,173 @@ static String get_output_name(const Manifest *manifest) {
     return out;
 }
 
-static bool is_recompile_needed(const Builder *b, const char *src, const char *obj) {
-    if (!fs_exists(obj)) return true;
+static uint64_t fingerprint_hash(uint64_t hash, const char *text) {
+    const unsigned char *p = (const unsigned char *)text;
+    while (*p) {
+        hash ^= (uint64_t)*p++;
+        hash *= 1099511628211ULL;
+    }
+    hash ^= 0xffULL;
+    hash *= 1099511628211ULL;
+    return hash;
+}
 
-    time_t src_mtime, obj_mtime;
-    if (!fs_get_mtime(src, &src_mtime) || !fs_get_mtime(obj, &obj_mtime)) {
+static uint64_t fingerprint_hash_array(uint64_t hash, const Array *arr) {
+    for (size_t i = 0; i < arr->len; i++) {
+        hash = fingerprint_hash(hash, (const char *)array_get(arr, i));
+    }
+    return hash;
+}
+
+static bool compute_fingerprint(const Builder *b, String *out_fingerprint, String *out_error) {
+    String manifest_path = string_create(NULL);
+    fs_path_join(b->project_dir, "Cast.toml", &manifest_path);
+    String manifest_content = string_create(NULL);
+    if (!fs_read_file(manifest_path.data, &manifest_content)) {
+        string_append_fmt(out_error, "could not read manifest `%s` for build fingerprint", manifest_path.data);
+        string_free(&manifest_path);
+        string_free(&manifest_content);
+        return false;
+    }
+    string_free(&manifest_path);
+
+    const Manifest *m = b->manifest;
+    const ProfileConfig *profile = b->release ? &m->profile_release : &m->profile_debug;
+
+    uint64_t hash = 1469598103934665603ULL;
+    hash = fingerprint_hash(hash, "cast-fingerprint-v1");
+    hash = fingerprint_hash(hash, manifest_content.data);
+    string_free(&manifest_content);
+    hash = fingerprint_hash(hash, b->compiler.path.data);
+
+    int64_t compiler_mtime = 0;
+    if (fs_get_mtime_ns(b->compiler.path.data, &compiler_mtime)) {
+        String mtime_text = string_create(NULL);
+        string_append_fmt(&mtime_text, "%lld", (long long)compiler_mtime);
+        hash = fingerprint_hash(hash, mtime_text.data);
+        string_free(&mtime_text);
+    }
+
+    hash = fingerprint_hash(hash, b->release ? "release" : "debug");
+    hash = fingerprint_hash(hash, m->package.name.data);
+    hash = fingerprint_hash(hash, m->package.lang.data);
+    hash = fingerprint_hash(hash, m->package.edition.data);
+    hash = fingerprint_hash(hash, m->package.target_type.data);
+    hash = fingerprint_hash(hash, m->build.compiler.data);
+    hash = fingerprint_hash(hash, m->build.src_dir.data);
+    hash = fingerprint_hash(hash, m->build.target_dir.data);
+    hash = fingerprint_hash_array(hash, &m->build.flags);
+    hash = fingerprint_hash_array(hash, &m->build.cflags);
+    hash = fingerprint_hash_array(hash, &m->build.cxxflags);
+    hash = fingerprint_hash_array(hash, &m->build.ldflags);
+    hash = fingerprint_hash_array(hash, &m->build.include_dirs);
+    hash = fingerprint_hash_array(hash, &m->build.libs);
+
+    String profile_text = string_create(NULL);
+    string_append_fmt(&profile_text, "%d/%d", profile->opt_level, profile->debug_info ? 1 : 0);
+    hash = fingerprint_hash(hash, profile_text.data);
+    string_free(&profile_text);
+    hash = fingerprint_hash_array(hash, &profile->flags);
+
+    string_clear(out_fingerprint);
+    string_append_fmt(out_fingerprint, "%016llx", (unsigned long long)hash);
+    return true;
+}
+
+static bool parse_depfile(const char *depfile_path, Array *out_deps) {
+    String content = string_create(NULL);
+    if (!fs_read_file(depfile_path, &content)) {
+        string_free(&content);
+        return false;
+    }
+
+    const char *p = content.data;
+    bool found_rule = false;
+    while (*p) {
+        if (*p == '\\' && p[1] != '\0') {
+            p += 2;
+            continue;
+        }
+        if (*p == ':' && (p[1] == ' ' || p[1] == '\t' || p[1] == '\n' || p[1] == '\r' || p[1] == '\\')) {
+            p++;
+            found_rule = true;
+            break;
+        }
+        p++;
+    }
+
+    if (!found_rule) {
+        string_free(&content);
+        return false;
+    }
+
+    String token = string_create(NULL);
+    while (*p) {
+        if (*p == '\\' && (p[1] == '\n' || p[1] == '\r')) {
+            p++;
+            while (*p == '\n' || *p == '\r') p++;
+            continue;
+        }
+        if (isspace((unsigned char)*p)) {
+            if (token.len > 0) {
+                if (token.data[token.len - 1] != ':') {
+                    string_array_push(out_deps, token.data);
+                }
+                string_clear(&token);
+            }
+            p++;
+            continue;
+        }
+        if (*p == '\\' && p[1] != '\0') {
+            string_append_char(&token, p[1]);
+            p += 2;
+            continue;
+        }
+        if (*p == '$' && p[1] == '$') {
+            string_append_char(&token, '$');
+            p += 2;
+            continue;
+        }
+        string_append_char(&token, *p);
+        p++;
+    }
+    if (token.len > 0 && token.data[token.len - 1] != ':') {
+        string_array_push(out_deps, token.data);
+    }
+    string_free(&token);
+    string_free(&content);
+    return out_deps->len > 0;
+}
+
+static bool is_recompile_needed(const char *src, const char *obj, const char *depfile, bool force) {
+    if (force) return true;
+    if (!fs_exists(obj)) return true;
+    if (!fs_exists(depfile)) return true;
+
+    int64_t obj_mtime = 0;
+    if (!fs_get_mtime_ns(obj, &obj_mtime)) return true;
+
+    int64_t src_mtime = 0;
+    if (!fs_get_mtime_ns(src, &src_mtime)) return true;
+    if (src_mtime > obj_mtime) return true;
+
+    Array deps = string_array_create();
+    if (!parse_depfile(depfile, &deps)) {
+        string_array_free(&deps);
         return true;
     }
 
-    if (src_mtime > obj_mtime) return true;
-
-    for (size_t i = 0; i < b->manifest->build.include_dirs.len; i++) {
-        const char *inc_dir_str = (const char *)array_get(&b->manifest->build.include_dirs, i);
-        String inc_dir = string_create(NULL);
-        fs_path_join(b->project_dir, inc_dir_str, &inc_dir);
-
-        if (fs_exists(inc_dir.data)) {
-            const char *hdr_exts[] = { "h", "hpp", "hxx" };
-            Array headers = fs_walk_dir(inc_dir.data, hdr_exts, 3);
-            for (size_t j = 0; j < headers.len; j++) {
-                const char *hdr = (const char *)array_get(&headers, j);
-                time_t hdr_mtime;
-                if (fs_get_mtime(hdr, &hdr_mtime)) {
-                    if (hdr_mtime > obj_mtime) {
-                        string_array_free(&headers);
-                        string_free(&inc_dir);
-                        return true;
-                    }
-                }
-            }
-            string_array_free(&headers);
+    bool needed = false;
+    for (size_t i = 0; i < deps.len; i++) {
+        const char *dep = (const char *)array_get(&deps, i);
+        int64_t dep_mtime = 0;
+        if (!fs_get_mtime_ns(dep, &dep_mtime) || dep_mtime > obj_mtime) {
+            needed = true;
+            break;
         }
-
-        string_free(&inc_dir);
     }
-
-    return false;
+    string_array_free(&deps);
+    return needed;
 }
 
 bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
@@ -148,6 +281,28 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
         return false;
     }
 
+    String fingerprint = string_create(NULL);
+    if (!compute_fingerprint(b, &fingerprint, out_error)) {
+        string_free(&fingerprint);
+        string_free(&src_dir);
+        string_free(&target_dir);
+        string_free(&out_dir);
+        string_free(&deps_dir);
+        string_array_free(&sources);
+        return false;
+    }
+
+    String fingerprint_path = string_create(NULL);
+    fs_path_join(out_dir.data, ".cast-fingerprint", &fingerprint_path);
+    String stored_fingerprint = string_create(NULL);
+    bool fingerprint_matches = false;
+    if (fs_read_file(fingerprint_path.data, &stored_fingerprint)) {
+        string_trim(&stored_fingerprint);
+        fingerprint_matches = string_equals(&stored_fingerprint, fingerprint.data);
+    }
+    string_free(&stored_fingerprint);
+    bool force_recompile = !fingerprint_matches;
+
     Array objects = string_array_create();
     size_t compiled_count = 0;
 
@@ -167,10 +322,16 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
 
         String obj_path = string_create(NULL);
         fs_path_join(deps_dir.data, obj_name.data, &obj_path);
+
+        String depfile_name = string_create(obj_name.data);
+        string_append_str(&depfile_name, ".d");
+        String depfile_path = string_create(NULL);
+        fs_path_join(deps_dir.data, depfile_name.data, &depfile_path);
+        string_free(&depfile_name);
         string_free(&obj_name);
 
-        if (is_recompile_needed(b, src_path, obj_path.data)) {
-            ProcessResult res = compiler_compile_object(&b->compiler, b->manifest, b->project_dir, src_path, obj_path.data, b->release, b->verbose);
+        if (is_recompile_needed(src_path, obj_path.data, depfile_path.data, force_recompile)) {
+            ProcessResult res = compiler_compile_object(&b->compiler, b->manifest, b->project_dir, src_path, obj_path.data, depfile_path.data, b->release, b->verbose);
             if (res.exit_code != 0) {
                 if (res.stderr_buf.len > 0) {
                     fprintf(stderr, "%s\n", res.stderr_buf.data);
@@ -178,20 +339,38 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
                 string_append_fmt(out_error, "could not compile `%s`", src_path);
                 process_result_free(&res);
                 string_free(&obj_path);
+                string_free(&depfile_path);
                 string_array_free(&objects);
                 string_array_free(&sources);
                 string_free(&src_dir);
                 string_free(&target_dir);
                 string_free(&out_dir);
                 string_free(&deps_dir);
+                string_free(&fingerprint);
+                string_free(&fingerprint_path);
                 return false;
             }
             process_result_free(&res);
+            if (!fs_exists(depfile_path.data)) {
+                string_append_fmt(out_error, "compiler did not write depfile `%s`", depfile_path.data);
+                string_free(&obj_path);
+                string_free(&depfile_path);
+                string_array_free(&objects);
+                string_array_free(&sources);
+                string_free(&src_dir);
+                string_free(&target_dir);
+                string_free(&out_dir);
+                string_free(&deps_dir);
+                string_free(&fingerprint);
+                string_free(&fingerprint_path);
+                return false;
+            }
             compiled_count++;
         }
 
         string_array_push(&objects, obj_path.data);
         string_free(&obj_path);
+        string_free(&depfile_path);
     }
 
     String bin_name = get_output_name(b->manifest);
@@ -215,10 +394,30 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
             string_free(&target_dir);
             string_free(&out_dir);
             string_free(&deps_dir);
+            string_free(&fingerprint);
+            string_free(&fingerprint_path);
             return false;
         }
         process_result_free(&res);
     }
+
+    String fingerprint_content = string_create(fingerprint.data);
+    string_append_char(&fingerprint_content, '\n');
+    if (!fs_write_file(fingerprint_path.data, fingerprint_content.data)) {
+        string_append_fmt(out_error, "failed to write build fingerprint `%s`", fingerprint_path.data);
+        string_free(&fingerprint_content);
+        string_free(&bin_path);
+        string_array_free(&objects);
+        string_array_free(&sources);
+        string_free(&src_dir);
+        string_free(&target_dir);
+        string_free(&out_dir);
+        string_free(&deps_dir);
+        string_free(&fingerprint);
+        string_free(&fingerprint_path);
+        return false;
+    }
+    string_free(&fingerprint_content);
 
     double elapsed = (double)(clock() - start_clk) / CLOCKS_PER_SEC;
     print_status("Finished", COLOR_BOLD_GREEN, "%s target(s) in %.2fs", profile_info, elapsed);
@@ -233,6 +432,8 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
     string_free(&target_dir);
     string_free(&out_dir);
     string_free(&deps_dir);
+    string_free(&fingerprint);
+    string_free(&fingerprint_path);
 
     return true;
 }
@@ -250,6 +451,13 @@ bool builder_check(const Builder *b, String *out_error) {
 
     const char *src_exts[] = { "cpp", "cxx", "cc", "c", "c++" };
     Array sources = fs_walk_dir(src_dir.data, src_exts, 5);
+
+    if (sources.len == 0) {
+        string_append_fmt(out_error, "no C/C++ source files found in `%s`", src_dir.data);
+        string_free(&src_dir);
+        string_array_free(&sources);
+        return false;
+    }
 
     for (size_t i = 0; i < sources.len; i++) {
         const char *src = (const char *)array_get(&sources, i);

@@ -463,7 +463,7 @@ bool cmd_test(bool release, bool verbose) {
         fs_path_join(test_bin_dir.data, test_obj_name.data, &test_obj);
         string_free(&test_obj_name);
 
-        ProcessResult compile_res = compiler_compile_object(&compiler, &manifest, cwd.data, test_src, test_obj.data, release, verbose);
+        ProcessResult compile_res = compiler_compile_object(&compiler, &manifest, cwd.data, test_src, test_obj.data, NULL, release, verbose);
         if (compile_res.exit_code != 0) {
             if (compile_res.stderr_buf.len > 0) {
                 fprintf(stderr, "%s\n", compile_res.stderr_buf.data);

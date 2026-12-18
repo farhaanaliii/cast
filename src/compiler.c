@@ -107,8 +107,14 @@ static void apply_common_flags(Array *args, const Compiler *compiler, const Mani
     }
 }
 
-ProcessResult compiler_compile_object(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, const char *out_obj, bool release, bool verbose) {
+ProcessResult compiler_compile_object(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, const char *out_obj, const char *depfile, bool release, bool verbose) {
     Array args = string_array_create();
+    if (depfile) {
+        string_array_push(&args, "-MMD");
+        string_array_push(&args, "-MP");
+        string_array_push(&args, "-MF");
+        string_array_push(&args, depfile);
+    }
     string_array_push(&args, "-c");
     string_array_push(&args, src);
     string_array_push(&args, "-o");
