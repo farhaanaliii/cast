@@ -434,11 +434,15 @@ bool recipe_parse_section(const TomlSection *sec, const char *context, Recipe *o
                 recipe_free(out_recipe);
                 return false;
             }
-            String *dst = (String *)((char *)out_recipe + specs[i].offset);
+            char *field = (char *)out_recipe + specs[i].offset;
+            String *dst;
+            memcpy(&dst, &field, sizeof(dst));
             string_free(dst);
             *dst = string_create(pair->s_val);
         } else {
-            Array *dst = (Array *)((char *)out_recipe + specs[i].offset);
+            char *field = (char *)out_recipe + specs[i].offset;
+            Array *dst;
+            memcpy(&dst, &field, sizeof(dst));
             for (size_t j = 0; j < pair->a_val.len; j++) {
                 const char *entry = (const char *)array_get(&pair->a_val, j);
                 if (entry[0] == '\0') {
@@ -1101,10 +1105,10 @@ bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String
         string_free(&section_name);
         if (platform_sec) {
             String platform_error = string_create(NULL);
-            PlatformConfig parsed;
-            if (parse_platform_section(platform_sec, "invalid manifest", false, &parsed, &platform_error)) {
+            PlatformConfig platform_parsed;
+            if (parse_platform_section(platform_sec, "invalid manifest", false, &platform_parsed, &platform_error)) {
                 platform_free(&m.build.platforms[i]);
-                m.build.platforms[i] = parsed;
+                m.build.platforms[i] = platform_parsed;
             }
             string_free(&platform_error);
         }
