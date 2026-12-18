@@ -9,7 +9,11 @@ on:
       - "Cast.toml"
       - "scripts/bootstrap.sh"
       - "scripts/bootstrap.ps1"
+      - "scripts/bump-version.sh"
+      - "install.sh"
+      - "install.ps1"
       - ".github/workflows/ci.yml"
+      - ".github/workflows/release.yml"
   pull_request:
     paths:
       - "src/**"
@@ -18,8 +22,11 @@ on:
       - "Cast.toml"
       - "scripts/bootstrap.sh"
       - "scripts/bootstrap.ps1"
+      - "scripts/bump-version.sh"
+      - "install.sh"
+      - "install.ps1"
       - ".github/workflows/ci.yml"
-  workflow_dispatch:
+      - ".github/workflows/release.yml"
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true

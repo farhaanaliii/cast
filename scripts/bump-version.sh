@@ -46,11 +46,17 @@ sub("CMakeLists.txt", r"project\(cast VERSION [0-9.]+", f"project(cast VERSION {
 sub("Cast.toml", r'version = "[^"]+"', f'version = "{version}"')
 sub("src/main.c", r'printf\("cast [^"]+\\n"\)', 'printf("cast ' + version + r'\n")')
 # src/manifest.c defaults are templates for new user projects, not cast itself.
-# Installers pin the current release while only prereleases exist, because
-# GitHub releases/latest skips prereleases. Switch default to latest at 0.1.0 stable.
-sub("install.sh", r'version="\$\{CAST_VERSION:-[^}]+\}"', f'version="${{CAST_VERSION:-v{version}}}"')
-sub("install.ps1", r'(\$Version = if \(\$env:CAST_VERSION\) \{ \$env:CAST_VERSION \} else \{ )"[^"]+"( \})', r'\g<1>"v' + version + r'"\g<2>')
+# Installers pin the exact tag for prereleases, because GitHub
+# releases/latest skips prereleases, and use latest from the first stable.
+stage = version.split("-", 1)[1].split(".")[0] if "-" in version else None
+installer_version = f"v{version}" if stage else "latest"
+sub("install.sh", r'version="\$\{CAST_VERSION:-[^}]+\}"', f'version="${{CAST_VERSION:-{installer_version}}}"')
+sub("install.ps1", r'(\$Version = if \(\$env:CAST_VERSION\) \{ \$env:CAST_VERSION \} else \{ )"[^"]+"( \})', r'\g<1>"' + installer_version + r'"\g<2>')
 sub("README.md", r"CAST_VERSION=v[0-9][^`,]*", f"CAST_VERSION=v{version}")
+sentence = f"Cast is currently {stage} (`{version}`), not stable yet." if stage else f"Cast is currently stable (`{version}`)."
+sub("README.md", r"Cast is currently \w+ \(`[^`]+`\)(?:, not stable yet)?\.", sentence)
+download = "The installers download that pinned GitHub prerelease build" if stage else "The installers download the latest stable GitHub release build"
+sub("README.md", r"The installers download (?:that pinned GitHub prerelease|the latest stable GitHub release) build", download)
 PY
 
 echo "cast version set to $version (CMake base $base)"
