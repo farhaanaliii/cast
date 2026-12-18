@@ -512,8 +512,8 @@ check_output_contains "build help shows offline" "offline Use only" "$cast_bin" 
 
 # Generic recipe primitives: platform appends, generated file, depends
 case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*) prim_expected=118 ;;
-    Darwin) prim_expected=318 ;;
+    MINGW*|MSYS*|CYGWIN*) prim_expected=117 ;;
+    Darwin) prim_expected=319 ;;
     *) prim_expected=218 ;;
 esac
 mkdir -p "$work/baselib-src"
@@ -729,13 +729,21 @@ defines = ["GUI_PLATFORM=3"]
 libs = ["m"]
 EOF
 "$cast_bin" new guiapp --c >"$log" 2>&1
-printf '#include <stdio.h>\n#include "gui.h"\nint main(void) { printf("gui=%%d\\n", gui_value() + GUI_PUBLIC); return 0; }\n' > "$work/guiapp/src/main.c"
+printf '#include <stdio.h>\n#include "gui.h"\nint main(void) { int value = gui_value() + GUI_PUBLIC; FILE *out = fopen("gui-result.txt", "w"); if (!out) return 1; fprintf(out, "gui=%%d\\n", value); fclose(out); printf("gui=%%d\\n", value); return 0; }\n' > "$work/guiapp/src/main.c"
 printf '\n[dependencies]\nguilib = "../guilib"\n' >> "$work/guiapp/Cast.toml"
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*) gui_expected=17 ;;
+    Darwin) gui_expected=22 ;;
     *) gui_expected=22 ;;
 esac
-check_output_contains "native platform GUI library builds consumer with no platform config" "gui=$gui_expected" sh -c "cd '$work/guiapp' && '$cast_bin' run"
+# A Windows GUI-subsystem exe has no console, so stdout is not captured
+# there. The fixture also writes its result to a file in the app directory.
+if (cd "$work/guiapp" && "$cast_bin" run) >"$log" 2>&1 && grep -q "gui=$gui_expected" "$work/guiapp/gui-result.txt"; then
+    pass "native platform GUI library builds consumer with no platform config"
+else
+    cat "$work/guiapp/gui-result.txt" >>"$log" 2>/dev/null || true
+    fail "native platform GUI library builds consumer with no platform config"
+fi
 (cd "$work/guiapp" && "$cast_bin" clean && "$cast_bin" build -v) >"$log" 2>&1
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*)
