@@ -10,7 +10,7 @@ A Cargo-inspired build tool for C and C++.
 
 </div>
 
-Cast brings Cargo-style project initialization, a manifest, incremental compilation, test running, syntax checking, code formatting, verbose compiler command logging, and machine-readable metadata inspection into a single tool. It is a build tool only: there is no package registry, dependency fetching, or package manager yet.
+Cast brings Cargo-style project initialization, a manifest, incremental and parallel compilation, local path dependencies, system library and pkg-config linking, test running, syntax checking, code formatting, verbose compiler command logging, and machine-readable metadata inspection into a single tool. There is no package registry, no crates system, and no dependency fetching: dependencies are local projects on disk, system libraries, and pkg-config packages only.
 
 
 ## Features
@@ -23,7 +23,10 @@ Cast brings Cargo-style project initialization, a manifest, incremental compilat
 - **AI Agent Friendly**: Detailed subcommand help text and `cast info --json` for machine-readable project metadata.
 - **Strict Bug-Catching Flags**: Comprehensive warning and diagnostic flags (`-Wall`, `-Wextra`, `-Wpedantic`, `-Wshadow`, `-Wconversion`, `-Wold-style-cast`, `-Wdouble-promotion`, `-Wformat=2`, `-Wundef`, `-Wuninitialized`, `-D_GLIBCXX_DEBUG`, `-fstack-protector-strong`) enabled by default without causing compilation failures.
 - **Manifest Configuration**: Projects are configured declaratively using `Cast.toml`.
-- **Incremental Compilation**: Compiles only modified source files and header dependencies to minimize build times.
+- **Incremental Compilation**: Compiler depfiles track exact header dependencies, so a header change recompiles only its dependents. A build fingerprint covers the manifest, flags, compiler, and profile, so configuration changes recompile and relink instead of going stale.
+- **Parallel Compilation**: Sources compile in parallel by default, using the CPU count. Pass `-j N` or `--jobs N` to control it, and `-j1` for exact sequential builds.
+- **Local Path Dependencies**: Depend on other Cast library projects by path, including transitive dependencies. System libraries link through `libs`, and pkg-config packages through `pkg_config`.
+- **Strict CLI**: Unknown flags, unknown subcommands, and extra arguments fail with a plain error. Every subcommand has help through `cast help <command>` and `cast <command> --help`.
 - **Compiler Auto-Detection**: Automatically detects and uses installed toolchains (`g++`, `clang++`, `gcc`, `clang`).
 - **Code Formatting**: Integrated code formatting using `clang-format`.
 
@@ -153,7 +156,8 @@ cxxflags = ["-Wold-style-cast"]
 include_dirs = ["include"]
 src_dir = "src"
 target_dir = "target"
-libs = []
+libs = ["m"]
+pkg_config = ["zlib"]
 
 [profile.debug]
 opt_level = 0
@@ -167,7 +171,33 @@ flags = [
 opt_level = 3
 debug_info = false
 flags = ["-O3", "-DNDEBUG", "-fstack-protector-strong"]
+
+[dependencies]
+mylib = "../mylib"
 ```
+
+## Dependencies
+
+Local path dependencies are other Cast projects on disk. The dependency key must match the dependency package name, and the dependency must be a library target (`staticlib` or `dylib`):
+
+```toml
+[dependencies]
+mylib = "../mylib"
+```
+
+Cast builds dependencies recursively in the same profile, adds their include directories to your compile, and links their artifacts before transitive dependencies. Cycles, missing paths, name mismatches, and binary targets fail with a plain error. Public headers belong in the dependency include directories declared in its `Cast.toml`.
+
+System libraries and pkg-config packages are declared in `[build]`:
+
+```toml
+[build]
+libs = ["m", "pthread"]
+pkg_config = ["zlib", "openssl"]
+```
+
+`libs` entries link as `-l<name>` unless they already start with `-`. `pkg_config` packages resolve through the `pkg-config` tool for both compile and link flags, and fail plainly when pkg-config or a package is missing.
+
+There is no registry and no fetching. If a dependency is not on disk, Cast does not download it.
 
 ## Usage Reference
 
@@ -177,29 +207,38 @@ flags = ["-O3", "-DNDEBUG", "-fstack-protector-strong"]
 cast build            # Build debug binary / library
 cast build --release  # Build release binary / library
 cast build --verbose  # Show exact compiler invocation commands (-v)
+cast build -j4        # Compile with 4 parallel jobs (default: CPU count)
+cast build -j1        # Compile sequentially
 cast run              # Build and execute target (binary mode)
 cast run -- arg1 arg2 # Pass arguments to target binary
+cast help build       # Help for one subcommand
+cast build --help     # Same help
 ```
 
 ### Testing
 
-Smoke test for Cast itself:
+Tests for Cast itself:
 
 ```bash
 bash tests/smoke.sh ./build/cast
+bash tests/matrix.sh ./build/cast
 ```
+
+The matrix covers every command and feature, including incremental rebuilds, parallel jobs, path dependencies, and error paths. Tools that are absent, such as `clang-format`, report explicit skips with a count.
 
 Place test source files under `tests/`. Cast automatically links test runners as executable binaries against package libraries.
 
 ```bash
 cast test             # Discover and run unit tests
 cast test --verbose   # View exact test compilation and linkage commands
+cast test -j4         # Compile tests with 4 parallel jobs
 ```
 
 ### Syntax Checking and Formatting
 
 ```bash
 cast check            # Syntax verification without linking
+cast check -j4        # Check with 4 parallel jobs
 cast fmt              # Format C/C++ files using clang-format
 cast fmt --check      # Verify formatting compliance
 ```
