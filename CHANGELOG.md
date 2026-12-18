@@ -7,15 +7,22 @@ and Cast follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-Everything below landed after the version was set to `0.1.0-beta.1` and is not
-in a published release yet. No release tag exists yet; the first tag will be
-cut once CI passes on Linux, Windows, and macOS.
+## [0.1.0-beta.1]
+
+The first public beta release of Cast, a Cargo-inspired build tool for C and
+C++.
 
 ### Added
 
+- Cast as a single cross-platform C17 binary: `new`, `init`, `build`, `run`,
+  `test`, `check`, `clean`, `fmt`, and `info` commands, with a `Cast.toml`
+  manifest, compiler auto-detection, and `cast info --json`.
 - Strict CLI: unknown flags, unknown subcommands, and extra arguments fail
   with a plain error. Every subcommand has help through `cast help <command>`
   and `cast <command> --help`.
+- Strict manifest validation: malformed TOML, wrong types, unknown sections
+  and keys, and invalid values are rejected with line numbers instead of
+  silently building with defaults.
 - Exact incremental builds: compiler depfiles track real header dependencies,
   and a build fingerprint covers the manifest, flags, compiler, profile,
   dependency data, and the resolved source list.
@@ -45,42 +52,12 @@ cut once CI passes on Linux, Windows, and macOS.
   executable.
 - pkg-config install hints: a missing package error can carry the exact
   install command for the user.
-- A full black-box test matrix covering every command and feature, run in CI
-  on Linux, Windows, and macOS.
-
-### Changed
-
-- The index entry clone URL field is named `git`. The old name is rejected as
-  an unknown key; there is no dual-key fallback.
-- The version bump tool is now a cross-platform Python script,
-  `scripts/bump-version.py`, runnable with `uv run` or plain Python.
-
-### Fixed
-
-- Windows depfile parsing: backslashes in dependency paths and drive-letter
-  colons are handled correctly, so incremental rebuilds on Windows recompile
-  exactly what changed.
-- Invalid `Cast.toml` files are rejected with line numbers instead of silently
-  building with defaults.
-- `cast update` accepts a recipe-hash-only change and rewrites the lock,
-  instead of erroring and telling the user to run `cast update`.
-- An unchanged generated file keeps its modification time, so rebuilds do not
-  recompile dependents for no reason.
-- Dependency libraries propagate to the consumer link in the correct order.
-
-## [0.1.0-beta.1]
-
-The first beta version number. The version was set in the tree, but no tag or
-published release exists for it yet; the installers pin this version and start
-working once the first release is published.
-
-### Added
-
-- Cast rewritten in C17 as a single cross-platform binary: `new`, `init`,
-  `build`, `run`, `test`, `check`, `clean`, `fmt`, and `info` commands, with a
-  `Cast.toml` manifest, compiler auto-detection, and `cast info --json`.
 - Prebuilt installers for Linux, Windows, and macOS with SHA-256 checksum
   verification, plus bootstrap scripts that build from source without CMake.
-- CI on Linux, Windows, and macOS, a release workflow, and a smoke test.
+- A cross-platform version bump script, `scripts/bump-version.py`, runnable
+  with `uv run` or plain Python.
+- CI on Linux, Windows, and macOS running a smoke test and a full black-box
+  test matrix covering every command and feature, plus a release workflow.
 
-[Unreleased]: https://github.com/farhaanaliii/cast/compare/main...dev
+[Unreleased]: https://github.com/farhaanaliii/cast/compare/v0.1.0-beta.1...HEAD
+[0.1.0-beta.1]: https://github.com/farhaanaliii/cast/releases/tag/v0.1.0-beta.1
