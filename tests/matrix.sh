@@ -686,6 +686,107 @@ sources = ["foo.c"]
 generate_lines = ["#define X 1"]'
 check_fails "platform generate_lines without generate rejected" sh -c "cd '$work/depstrict' && '$cast_bin' build"
 
+# Native platform sections: GUI-shaped library, consumer has zero
+# platform config and still builds and links cargo-like.
+mkdir -p "$work/guilib/src" "$work/guilib/include"
+printf '#pragma once\nint gui_value(void);\n' > "$work/guilib/include/gui.h"
+printf '#include "gui.h"\nint gui_backend(void);\nint gui_value(void) { return GUI_PRIVATE + GUI_PLATFORM + gui_backend(); }\n' > "$work/guilib/src/gui.c"
+printf 'int gui_backend(void) { return 1; }\n' > "$work/guilib/src/gui_windows.c"
+printf '#include <math.h>\n#include <zlib.h>\nint gui_backend(void) { return (int)sqrt(16.0) + (compressBound(0) > 0 ? 1 : 0); }\n' > "$work/guilib/src/gui_linux.c"
+printf '#include <math.h>\nint gui_backend(void) { return (int)sqrt(16.0); }\n' > "$work/guilib/src/gui_macos.c"
+printf '1 24 "gui.manifest"\n' > "$work/guilib/app.rc"
+cat > "$work/guilib/Cast.toml" <<'EOF'
+[package]
+name = "guilib"
+version = "0.1.0"
+lang = "c"
+edition = "c17"
+target_type = "staticlib"
+
+[build]
+include_dirs = ["include"]
+sources = ["src/gui.c"]
+defines = ["GUI_PRIVATE=10"]
+public_defines = ["GUI_PUBLIC=5"]
+resources = ["app.rc"]
+
+[platforms.windows]
+sources = ["src/gui_windows.c"]
+defines = ["GUI_PLATFORM=1"]
+libs = ["user32", "comctl32"]
+subsystem = "gui"
+
+[platforms.linux]
+sources = ["src/gui_linux.c"]
+defines = ["GUI_PLATFORM=2"]
+ldflags = ["-lm"]
+pkg_config = ["zlib|install with: sudo apt install zlib1g-dev"]
+
+[platforms.macos]
+sources = ["src/gui_macos.c"]
+defines = ["GUI_PLATFORM=3"]
+libs = ["m"]
+EOF
+"$cast_bin" new guiapp --c >"$log" 2>&1
+printf '#include <stdio.h>\n#include "gui.h"\nint main(void) { printf("gui=%%d\\n", gui_value() + GUI_PUBLIC); return 0; }\n' > "$work/guiapp/src/main.c"
+printf '\n[dependencies]\nguilib = "../guilib"\n' >> "$work/guiapp/Cast.toml"
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) gui_expected=17 ;;
+    *) gui_expected=22 ;;
+esac
+check_output_contains "native platform GUI library builds consumer with no platform config" "gui=$gui_expected" sh -c "cd '$work/guiapp' && '$cast_bin' run"
+(cd "$work/guiapp" && "$cast_bin" clean && "$cast_bin" build -v) >"$log" 2>&1
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        if grep -q -- "-mwindows" "$log" && grep -q "windres" "$log"; then
+            pass "gui subsystem and resources reach Windows link"
+        else
+            fail "gui subsystem and resources reach Windows link"
+        fi
+        ;;
+    *)
+        if grep -q "ignoring 1 Windows resource" "$log"; then
+            pass "Windows resources skipped with plain note off Windows"
+        else
+            fail "Windows resources skipped with plain note off Windows"
+        fi
+        ;;
+esac
+
+# Native platform strict rules
+native_strict() {
+    "$cast_bin" new nativestrict --c >"$log" 2>&1 || true
+    rm -rf "$work/nativestrict"
+    "$cast_bin" new nativestrict --c >"$log" 2>&1
+    printf '\n%s\n' "$1" >> "$work/nativestrict/Cast.toml"
+}
+native_strict '[platforms.plan9]
+libs = ["m"]'
+check_fails "native unknown platform rejected" sh -c "cd '$work/nativestrict' && '$cast_bin' build"
+native_strict '[platforms.linux]
+bogus = ["m"]'
+check_fails "native unknown platform key rejected" sh -c "cd '$work/nativestrict' && '$cast_bin' build"
+native_strict '[platforms.linux]
+subsystem = "banana"'
+check_fails "native bad subsystem rejected" sh -c "cd '$work/nativestrict' && '$cast_bin' build"
+native_strict '[platforms.windows]
+resources = ["app.txt"]'
+check_fails "native non-rc resource rejected" sh -c "cd '$work/nativestrict' && '$cast_bin' build"
+native_strict '[platforms.linux]
+generate_lines = ["#define X 1"]'
+check_fails "native generate_lines rejected" sh -c "cd '$work/nativestrict' && '$cast_bin' build"
+
+# pkg_config install hint shown when package is missing
+"$cast_bin" new pkghint --c >"$log" 2>&1
+sed -i.bak 's/^pkg_config = \[\]/pkg_config = ["no-such-pkg-xyz|install with: sudo apt install libnope-dev"]/' "$work/pkghint/Cast.toml" && rm -f "$work/pkghint/Cast.toml.bak"
+if (cd "$work/pkghint" && "$cast_bin" build) >"$log" 2>&1; then
+    fail "missing pkg-config package with hint fails (expected failure, got success)"
+elif grep -q "no-such-pkg-xyz" "$log" && grep -q "sudo apt install libnope-dev" "$log"; then
+    pass "missing pkg-config package shows install hint"
+else
+    fail "missing pkg-config package shows install hint"
+fi
+
 
 echo ""
 echo "matrix: $passed passed, $skipped skipped, $failed failed"
