@@ -14,6 +14,22 @@ typedef struct {
     String target_type;
 } PackageConfig;
 
+/* Append-only per-platform additions, shared by native manifests and
+ * recipes. Index order is fixed: 0 windows, 1 linux, 2 macos. */
+typedef struct {
+    Array sources;
+    Array defines;
+    Array public_defines;
+    Array libs;
+    Array pkg_config;
+    Array flags;
+    Array ldflags;
+    Array include_dirs;
+    Array generate_lines;
+    Array resources;
+    String subsystem;
+} PlatformConfig;
+
 typedef struct {
     String compiler;
     Array flags;
@@ -30,7 +46,11 @@ typedef struct {
     Array extra_sources;
     String generate_file;
     Array generate_lines;
+    Array defines;
     Array public_defines;
+    String subsystem;
+    Array resources;
+    PlatformConfig platforms[3];
 } BuildConfig;
 
 typedef struct {
@@ -42,16 +62,6 @@ typedef struct {
 /* A recipe describes how to build an upstream tree as-is, without a
  * native Cast.toml. Present only when at least one recipe field was
  * declared; lang, edition, and target_type are then all required. */
-/* Append-only per-platform recipe additions. Index order is fixed:
- * 0 windows, 1 linux, 2 macos. */
-typedef struct {
-    Array sources;
-    Array defines;
-    Array libs;
-    Array include_dirs;
-    Array generate_lines;
-} RecipePlatform;
-
 typedef struct {
     bool present;
     String lang;
@@ -66,9 +76,12 @@ typedef struct {
     Array pkg_config;
     Array depends;
     Array public_defines;
+    Array ldflags;
+    String subsystem;
+    Array resources;
     String generate_file;
     Array generate_lines;
-    RecipePlatform platforms[3];
+    PlatformConfig platforms[3];
 } Recipe;
 
 typedef enum {

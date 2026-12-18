@@ -56,10 +56,13 @@ static String recipe_hash_of(const Recipe *recipe) {
         hash_array_field(&canonical, "pkg_config", &recipe->pkg_config);
         hash_array_field(&canonical, "depends", &recipe->depends);
         hash_array_field(&canonical, "public_defines", &recipe->public_defines);
+        hash_array_field(&canonical, "ldflags", &recipe->ldflags);
+        hash_field(&canonical, "subsystem", recipe->subsystem.data);
+        hash_array_field(&canonical, "resources", &recipe->resources);
         hash_field(&canonical, "generate_file", recipe->generate_file.data);
         hash_array_field(&canonical, "generate_lines", &recipe->generate_lines);
         for (int platform = 0; platform < 3; platform++) {
-            const RecipePlatform *append = &recipe->platforms[platform];
+            const PlatformConfig *append = &recipe->platforms[platform];
             String key = string_create(NULL);
             string_append_fmt(&key, "platforms.%s.sources", recipe_platform_name(platform));
             hash_array_field(&canonical, key.data, &append->sources);
@@ -72,6 +75,24 @@ static String recipe_hash_of(const Recipe *recipe) {
             string_clear(&key);
             string_append_fmt(&key, "platforms.%s.include_dirs", recipe_platform_name(platform));
             hash_array_field(&canonical, key.data, &append->include_dirs);
+            string_clear(&key);
+            string_append_fmt(&key, "platforms.%s.public_defines", recipe_platform_name(platform));
+            hash_array_field(&canonical, key.data, &append->public_defines);
+            string_clear(&key);
+            string_append_fmt(&key, "platforms.%s.pkg_config", recipe_platform_name(platform));
+            hash_array_field(&canonical, key.data, &append->pkg_config);
+            string_clear(&key);
+            string_append_fmt(&key, "platforms.%s.flags", recipe_platform_name(platform));
+            hash_array_field(&canonical, key.data, &append->flags);
+            string_clear(&key);
+            string_append_fmt(&key, "platforms.%s.ldflags", recipe_platform_name(platform));
+            hash_array_field(&canonical, key.data, &append->ldflags);
+            string_clear(&key);
+            string_append_fmt(&key, "platforms.%s.resources", recipe_platform_name(platform));
+            hash_array_field(&canonical, key.data, &append->resources);
+            string_clear(&key);
+            string_append_fmt(&key, "platforms.%s.subsystem", recipe_platform_name(platform));
+            hash_field(&canonical, key.data, append->subsystem.data);
             string_clear(&key);
             string_append_fmt(&key, "platforms.%s.generate_lines", recipe_platform_name(platform));
             hash_array_field(&canonical, key.data, &append->generate_lines);
@@ -718,7 +739,7 @@ static bool index_load(const char *index_dir, const char *dep_name, Index *out_i
     }
 
     static const char *const entry_keys[] = { "version", "tag", "rev", "lang", "edition", "target_type",
-                                              "sources", "exclude", "include_dirs", "defines", "flags", "libs", "pkg_config", "depends", "public_defines" };
+                                              "sources", "exclude", "include_dirs", "defines", "flags", "libs", "pkg_config", "depends", "public_defines", "ldflags", "subsystem", "resources" };
     for (size_t i = 0; ok && i < doc.sections.len; i++) {
         const TomlSection *sec = (const TomlSection *)array_get(&doc.sections, i);
         if (sec->name[0] == 0) continue;
@@ -1072,22 +1093,15 @@ static Manifest synthesize_manifest(const char *name, const char *version, const
     m.build.src_dir = string_create(".");
     string_array_free(&m.build.flags);
     m.build.flags = string_array_create();
-    for (size_t i = 0; i < recipe->defines.len; i++) {
-        String flag = string_create(NULL);
-        string_append_fmt(&flag, "-D%s", (const char *)array_get(&recipe->defines, i));
-        string_array_push(&m.build.flags, flag.data);
-        string_free(&flag);
-    }
     for (size_t i = 0; i < recipe->flags.len; i++) {
         string_array_push(&m.build.flags, (const char *)array_get(&recipe->flags, i));
     }
-    const RecipePlatform *append = &recipe->platforms[recipe_current_platform()];
-    for (size_t i = 0; i < append->defines.len; i++) {
-        String flag = string_create(NULL);
-        string_append_fmt(&flag, "-D%s", (const char *)array_get(&append->defines, i));
-        string_array_push(&m.build.flags, flag.data);
-        string_free(&flag);
+    const PlatformConfig *append = &recipe->platforms[recipe_current_platform()];
+    for (size_t i = 0; i < append->flags.len; i++) {
+        string_array_push(&m.build.flags, (const char *)array_get(&append->flags, i));
     }
+    for (size_t i = 0; i < recipe->defines.len; i++) string_array_push(&m.build.defines, (const char *)array_get(&recipe->defines, i));
+    for (size_t i = 0; i < append->defines.len; i++) string_array_push(&m.build.defines, (const char *)array_get(&append->defines, i));
     string_array_free(&m.build.cflags);
     m.build.cflags = string_array_create();
     string_array_free(&m.build.cxxflags);
@@ -1117,7 +1131,21 @@ static Manifest synthesize_manifest(const char *name, const char *version, const
     m.build.pkg_config = string_array_create();
     for (size_t i = 0; i < recipe->pkg_config.len; i++) string_array_push(&m.build.pkg_config, (const char *)array_get(&recipe->pkg_config, i));
     for (size_t i = 0; i < append->libs.len; i++) string_array_push(&m.build.libs, (const char *)array_get(&append->libs, i));
+    for (size_t i = 0; i < append->pkg_config.len; i++) string_array_push(&m.build.pkg_config, (const char *)array_get(&append->pkg_config, i));
     for (size_t i = 0; i < recipe->public_defines.len; i++) string_array_push(&m.build.public_defines, (const char *)array_get(&recipe->public_defines, i));
+    for (size_t i = 0; i < append->public_defines.len; i++) string_array_push(&m.build.public_defines, (const char *)array_get(&append->public_defines, i));
+    for (size_t i = 0; i < recipe->ldflags.len; i++) string_array_push(&m.build.ldflags, (const char *)array_get(&recipe->ldflags, i));
+    for (size_t i = 0; i < append->ldflags.len; i++) string_array_push(&m.build.ldflags, (const char *)array_get(&append->ldflags, i));
+    for (size_t i = 0; i < recipe->resources.len; i++) string_array_push(&m.build.resources, (const char *)array_get(&recipe->resources, i));
+    for (size_t i = 0; i < append->resources.len; i++) string_array_push(&m.build.resources, (const char *)array_get(&append->resources, i));
+    if (recipe->subsystem.len > 0) {
+        string_free(&m.build.subsystem);
+        m.build.subsystem = string_clone(&recipe->subsystem);
+    }
+    if (append->subsystem.len > 0) {
+        string_free(&m.build.subsystem);
+        m.build.subsystem = string_clone(&append->subsystem);
+    }
     for (size_t i = 0; i < append->sources.len; i++) string_array_push(&m.build.extra_sources, (const char *)array_get(&append->sources, i));
     string_free(&m.build.generate_file);
     m.build.generate_file = string_clone(&recipe->generate_file);

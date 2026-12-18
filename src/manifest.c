@@ -7,6 +7,11 @@
 #include <ctype.h>
 #include <stddef.h>
 
+static void platform_init(PlatformConfig *platform);
+static void platform_free(PlatformConfig *platform);
+static bool parse_platform_section(const TomlSection *sec, const char *context, bool allow_generate_lines, PlatformConfig *out_platform, String *out_error);
+static bool platform_is_empty(const PlatformConfig *platform);
+
 Manifest manifest_create_default(const char *name, bool is_cpp, const char *target_type) {
     Manifest m;
     m.package.name = string_create(name);
@@ -45,7 +50,11 @@ Manifest manifest_create_default(const char *name, bool is_cpp, const char *targ
     m.build.extra_sources = string_array_create();
     m.build.generate_file = string_create(NULL);
     m.build.generate_lines = string_array_create();
+    m.build.defines = string_array_create();
     m.build.public_defines = string_array_create();
+    m.build.subsystem = string_create(NULL);
+    m.build.resources = string_array_create();
+    for (int i = 0; i < 3; i++) platform_init(&m.build.platforms[i]);
     m.dependencies = array_create(4);
     m.registries = array_create(2);
 
@@ -83,20 +92,39 @@ const char *recipe_platform_name(int platform) {
     return names[platform];
 }
 
-static void platform_init(RecipePlatform *platform) {
+static void platform_init(PlatformConfig *platform) {
     platform->sources = string_array_create();
     platform->defines = string_array_create();
+    platform->public_defines = string_array_create();
     platform->libs = string_array_create();
+    platform->pkg_config = string_array_create();
+    platform->flags = string_array_create();
+    platform->ldflags = string_array_create();
     platform->include_dirs = string_array_create();
     platform->generate_lines = string_array_create();
+    platform->resources = string_array_create();
+    platform->subsystem = string_create(NULL);
 }
 
-static void platform_free(RecipePlatform *platform) {
+static void platform_free(PlatformConfig *platform) {
     string_array_free(&platform->sources);
     string_array_free(&platform->defines);
+    string_array_free(&platform->public_defines);
     string_array_free(&platform->libs);
+    string_array_free(&platform->pkg_config);
+    string_array_free(&platform->flags);
+    string_array_free(&platform->ldflags);
     string_array_free(&platform->include_dirs);
     string_array_free(&platform->generate_lines);
+    string_array_free(&platform->resources);
+    string_free(&platform->subsystem);
+}
+
+static bool platform_is_empty(const PlatformConfig *platform) {
+    return platform->sources.len == 0 && platform->defines.len == 0 && platform->public_defines.len == 0 &&
+           platform->libs.len == 0 && platform->pkg_config.len == 0 && platform->flags.len == 0 &&
+           platform->ldflags.len == 0 && platform->include_dirs.len == 0 && platform->generate_lines.len == 0 &&
+           platform->resources.len == 0 && platform->subsystem.len == 0;
 }
 
 void recipe_init(Recipe *recipe) {
@@ -113,6 +141,9 @@ void recipe_init(Recipe *recipe) {
     recipe->pkg_config = string_array_create();
     recipe->depends = string_array_create();
     recipe->public_defines = string_array_create();
+    recipe->ldflags = string_array_create();
+    recipe->subsystem = string_create(NULL);
+    recipe->resources = string_array_create();
     recipe->generate_file = string_create(NULL);
     recipe->generate_lines = string_array_create();
     for (int i = 0; i < 3; i++) platform_init(&recipe->platforms[i]);
@@ -131,6 +162,9 @@ void recipe_free(Recipe *recipe) {
     string_array_free(&recipe->pkg_config);
     string_array_free(&recipe->depends);
     string_array_free(&recipe->public_defines);
+    string_array_free(&recipe->ldflags);
+    string_free(&recipe->subsystem);
+    string_array_free(&recipe->resources);
     string_free(&recipe->generate_file);
     string_array_free(&recipe->generate_lines);
     for (int i = 0; i < 3; i++) platform_free(&recipe->platforms[i]);
@@ -143,12 +177,18 @@ static void clone_string_array(const Array *src, Array *dst) {
     }
 }
 
-static void platform_clone(const RecipePlatform *src, RecipePlatform *dst) {
+static void platform_clone(const PlatformConfig *src, PlatformConfig *dst) {
     clone_string_array(&src->sources, &dst->sources);
     clone_string_array(&src->defines, &dst->defines);
+    clone_string_array(&src->public_defines, &dst->public_defines);
     clone_string_array(&src->libs, &dst->libs);
+    clone_string_array(&src->pkg_config, &dst->pkg_config);
+    clone_string_array(&src->flags, &dst->flags);
+    clone_string_array(&src->ldflags, &dst->ldflags);
     clone_string_array(&src->include_dirs, &dst->include_dirs);
     clone_string_array(&src->generate_lines, &dst->generate_lines);
+    clone_string_array(&src->resources, &dst->resources);
+    dst->subsystem = string_clone(&src->subsystem);
 }
 
 void recipe_clone(const Recipe *src, Recipe *dst) {
@@ -165,6 +205,9 @@ void recipe_clone(const Recipe *src, Recipe *dst) {
     clone_string_array(&src->pkg_config, &dst->pkg_config);
     clone_string_array(&src->depends, &dst->depends);
     clone_string_array(&src->public_defines, &dst->public_defines);
+    clone_string_array(&src->ldflags, &dst->ldflags);
+    dst->subsystem = string_clone(&src->subsystem);
+    clone_string_array(&src->resources, &dst->resources);
     dst->generate_file = string_clone(&src->generate_file);
     clone_string_array(&src->generate_lines, &dst->generate_lines);
     for (int i = 0; i < 3; i++) platform_clone(&src->platforms[i], &dst->platforms[i]);
@@ -253,6 +296,10 @@ static const KeySpec key_specs[] = {
     { "build", "pkg_config", TOML_ARRAY },
     { "build", "sources", TOML_ARRAY },
     { "build", "exclude", TOML_ARRAY },
+    { "build", "defines", TOML_ARRAY },
+    { "build", "public_defines", TOML_ARRAY },
+    { "build", "subsystem", TOML_STRING },
+    { "build", "resources", TOML_ARRAY },
     { "profile.debug", "opt_level", TOML_NUMBER },
     { "profile.debug", "debug_info", TOML_BOOL },
     { "profile.debug", "flags", TOML_ARRAY },
@@ -318,6 +365,30 @@ static bool recipe_relative_path(const char *entry) {
     return true;
 }
 
+static bool valid_subsystem(const char *value) {
+    return strcmp(value, "gui") == 0 || strcmp(value, "console") == 0;
+}
+
+static bool valid_resource_path(const char *entry) {
+    size_t len = strlen(entry);
+    return recipe_relative_path(entry) && len > 3 &&
+           (strcmp(entry + len - 3, ".rc") == 0 || strcmp(entry + len - 3, ".RC") == 0);
+}
+
+/* A pkg_config entry is a package name, optionally followed by
+ * "|<install hint>" shown when the package is missing. */
+static bool valid_pkg_config_entry(const char *entry) {
+    const char *bar = strchr(entry, '|');
+    size_t name_len = bar ? (size_t)(bar - entry) : strlen(entry);
+    if (name_len == 0) return false;
+    if (bar && bar[1] == '\0') return false;
+    for (size_t i = 0; i < name_len; i++) {
+        char c = entry[i];
+        if (!isalnum((unsigned char)c) && c != '.' && c != '_' && c != '+' && c != '-') return false;
+    }
+    return true;
+}
+
 typedef struct {
     const char *key;
     TomlType type;
@@ -339,6 +410,9 @@ bool recipe_parse_section(const TomlSection *sec, const char *context, Recipe *o
         { "pkg_config", TOML_ARRAY, offsetof(Recipe, pkg_config) },
         { "depends", TOML_ARRAY, offsetof(Recipe, depends) },
         { "public_defines", TOML_ARRAY, offsetof(Recipe, public_defines) },
+        { "ldflags", TOML_ARRAY, offsetof(Recipe, ldflags) },
+        { "subsystem", TOML_STRING, offsetof(Recipe, subsystem) },
+        { "resources", TOML_ARRAY, offsetof(Recipe, resources) },
     };
     String where = string_create(NULL);
     string_append_fmt(&where, "[%s]", sec->name);
@@ -369,6 +443,18 @@ bool recipe_parse_section(const TomlSection *sec, const char *context, Recipe *o
                 const char *entry = (const char *)array_get(&pair->a_val, j);
                 if (entry[0] == '\0') {
                     string_append_fmt(out_error, "%s: line %d: key `%s` in %s must not contain empty entries", context, pair->line, specs[i].key, where.data);
+                    string_free(&where);
+                    recipe_free(out_recipe);
+                    return false;
+                }
+                if (strcmp(specs[i].key, "resources") == 0 && !valid_resource_path(entry)) {
+                    string_append_fmt(out_error, "%s: line %d: invalid `resources` entry `%s` in %s: expected a relative .rc path inside the dependency, without `..`", context, pair->line, entry, where.data);
+                    string_free(&where);
+                    recipe_free(out_recipe);
+                    return false;
+                }
+                if (strcmp(specs[i].key, "pkg_config") == 0 && !valid_pkg_config_entry(entry)) {
+                    string_append_fmt(out_error, "%s: line %d: invalid `pkg_config` entry `%s` in %s: expected a package name, optionally followed by `|<install hint>`", context, pair->line, entry, where.data);
                     string_free(&where);
                     recipe_free(out_recipe);
                     return false;
@@ -443,6 +529,13 @@ bool recipe_parse_section(const TomlSection *sec, const char *context, Recipe *o
         recipe_free(out_recipe);
         return false;
     }
+    const TomlPair *subsystem_pair = toml_find_pair(sec, "subsystem");
+    if (subsystem_pair && !valid_subsystem(subsystem_pair->s_val)) {
+        string_append_fmt(out_error, "%s: line %d: key `subsystem` in %s must be \"gui\" or \"console\", got \"%s\"", context, subsystem_pair->line, where.data, subsystem_pair->s_val);
+        string_free(&where);
+        recipe_free(out_recipe);
+        return false;
+    }
     bool ok = valid_lang_edition_target(out_recipe->lang.data, out_recipe->edition.data, out_recipe->target_type.data,
                                         context, toml_find_pair(sec, "lang")->line, toml_find_pair(sec, "edition")->line,
                                         toml_find_pair(sec, "target_type")->line, where.data, out_error);
@@ -474,7 +567,63 @@ static bool parse_append_array(const TomlSection *sec, const TomlPair *pair, con
             string_append_fmt(out_error, "%s: line %d: invalid `defines` entry `%s` in [%s]: write the macro without `-D`", context, pair->line, entry, sec->name);
             return false;
         }
+        if (strcmp(pair->key, "resources") == 0 && !valid_resource_path(entry)) {
+            string_append_fmt(out_error, "%s: line %d: invalid `resources` entry `%s` in [%s]: expected a relative .rc path without `..`", context, pair->line, entry, sec->name);
+            return false;
+        }
+        if (strcmp(pair->key, "pkg_config") == 0 && !valid_pkg_config_entry(entry)) {
+            string_append_fmt(out_error, "%s: line %d: invalid `pkg_config` entry `%s` in [%s]: expected a package name, optionally followed by `|<install hint>`", context, pair->line, entry, sec->name);
+            return false;
+        }
         string_array_push(dst, entry);
+    }
+    return true;
+}
+
+/* Shared append-only platform section parser for native manifests
+ * and recipes. Native sections have no generated file, so
+ * generate_lines is recipe-only. */
+static bool parse_platform_section(const TomlSection *sec, const char *context, bool allow_generate_lines, PlatformConfig *out_platform, String *out_error) {
+    platform_init(out_platform);
+    if (sec->pairs.len == 0) {
+        string_append_fmt(out_error, "%s: line %d: [%s] must not be empty", context, sec->line, sec->name);
+        platform_free(out_platform);
+        return false;
+    }
+    for (size_t i = 0; i < sec->pairs.len; i++) {
+        const TomlPair *pair = (const TomlPair *)array_get(&sec->pairs, i);
+        if (strcmp(pair->key, "subsystem") == 0) {
+            if (pair->type != TOML_STRING || !valid_subsystem(pair->s_val)) {
+                string_append_fmt(out_error, "%s: line %d: key `subsystem` in [%s] must be \"gui\" or \"console\"", context, pair->line, sec->name);
+                platform_free(out_platform);
+                return false;
+            }
+            string_free(&out_platform->subsystem);
+            out_platform->subsystem = string_create(pair->s_val);
+            continue;
+        }
+        Array *dst = NULL;
+        bool relative_paths = false;
+        bool defines = false;
+        if (strcmp(pair->key, "sources") == 0) { dst = &out_platform->sources; relative_paths = true; }
+        else if (strcmp(pair->key, "defines") == 0) { dst = &out_platform->defines; defines = true; }
+        else if (strcmp(pair->key, "public_defines") == 0) { dst = &out_platform->public_defines; defines = true; }
+        else if (strcmp(pair->key, "libs") == 0) { dst = &out_platform->libs; }
+        else if (strcmp(pair->key, "pkg_config") == 0) { dst = &out_platform->pkg_config; }
+        else if (strcmp(pair->key, "flags") == 0) { dst = &out_platform->flags; }
+        else if (strcmp(pair->key, "ldflags") == 0) { dst = &out_platform->ldflags; }
+        else if (strcmp(pair->key, "include_dirs") == 0) { dst = &out_platform->include_dirs; relative_paths = true; }
+        else if (strcmp(pair->key, "resources") == 0) { dst = &out_platform->resources; }
+        else if (allow_generate_lines && strcmp(pair->key, "generate_lines") == 0) { dst = &out_platform->generate_lines; }
+        else {
+            string_append_fmt(out_error, "%s: line %d: unknown key `%s` in [%s], platform sections only append sources, defines, public_defines, libs, pkg_config, flags, ldflags, include_dirs, resources, or subsystem%s", context, pair->line, pair->key, sec->name, allow_generate_lines ? ", or generate_lines" : "");
+            platform_free(out_platform);
+            return false;
+        }
+        if (!parse_append_array(sec, pair, context, dst, relative_paths, defines, out_error)) {
+            platform_free(out_platform);
+            return false;
+        }
     }
     return true;
 }
@@ -527,32 +676,14 @@ bool recipe_parse_subsection(const TomlSection *sec, const char *prefix, const c
             string_append_fmt(out_error, "%s: line %d: unknown platform `%s` in [%s], expected windows, linux, or macos", context, sec->line, platform_name, sec->name);
             return false;
         }
-        RecipePlatform *append = &recipe->platforms[platform];
-        if (append->sources.len > 0 || append->defines.len > 0 || append->libs.len > 0 ||
-            append->include_dirs.len > 0 || append->generate_lines.len > 0) {
+        if (!platform_is_empty(&recipe->platforms[platform])) {
             string_append_fmt(out_error, "%s: line %d: duplicate [%s] section for one recipe", context, sec->line, sec->name);
             return false;
         }
-        if (sec->pairs.len == 0) {
-            string_append_fmt(out_error, "%s: line %d: [%s] must not be empty", context, sec->line, sec->name);
-            return false;
-        }
-        for (size_t i = 0; i < sec->pairs.len; i++) {
-            const TomlPair *pair = (const TomlPair *)array_get(&sec->pairs, i);
-            Array *dst = NULL;
-            bool relative_paths = false;
-            bool defines = false;
-            if (strcmp(pair->key, "sources") == 0) { dst = &append->sources; relative_paths = true; }
-            else if (strcmp(pair->key, "defines") == 0) { dst = &append->defines; defines = true; }
-            else if (strcmp(pair->key, "libs") == 0) { dst = &append->libs; }
-            else if (strcmp(pair->key, "include_dirs") == 0) { dst = &append->include_dirs; relative_paths = true; }
-            else if (strcmp(pair->key, "generate_lines") == 0) { dst = &append->generate_lines; }
-            else {
-                string_append_fmt(out_error, "%s: line %d: unknown key `%s` in [%s], platform sections only append sources, defines, libs, include_dirs, or generate_lines", context, pair->line, pair->key, sec->name);
-                return false;
-            }
-            if (!parse_append_array(sec, pair, context, dst, relative_paths, defines, out_error)) return false;
-        }
+        PlatformConfig parsed;
+        if (!parse_platform_section(sec, context, true, &parsed, out_error)) return false;
+        platform_free(&recipe->platforms[platform]);
+        recipe->platforms[platform] = parsed;
         return true;
     }
     string_append_fmt(out_error, "%s: line %d: unknown section [%s], expected [%s.generate] or [%s.platforms.windows|linux|macos]", context, sec->line, sec->name, prefix, prefix);
@@ -562,9 +693,8 @@ bool recipe_parse_subsection(const TomlSection *sec, const char *prefix, const c
 bool recipe_validate_complete(const Recipe *recipe, const char *context, const char *where, int line, String *out_error) {
     bool has_subsection = recipe->generate_file.len > 0;
     for (int i = 0; i < 3; i++) {
-        const RecipePlatform *append = &recipe->platforms[i];
-        if (append->sources.len > 0 || append->defines.len > 0 || append->libs.len > 0 ||
-            append->include_dirs.len > 0 || append->generate_lines.len > 0) has_subsection = true;
+        const PlatformConfig *append = &recipe->platforms[i];
+        if (!platform_is_empty(append)) has_subsection = true;
         if (append->generate_lines.len > 0 && recipe->generate_file.len == 0) {
             string_append_fmt(out_error, "%s: line %d: platform generate_lines in %s need a generate section with `file` and `lines`", context, line, where);
             return false;
@@ -586,8 +716,8 @@ static const char *dependency_section_name(const TomlSection *sec) {
 }
 
 static bool validate_dependency_section(const TomlDoc *doc, const TomlSection *sec, const char *context, String *out_error) {
-    static const char *const string_keys[] = { "git", "tag", "rev", "version", "registry", "lang", "edition", "target_type" };
-    static const char *const array_keys[] = { "sources", "exclude", "include_dirs", "defines", "flags", "libs", "pkg_config", "depends", "public_defines" };
+    static const char *const string_keys[] = { "git", "tag", "rev", "version", "registry", "lang", "edition", "target_type", "subsystem" };
+    static const char *const array_keys[] = { "sources", "exclude", "include_dirs", "defines", "flags", "libs", "pkg_config", "depends", "public_defines", "ldflags", "resources" };
     for (size_t j = 0; j < sec->pairs.len; j++) {
         const TomlPair *pair = (const TomlPair *)array_get(&sec->pairs, j);
         bool is_string = value_in(pair->key, string_keys, sizeof(string_keys) / sizeof(string_keys[0]));
@@ -708,6 +838,25 @@ static bool validate_manifest(const TomlDoc *doc, const char *path, String *out_
             string_append_fmt(out_error, "%s: line %d: array-of-tables section [[%s]] is not allowed in Cast.toml", context.data, sec->line, sec->name);
             string_free(&context);
             return false;
+        }
+        if (strncmp(sec->name, "platforms.", 10) == 0) {
+            const char *platform_name = sec->name + 10;
+            bool known_platform = false;
+            for (int p = 0; p < 3; p++) {
+                if (strcmp(platform_name, recipe_platform_name(p)) == 0) known_platform = true;
+            }
+            if (!known_platform) {
+                string_append_fmt(out_error, "%s: line %d: unknown platform `%s` in [%s], expected windows, linux, or macos", context.data, sec->line, platform_name, sec->name);
+                string_free(&context);
+                return false;
+            }
+            PlatformConfig parsed;
+            if (!parse_platform_section(sec, context.data, false, &parsed, out_error)) {
+                string_free(&context);
+                return false;
+            }
+            platform_free(&parsed);
+            continue;
         }
         bool is_dep_section = dependency_section_name(sec) != NULL;
         bool is_dep_subsection = false;
@@ -831,6 +980,49 @@ static bool validate_manifest(const TomlDoc *doc, const char *path, String *out_
         string_free(&context);
         return false;
     }
+    if (bld_sec) {
+        const TomlPair *subsystem_pair = toml_find_pair(bld_sec, "subsystem");
+        if (subsystem_pair && !valid_subsystem(subsystem_pair->s_val)) {
+            string_append_fmt(out_error, "%s: line %d: key `subsystem` in [build] must be \"gui\" or \"console\", got \"%s\"", context.data, subsystem_pair->line, subsystem_pair->s_val);
+            string_free(&context);
+            return false;
+        }
+        static const char *const define_keys[] = { "defines", "public_defines" };
+        for (size_t k = 0; k < 2; k++) {
+            const TomlPair *pair = toml_find_pair(bld_sec, define_keys[k]);
+            if (!pair) continue;
+            for (size_t i = 0; i < pair->a_val.len; i++) {
+                const char *entry = (const char *)array_get(&pair->a_val, i);
+                if (entry[0] == '\0' || entry[0] == '-') {
+                    string_append_fmt(out_error, "%s: line %d: invalid `%s` entry `%s` in [build]: write the macro without `-D`", context.data, pair->line, define_keys[k], entry);
+                    string_free(&context);
+                    return false;
+                }
+            }
+        }
+        const TomlPair *resources_pair = toml_find_pair(bld_sec, "resources");
+        if (resources_pair) {
+            for (size_t i = 0; i < resources_pair->a_val.len; i++) {
+                const char *entry = (const char *)array_get(&resources_pair->a_val, i);
+                if (!valid_resource_path(entry)) {
+                    string_append_fmt(out_error, "%s: line %d: invalid `resources` entry `%s` in [build]: expected a relative .rc path without `..`", context.data, resources_pair->line, entry);
+                    string_free(&context);
+                    return false;
+                }
+            }
+        }
+        const TomlPair *pkg_pair = toml_find_pair(bld_sec, "pkg_config");
+        if (pkg_pair) {
+            for (size_t i = 0; i < pkg_pair->a_val.len; i++) {
+                const char *entry = (const char *)array_get(&pkg_pair->a_val, i);
+                if (!valid_pkg_config_entry(entry)) {
+                    string_append_fmt(out_error, "%s: line %d: invalid `pkg_config` entry `%s` in [build]: expected a package name, optionally followed by `|<install hint>`", context.data, pkg_pair->line, entry);
+                    string_free(&context);
+                    return false;
+                }
+            }
+        }
+    }
     string_free(&context);
     return true;
 }
@@ -897,7 +1089,11 @@ bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String
     m.build.extra_sources = string_array_create();
     m.build.generate_file = string_create(NULL);
     m.build.generate_lines = string_array_create();
+    m.build.defines = string_array_create();
     m.build.public_defines = string_array_create();
+    m.build.subsystem = string_create(NULL);
+    m.build.resources = string_array_create();
+    for (int i = 0; i < 3; i++) platform_init(&m.build.platforms[i]);
     m.dependencies = array_create(4);
     m.registries = array_create(2);
 
@@ -991,6 +1187,22 @@ static void append_escaped_array_toml(String *out, const char *key, const Array 
     string_append_str(out, "]\n");
 }
 
+static void append_platform_toml(String *out, const char *section, const PlatformConfig *platform) {
+    if (platform_is_empty(platform)) return;
+    string_append_fmt(out, "\n[%s]\n", section);
+    if (platform->sources.len > 0) append_array_toml(out, "sources", &platform->sources);
+    if (platform->defines.len > 0) append_array_toml(out, "defines", &platform->defines);
+    if (platform->public_defines.len > 0) append_array_toml(out, "public_defines", &platform->public_defines);
+    if (platform->libs.len > 0) append_array_toml(out, "libs", &platform->libs);
+    if (platform->pkg_config.len > 0) append_array_toml(out, "pkg_config", &platform->pkg_config);
+    if (platform->flags.len > 0) append_array_toml(out, "flags", &platform->flags);
+    if (platform->ldflags.len > 0) append_array_toml(out, "ldflags", &platform->ldflags);
+    if (platform->include_dirs.len > 0) append_array_toml(out, "include_dirs", &platform->include_dirs);
+    if (platform->resources.len > 0) append_array_toml(out, "resources", &platform->resources);
+    if (platform->subsystem.len > 0) string_append_fmt(out, "subsystem = \"%s\"\n", platform->subsystem.data);
+    if (platform->generate_lines.len > 0) append_escaped_array_toml(out, "generate_lines", &platform->generate_lines);
+}
+
 bool manifest_write_to_file(const Manifest *manifest, const char *filepath) {
     String out = string_create(NULL);
 
@@ -1014,6 +1226,16 @@ bool manifest_write_to_file(const Manifest *manifest, const char *filepath) {
     append_array_toml(&out, "pkg_config", &manifest->build.pkg_config);
     if (manifest->build.sources.len > 0) append_array_toml(&out, "sources", &manifest->build.sources);
     if (manifest->build.exclude.len > 0) append_array_toml(&out, "exclude", &manifest->build.exclude);
+    if (manifest->build.defines.len > 0) append_array_toml(&out, "defines", &manifest->build.defines);
+    if (manifest->build.public_defines.len > 0) append_array_toml(&out, "public_defines", &manifest->build.public_defines);
+    if (manifest->build.subsystem.len > 0) string_append_fmt(&out, "subsystem = \"%s\"\n", manifest->build.subsystem.data);
+    if (manifest->build.resources.len > 0) append_array_toml(&out, "resources", &manifest->build.resources);
+    for (int i = 0; i < 3; i++) {
+        String section = string_create(NULL);
+        string_append_fmt(&section, "platforms.%s", recipe_platform_name(i));
+        append_platform_toml(&out, section.data, &manifest->build.platforms[i]);
+        string_free(&section);
+    }
     string_append_str(&out, "\n");
 
     string_append_str(&out, "[profile.debug]\n");
@@ -1071,21 +1293,19 @@ bool manifest_write_to_file(const Manifest *manifest, const char *filepath) {
             if (recipe->pkg_config.len > 0) append_array_toml(&out, "pkg_config", &recipe->pkg_config);
             if (recipe->depends.len > 0) append_array_toml(&out, "depends", &recipe->depends);
             if (recipe->public_defines.len > 0) append_array_toml(&out, "public_defines", &recipe->public_defines);
+            if (recipe->ldflags.len > 0) append_array_toml(&out, "ldflags", &recipe->ldflags);
+            if (recipe->subsystem.len > 0) string_append_fmt(&out, "subsystem = \"%s\"\n", recipe->subsystem.data);
+            if (recipe->resources.len > 0) append_array_toml(&out, "resources", &recipe->resources);
             if (recipe->generate_file.len > 0) {
                 string_append_fmt(&out, "\n[dependencies.%s.generate]\n", dependency->name.data);
                 string_append_fmt(&out, "file = \"%s\"\n", recipe->generate_file.data);
                 append_escaped_array_toml(&out, "lines", &recipe->generate_lines);
             }
             for (int platform = 0; platform < 3; platform++) {
-                const RecipePlatform *append = &recipe->platforms[platform];
-                if (append->sources.len == 0 && append->defines.len == 0 && append->libs.len == 0 &&
-                    append->include_dirs.len == 0 && append->generate_lines.len == 0) continue;
-                string_append_fmt(&out, "\n[dependencies.%s.platforms.%s]\n", dependency->name.data, recipe_platform_name(platform));
-                if (append->sources.len > 0) append_array_toml(&out, "sources", &append->sources);
-                if (append->defines.len > 0) append_array_toml(&out, "defines", &append->defines);
-                if (append->libs.len > 0) append_array_toml(&out, "libs", &append->libs);
-                if (append->include_dirs.len > 0) append_array_toml(&out, "include_dirs", &append->include_dirs);
-                if (append->generate_lines.len > 0) append_escaped_array_toml(&out, "generate_lines", &append->generate_lines);
+                String section = string_create(NULL);
+                string_append_fmt(&section, "dependencies.%s.platforms.%s", dependency->name.data, recipe_platform_name(platform));
+                append_platform_toml(&out, section.data, &recipe->platforms[platform]);
+                string_free(&section);
             }
         }
     }
@@ -1117,7 +1337,11 @@ void manifest_free(Manifest *manifest) {
     string_array_free(&manifest->build.extra_sources);
     string_free(&manifest->build.generate_file);
     string_array_free(&manifest->build.generate_lines);
+    string_array_free(&manifest->build.defines);
     string_array_free(&manifest->build.public_defines);
+    string_free(&manifest->build.subsystem);
+    string_array_free(&manifest->build.resources);
+    for (int i = 0; i < 3; i++) platform_free(&manifest->build.platforms[i]);
 
     for (size_t i = 0; i < manifest->dependencies.len; i++) {
         Dependency *dependency = (Dependency *)array_get(&manifest->dependencies, i);

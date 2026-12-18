@@ -111,6 +111,19 @@ static void apply_common_flags(Array *args, const Compiler *compiler, const Mani
         string_array_push(args, (const char *)array_get(&manifest->build.flags, i));
     }
 
+    for (size_t i = 0; i < manifest->build.defines.len; i++) {
+        String flag = string_create(NULL);
+        string_append_fmt(&flag, "-D%s", (const char *)array_get(&manifest->build.defines, i));
+        string_array_push(args, flag.data);
+        string_free(&flag);
+    }
+    for (size_t i = 0; i < manifest->build.public_defines.len; i++) {
+        String flag = string_create(NULL);
+        string_append_fmt(&flag, "-D%s", (const char *)array_get(&manifest->build.public_defines, i));
+        string_array_push(args, flag.data);
+        string_free(&flag);
+    }
+
     if (extra_flags) {
         for (size_t i = 0; i < extra_flags->len; i++) {
             string_array_push(args, (const char *)array_get(extra_flags, i));
