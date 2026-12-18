@@ -96,12 +96,15 @@ static bool compute_fingerprint(const Builder *b, const Array *sources, String *
     String manifest_path = string_create(NULL);
     fs_path_join(b->project_dir, "Cast.toml", &manifest_path);
     String manifest_content = string_create(NULL);
-    if (!fs_read_file(manifest_path.data, &manifest_content)) {
+    if (fs_exists(manifest_path.data) && !fs_read_file(manifest_path.data, &manifest_content)) {
         string_append_fmt(out_error, "could not read manifest `%s` for build fingerprint", manifest_path.data);
         string_free(&manifest_path);
         string_free(&manifest_content);
         return false;
     }
+    /* A recipe dependency checkout has no Cast.toml. Its recipe
+     * fields are hashed below through flags, sources, exclude,
+     * include dirs, libs, and pkg_config. */
     string_free(&manifest_path);
 
     const Manifest *m = b->manifest;
@@ -135,6 +138,8 @@ static bool compute_fingerprint(const Builder *b, const Array *sources, String *
     hash = fingerprint_hash_array(hash, &m->build.ldflags);
     hash = fingerprint_hash_array(hash, &m->build.include_dirs);
     hash = fingerprint_hash_array(hash, &m->build.libs);
+    hash = fingerprint_hash_array(hash, &m->build.sources);
+    hash = fingerprint_hash_array(hash, &m->build.exclude);
     hash = fingerprint_hash_array(hash, sources);
 
     String profile_text = string_create(NULL);

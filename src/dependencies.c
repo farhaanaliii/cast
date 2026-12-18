@@ -2,6 +2,7 @@
 #include "builder.h"
 #include "fs.h"
 #include "process.h"
+#include "registry.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -149,6 +150,7 @@ typedef struct {
     bool verbose;
     size_t jobs;
     bool build_dependencies;
+    const RegistryResolution *resolution;
 } Resolver;
 
 static bool resolve_project(const Manifest *manifest, const char *project_dir, Resolver *resolver, ResolvedDependencies *out, String *out_error);
@@ -159,18 +161,154 @@ static bool is_library_target(const char *target_type) {
            strcmp(target_type, "dll") == 0;
 }
 
+static bool resolve_dependency_tree(const char *name, const char *canonical_dir, Manifest *dep_manifest,
+                                    bool own_manifest, const char *manifest_path, const char *fingerprint_extra,
+                                    Resolver *resolver, ResolvedDependencies *out, String *out_error) {
+    bool ok = false;
+    ResolvedDependencies dep_resolved;
+    resolved_init(&dep_resolved);
+    ResolvedDependencies exposed;
+    resolved_init(&exposed);
+    bool pushed = false;
+
+    for (size_t i = 0; i < resolver->stack_dirs.len; i++) {
+        const char *stack_dir = (const char *)array_get(&resolver->stack_dirs, i);
+        if (strcmp(stack_dir, canonical_dir) == 0) {
+            string_append_str(out_error, "dependency cycle detected: ");
+            for (size_t j = i; j < resolver->stack_names.len; j++) {
+                string_append_fmt(out_error, "%s -> ", (const char *)array_get(&resolver->stack_names, j));
+            }
+            string_append_str(out_error, name);
+            goto done;
+        }
+    }
+    for (size_t i = 0; i < resolver->built.len; i++) {
+        const BuiltDependency *built = (const BuiltDependency *)array_get(&resolver->built, i);
+        if (string_equals(&built->canonical_dir, canonical_dir)) {
+            merge_resolved(out, &built->exposed);
+            ok = true;
+            goto done;
+        }
+    }
+    if (!is_library_target(dep_manifest->package.target_type.data)) {
+        string_append_fmt(out_error, "dependency `%s` has target_type `%s`, expected a library target (staticlib or dylib)",
+                          name, dep_manifest->package.target_type.data);
+        goto done;
+    }
+
+    string_array_push(&resolver->stack_dirs, canonical_dir);
+    string_array_push(&resolver->stack_names, name);
+    pushed = true;
+    if (!resolve_project(dep_manifest, canonical_dir, resolver, &dep_resolved, out_error)) goto done;
+
+    for (size_t i = 0; i < dep_manifest->build.include_dirs.len; i++) {
+        const char *inc = (const char *)array_get(&dep_manifest->build.include_dirs, i);
+        String inc_dir = string_create(NULL);
+        if (fs_path_is_absolute(inc)) {
+            string_append_str(&inc_dir, inc);
+        } else {
+            fs_path_join(canonical_dir, inc, &inc_dir);
+        }
+        if (fs_is_dir(inc_dir.data) && !string_array_contains(&exposed.include_dirs, inc_dir.data)) {
+            string_array_push(&exposed.include_dirs, inc_dir.data);
+        }
+        string_free(&inc_dir);
+    }
+    merge_unique(&exposed.include_dirs, &dep_resolved.include_dirs);
+    merge_unique(&exposed.compile_flags, &dep_resolved.compile_flags);
+
+    if (fingerprint_extra && fingerprint_extra[0] != 0) {
+        string_append_str(&exposed.fingerprint_input, fingerprint_extra);
+        string_append_char(&exposed.fingerprint_input, 10);
+    }
+    if (manifest_path) {
+        String manifest_content = string_create(NULL);
+        if (fs_read_file(manifest_path, &manifest_content)) {
+            string_append_str(&exposed.fingerprint_input, manifest_content.data);
+            string_append_char(&exposed.fingerprint_input, 10);
+        }
+        string_free(&manifest_content);
+    }
+    string_append_str(&exposed.fingerprint_input, dep_resolved.fingerprint_input.data);
+    string_append_char(&exposed.fingerprint_input, 10);
+
+    if (resolver->build_dependencies) {
+        Builder dep_builder;
+        String build_error = string_create(NULL);
+        if (!builder_init(&dep_builder, dep_manifest, canonical_dir, resolver->release, resolver->verbose, resolver->jobs, &dep_resolved, &build_error)) {
+            string_append_fmt(out_error, "dependency `%s`: %s", name, build_error.data);
+            string_free(&build_error);
+            goto done;
+        }
+        BuildResult dep_result;
+        bool built_ok = builder_build(&dep_builder, &dep_result, &build_error);
+        builder_free(&dep_builder);
+        if (!built_ok) {
+            string_append_fmt(out_error, "dependency `%s`: %s", name, build_error.data);
+            string_free(&build_error);
+            goto done;
+        }
+        string_free(&build_error);
+        string_array_push(&exposed.link_artifacts, dep_result.target_path.data);
+        string_append_str(&exposed.fingerprint_input, dep_result.target_path.data);
+        string_append_char(&exposed.fingerprint_input, 10);
+        string_free(&dep_result.target_path);
+    }
+
+    merge_all(&exposed.link_artifacts, &dep_resolved.link_artifacts);
+    merge_all(&exposed.link_args, &dep_resolved.link_args);
+
+    BuiltDependency *built = malloc(sizeof(BuiltDependency));
+    built->canonical_dir = string_create(canonical_dir);
+    resolved_init(&built->exposed);
+    merge_resolved(&built->exposed, &exposed);
+    array_push(&resolver->built, built);
+
+    merge_resolved(out, &exposed);
+    ok = true;
+
+done:
+    if (pushed) {
+        free(array_get(&resolver->stack_dirs, resolver->stack_dirs.len - 1));
+        resolver->stack_dirs.len--;
+        free(array_get(&resolver->stack_names, resolver->stack_names.len - 1));
+        resolver->stack_names.len--;
+    }
+    dependencies_free(&exposed);
+    dependencies_free(&dep_resolved);
+    if (own_manifest) manifest_free(dep_manifest);
+    return ok;
+}
+
 static bool resolve_one_dependency(const Dependency *dependency, const char *project_dir, Resolver *resolver, ResolvedDependencies *out, String *out_error) {
     if (dependency->kind != DEP_PATH) {
-        string_append_fmt(out_error, "dependency `%s` is not a path dependency", dependency->name.data);
-        return false;
+        const PinnedPackage *pinned = registry_find(resolver->resolution, dependency->name.data);
+        if (!pinned) {
+            string_append_fmt(out_error, "dependency `%s` was not resolved", dependency->name.data);
+            return false;
+        }
+        String canonical_dir = string_create(NULL);
+        if (!fs_canonical_path(pinned->checkout_dir.data, &canonical_dir)) {
+            string_append_fmt(out_error, "dependency `%s` checkout `%s` does not exist", dependency->name.data, pinned->checkout_dir.data);
+            string_free(&canonical_dir);
+            return false;
+        }
+        String manifest_path = string_create(NULL);
+        fs_path_join(canonical_dir.data, "Cast.toml", &manifest_path);
+        bool ok = resolve_dependency_tree(dependency->name.data, canonical_dir.data, (Manifest *)&pinned->manifest, false,
+                                          fs_exists(manifest_path.data) ? manifest_path.data : NULL,
+                                          pinned->identity.data, resolver, out, out_error);
+        string_free(&manifest_path);
+        string_free(&canonical_dir);
+        return ok;
     }
+
     String dep_dir = string_create(NULL);
     if (fs_path_is_absolute(dependency->path.data)) {
         string_append_str(&dep_dir, dependency->path.data);
     } else {
         fs_path_join(project_dir, dependency->path.data, &dep_dir);
     }
-
     String canonical_dir = string_create(NULL);
     if (!fs_canonical_path(dep_dir.data, &canonical_dir)) {
         string_append_fmt(out_error, "dependency `%s` path `%s` does not exist", dependency->name.data, dep_dir.data);
@@ -179,28 +317,6 @@ static bool resolve_one_dependency(const Dependency *dependency, const char *pro
         return false;
     }
     string_free(&dep_dir);
-
-    for (size_t i = 0; i < resolver->stack_dirs.len; i++) {
-        const char *stack_dir = (const char *)array_get(&resolver->stack_dirs, i);
-        if (strcmp(stack_dir, canonical_dir.data) == 0) {
-            string_append_str(out_error, "dependency cycle detected: ");
-            for (size_t j = i; j < resolver->stack_names.len; j++) {
-                string_append_fmt(out_error, "%s -> ", (const char *)array_get(&resolver->stack_names, j));
-            }
-            string_append_str(out_error, dependency->name.data);
-            string_free(&canonical_dir);
-            return false;
-        }
-    }
-
-    for (size_t i = 0; i < resolver->built.len; i++) {
-        const BuiltDependency *built = (const BuiltDependency *)array_get(&resolver->built, i);
-        if (string_equals(&built->canonical_dir, canonical_dir.data)) {
-            merge_resolved(out, &built->exposed);
-            string_free(&canonical_dir);
-            return true;
-        }
-    }
 
     Manifest dep_manifest;
     String dep_manifest_path = string_create(NULL);
@@ -213,7 +329,6 @@ static bool resolve_one_dependency(const Dependency *dependency, const char *pro
         return false;
     }
     string_free(&dep_error);
-
     if (!string_equals(&dep_manifest.package.name, dependency->name.data)) {
         string_append_fmt(out_error, "dependency name `%s` does not match package name `%s` in `%s`",
                           dependency->name.data, dep_manifest.package.name.data, dep_manifest_path.data);
@@ -222,114 +337,11 @@ static bool resolve_one_dependency(const Dependency *dependency, const char *pro
         string_free(&dep_manifest_path);
         return false;
     }
-
-    if (!is_library_target(dep_manifest.package.target_type.data)) {
-        string_append_fmt(out_error, "dependency `%s` has target_type `%s`, expected a library target (staticlib or dylib)",
-                          dependency->name.data, dep_manifest.package.target_type.data);
-        manifest_free(&dep_manifest);
-        string_free(&canonical_dir);
-        string_free(&dep_manifest_path);
-        return false;
-    }
-
-    string_array_push(&resolver->stack_dirs, canonical_dir.data);
-    string_array_push(&resolver->stack_names, dependency->name.data);
-
-    ResolvedDependencies dep_resolved;
-    resolved_init(&dep_resolved);
-    bool ok = resolve_project(&dep_manifest, canonical_dir.data, resolver, &dep_resolved, out_error);
-
-    free(array_get(&resolver->stack_dirs, resolver->stack_dirs.len - 1));
-    resolver->stack_dirs.len--;
-    free(array_get(&resolver->stack_names, resolver->stack_names.len - 1));
-    resolver->stack_names.len--;
-
-    if (!ok) {
-        dependencies_free(&dep_resolved);
-        manifest_free(&dep_manifest);
-        string_free(&canonical_dir);
-        string_free(&dep_manifest_path);
-        return false;
-    }
-
-    ResolvedDependencies exposed;
-    resolved_init(&exposed);
-
-    for (size_t i = 0; i < dep_manifest.build.include_dirs.len; i++) {
-        const char *inc = (const char *)array_get(&dep_manifest.build.include_dirs, i);
-        String inc_dir = string_create(NULL);
-        if (fs_path_is_absolute(inc)) {
-            string_append_str(&inc_dir, inc);
-        } else {
-            fs_path_join(canonical_dir.data, inc, &inc_dir);
-        }
-        if (fs_is_dir(inc_dir.data) && !string_array_contains(&exposed.include_dirs, inc_dir.data)) {
-            string_array_push(&exposed.include_dirs, inc_dir.data);
-        }
-        string_free(&inc_dir);
-    }
-    merge_unique(&exposed.include_dirs, &dep_resolved.include_dirs);
-    merge_unique(&exposed.compile_flags, &dep_resolved.compile_flags);
-
-    String manifest_content = string_create(NULL);
-    if (fs_read_file(dep_manifest_path.data, &manifest_content)) {
-        string_append_str(&exposed.fingerprint_input, manifest_content.data);
-        string_append_char(&exposed.fingerprint_input, '\n');
-    }
-    string_free(&manifest_content);
-    string_append_str(&exposed.fingerprint_input, dep_resolved.fingerprint_input.data);
-    string_append_char(&exposed.fingerprint_input, '\n');
-
-    if (resolver->build_dependencies) {
-        Builder dep_builder;
-        String build_error = string_create(NULL);
-        if (!builder_init(&dep_builder, &dep_manifest, canonical_dir.data, resolver->release, resolver->verbose, resolver->jobs, &dep_resolved, &build_error)) {
-            string_append_fmt(out_error, "dependency `%s`: %s", dependency->name.data, build_error.data);
-            string_free(&build_error);
-            dependencies_free(&exposed);
-            dependencies_free(&dep_resolved);
-            manifest_free(&dep_manifest);
-            string_free(&canonical_dir);
-            string_free(&dep_manifest_path);
-            return false;
-        }
-
-        BuildResult dep_result;
-        bool built_ok = builder_build(&dep_builder, &dep_result, &build_error);
-        builder_free(&dep_builder);
-        if (!built_ok) {
-            string_append_fmt(out_error, "dependency `%s`: %s", dependency->name.data, build_error.data);
-            string_free(&build_error);
-            dependencies_free(&exposed);
-            dependencies_free(&dep_resolved);
-            manifest_free(&dep_manifest);
-            string_free(&canonical_dir);
-            string_free(&dep_manifest_path);
-            return false;
-        }
-        string_free(&build_error);
-        string_array_push(&exposed.link_artifacts, dep_result.target_path.data);
-        string_append_str(&exposed.fingerprint_input, dep_result.target_path.data);
-        string_append_char(&exposed.fingerprint_input, '\n');
-        string_free(&dep_result.target_path);
-    }
-
-    merge_all(&exposed.link_artifacts, &dep_resolved.link_artifacts);
-    merge_all(&exposed.link_args, &dep_resolved.link_args);
-    dependencies_free(&dep_resolved);
-
-    BuiltDependency *built = malloc(sizeof(BuiltDependency));
-    built->canonical_dir = string_clone(&canonical_dir);
-    resolved_init(&built->exposed);
-    merge_resolved(&built->exposed, &exposed);
-    array_push(&resolver->built, built);
-
-    merge_resolved(out, &exposed);
-    dependencies_free(&exposed);
-    manifest_free(&dep_manifest);
+    bool ok = resolve_dependency_tree(dependency->name.data, canonical_dir.data, &dep_manifest, true,
+                                      dep_manifest_path.data, NULL, resolver, out, out_error);
     string_free(&canonical_dir);
     string_free(&dep_manifest_path);
-    return true;
+    return ok;
 }
 
 static bool resolve_project(const Manifest *manifest, const char *project_dir, Resolver *resolver, ResolvedDependencies *out, String *out_error) {
@@ -344,7 +356,7 @@ static bool resolve_project(const Manifest *manifest, const char *project_dir, R
     return true;
 }
 
-bool dependencies_resolve(const Manifest *manifest, const char *project_dir, bool release, bool verbose, size_t jobs, bool build_dependencies, ResolvedDependencies *out_resolved, String *out_error) {
+bool dependencies_resolve(const Manifest *manifest, const char *project_dir, bool release, bool verbose, size_t jobs, bool build_dependencies, bool offline, ResolvedDependencies *out_resolved, String *out_error) {
     resolved_init(out_resolved);
 
     Resolver resolver;
@@ -355,6 +367,7 @@ bool dependencies_resolve(const Manifest *manifest, const char *project_dir, boo
     resolver.verbose = verbose;
     resolver.jobs = jobs;
     resolver.build_dependencies = build_dependencies;
+    resolver.resolution = NULL;
 
     String canonical_project = string_create(NULL);
     const char *root_dir = project_dir;
@@ -364,7 +377,15 @@ bool dependencies_resolve(const Manifest *manifest, const char *project_dir, boo
         string_array_push(&resolver.stack_names, manifest->package.name.data);
     }
 
-    bool ok = resolve_project(manifest, root_dir, &resolver, out_resolved, out_error);
+    RegistryResolution resolution;
+    Array changes;
+    bool ok = registry_collect(manifest, root_dir, offline, REGISTRY_BUILD, NULL, &resolution, &changes, out_error);
+    string_array_free(&changes);
+    if (ok) {
+        resolver.resolution = &resolution;
+        ok = resolve_project(manifest, root_dir, &resolver, out_resolved, out_error);
+    }
+    registry_resolution_free(&resolution);
 
     string_free(&canonical_project);
     string_array_free(&resolver.stack_dirs);

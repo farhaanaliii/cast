@@ -15,6 +15,7 @@ static void print_main_help(void) {
     printf("  run    Build and execute the binary target\n");
     printf("  test   Discover, build, and execute unit tests under `tests/`\n");
     printf("  check  Check project code for compilation and syntax errors without linking\n");
+    printf("  update Update git and registry dependencies in Cast.lock\n");
     printf("  clean  Remove target build directory and generated object artifacts\n");
     printf("  fmt    Format source code files using `clang-format`\n");
     printf("  info   Inspect project package metadata and toolchain configuration\n");
@@ -26,7 +27,7 @@ static void print_main_help(void) {
 }
 
 static bool is_command(const char *cmd) {
-    const char *commands[] = { "new", "init", "build", "run", "test", "check", "clean", "fmt", "info", "help" };
+    const char *commands[] = { "new", "init", "build", "run", "test", "check", "update", "clean", "fmt", "info", "help" };
     for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
         if (strcmp(cmd, commands[i]) == 0) return true;
     }
@@ -66,6 +67,7 @@ static void print_command_help(const char *cmd) {
         printf("Options:\n");
         printf("  -r, --release Build in release mode\n");
         printf("  -j, --jobs <N> Compile with N parallel jobs (default: CPU count)\n");
+        printf("      --offline Use only the dependency cache, no fetching\n");
         printf("  -v, --verbose Use verbose output\n");
         printf("  -h, --help    Print help\n");
     } else if (strcmp(cmd, "run") == 0) {
@@ -76,6 +78,7 @@ static void print_command_help(const char *cmd) {
         printf("Options:\n");
         printf("  -r, --release Build in release mode\n");
         printf("  -j, --jobs <N> Compile with N parallel jobs (default: CPU count)\n");
+        printf("      --offline Use only the dependency cache, no fetching\n");
         printf("  -v, --verbose Use verbose output\n");
         printf("  -h, --help    Print help\n");
     } else if (strcmp(cmd, "test") == 0) {
@@ -84,6 +87,7 @@ static void print_command_help(const char *cmd) {
         printf("Options:\n");
         printf("  -r, --release Build in release mode\n");
         printf("  -j, --jobs <N> Compile with N parallel jobs (default: CPU count)\n");
+        printf("      --offline Use only the dependency cache, no fetching\n");
         printf("  -v, --verbose Use verbose output\n");
         printf("  -h, --help    Print help\n");
     } else if (strcmp(cmd, "check") == 0) {
@@ -92,6 +96,16 @@ static void print_command_help(const char *cmd) {
         printf("Options:\n");
         printf("  -r, --release Check in release mode\n");
         printf("  -j, --jobs <N> Check with N parallel jobs (default: CPU count)\n");
+        printf("      --offline Use only the dependency cache, no fetching\n");
+        printf("  -v, --verbose Use verbose output\n");
+        printf("  -h, --help    Print help\n");
+    } else if (strcmp(cmd, "update") == 0) {
+        printf("Update git and registry dependencies in Cast.lock.\n\n");
+        printf("Usage: cast update [OPTIONS] [NAME]\n\n");
+        printf("Arguments:\n");
+        printf("  [NAME]  Update only this dependency\n\n");
+        printf("Options:\n");
+        printf("      --offline Use only the dependency cache, no fetching\n");
         printf("  -v, --verbose Use verbose output\n");
         printf("  -h, --help    Print help\n");
     } else if (strcmp(cmd, "clean") == 0) {
@@ -179,6 +193,7 @@ static int parse_scaffold_options(const char *cmd, int argc, char **argv, int st
 typedef struct {
     bool release;
     bool verbose;
+    bool offline;
     size_t jobs;
 } BuildOptions;
 
@@ -229,6 +244,8 @@ static int parse_build_options(const char *cmd, int argc, char **argv, int start
             return -1;
         } else if (strcmp(arg, "-r") == 0 || strcmp(arg, "--release") == 0) {
             options->release = true;
+        } else if (strcmp(arg, "--offline") == 0) {
+            options->offline = true;
         } else if (is_verbose_flag(arg)) {
             options->verbose = true;
         } else {
@@ -322,16 +339,16 @@ int main(int argc, char **argv) {
     }
 
     if (strcmp(cmd, "build") == 0 || strcmp(cmd, "test") == 0 || strcmp(cmd, "check") == 0) {
-        BuildOptions options = { .release = false, .verbose = verbose, .jobs = 0 };
+        BuildOptions options = { .release = false, .verbose = verbose, .offline = false, .jobs = 0 };
         int parsed = parse_build_options(cmd, argc, argv, args_start, &options);
         if (parsed != 0) return parsed < 0 ? 0 : parsed;
-        if (strcmp(cmd, "build") == 0) return cmd_build(options.release, options.verbose, options.jobs) ? 0 : 1;
-        if (strcmp(cmd, "test") == 0) return cmd_test(options.release, options.verbose, options.jobs) ? 0 : 1;
-        return cmd_check(options.release, options.verbose, options.jobs) ? 0 : 1;
+        if (strcmp(cmd, "build") == 0) return cmd_build(options.release, options.verbose, options.jobs, options.offline) ? 0 : 1;
+        if (strcmp(cmd, "test") == 0) return cmd_test(options.release, options.verbose, options.jobs, options.offline) ? 0 : 1;
+        return cmd_check(options.release, options.verbose, options.jobs, options.offline) ? 0 : 1;
     }
 
     if (strcmp(cmd, "run") == 0) {
-        BuildOptions options = { .release = false, .verbose = verbose, .jobs = 0 };
+        BuildOptions options = { .release = false, .verbose = verbose, .offline = false, .jobs = 0 };
         Array trailing_args = string_array_create();
         bool after_separator = false;
 
@@ -347,6 +364,8 @@ int main(int argc, char **argv) {
                 return 0;
             } else if (strcmp(arg, "-r") == 0 || strcmp(arg, "--release") == 0) {
                 options.release = true;
+            } else if (strcmp(arg, "--offline") == 0) {
+                options.offline = true;
             } else if (is_verbose_flag(arg)) {
                 options.verbose = true;
             } else if (strcmp(arg, "-j") == 0 || strcmp(arg, "--jobs") == 0 || strncmp(arg, "--jobs=", 7) == 0 || (strncmp(arg, "-j", 2) == 0 && arg[2] != '\0')) {
@@ -363,9 +382,31 @@ int main(int argc, char **argv) {
             }
         }
 
-        bool ok = cmd_run(options.release, options.verbose, options.jobs, &trailing_args);
+        bool ok = cmd_run(options.release, options.verbose, options.jobs, options.offline, &trailing_args);
         string_array_free(&trailing_args);
         return ok ? 0 : 1;
+    }
+
+
+    if (strcmp(cmd, "update") == 0) {
+        bool offline = false;
+        const char *name = NULL;
+        for (int i = args_start; i < argc; i++) {
+            const char *arg = argv[i];
+            if (is_help_flag(arg)) {
+                print_command_help(cmd);
+                return 0;
+            } else if (strcmp(arg, "--offline") == 0) {
+                offline = true;
+            } else if (is_verbose_flag(arg)) {
+                continue;
+            } else if (arg[0] != '-' && arg[0] != 0 && !name) {
+                name = arg;
+            } else {
+                return error_unexpected(cmd, arg);
+            }
+        }
+        return cmd_update(name, offline) ? 0 : 1;
     }
 
     if (strcmp(cmd, "clean") == 0) {

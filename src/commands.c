@@ -3,6 +3,7 @@
 #include "builder.h"
 #include "sources.h"
 #include "dependencies.h"
+#include "registry.h"
 #include "compiler.h"
 #include "fs.h"
 #include "colors.h"
@@ -25,9 +26,9 @@ static bool load_manifest_or_report(const char *cwd, Manifest *manifest, String 
     return false;
 }
 
-static bool build_project(Manifest *manifest, const char *cwd, bool release, bool verbose, size_t jobs, BuildResult *out_res, ResolvedDependencies *out_resolved) {
+static bool build_project(Manifest *manifest, const char *cwd, bool release, bool verbose, size_t jobs, bool offline, BuildResult *out_res, ResolvedDependencies *out_resolved) {
     String err = string_create(NULL);
-    if (!dependencies_resolve(manifest, cwd, release, verbose, jobs, true, out_resolved, &err)) {
+    if (!dependencies_resolve(manifest, cwd, release, verbose, jobs, true, offline, out_resolved, &err)) {
         fprintf(stderr, "error: %s\n", err.data);
         string_free(&err);
         return false;
@@ -49,7 +50,7 @@ static bool build_project(Manifest *manifest, const char *cwd, bool release, boo
     return ok;
 }
 
-bool cmd_build(bool release, bool verbose, size_t jobs) {
+bool cmd_build(bool release, bool verbose, size_t jobs, bool offline) {
     String cwd = string_create(NULL);
     fs_get_cwd(&cwd);
 
@@ -63,7 +64,7 @@ bool cmd_build(bool release, bool verbose, size_t jobs) {
 
     BuildResult res;
     ResolvedDependencies resolved;
-    if (!build_project(&manifest, cwd.data, release, verbose, jobs, &res, &resolved)) {
+    if (!build_project(&manifest, cwd.data, release, verbose, jobs, offline, &res, &resolved)) {
         dependencies_free(&resolved);
         manifest_free(&manifest);
         string_free(&cwd);
@@ -79,7 +80,7 @@ bool cmd_build(bool release, bool verbose, size_t jobs) {
     return true;
 }
 
-bool cmd_run(bool release, bool verbose, size_t jobs, const Array *args) {
+bool cmd_run(bool release, bool verbose, size_t jobs, bool offline, const Array *args) {
     String cwd = string_create(NULL);
     fs_get_cwd(&cwd);
 
@@ -102,7 +103,7 @@ bool cmd_run(bool release, bool verbose, size_t jobs, const Array *args) {
 
     BuildResult build_res;
     ResolvedDependencies resolved;
-    if (!build_project(&manifest, cwd.data, release, verbose, jobs, &build_res, &resolved)) {
+    if (!build_project(&manifest, cwd.data, release, verbose, jobs, offline, &build_res, &resolved)) {
         dependencies_free(&resolved);
         manifest_free(&manifest);
         string_free(&cwd);
@@ -132,7 +133,7 @@ bool cmd_run(bool release, bool verbose, size_t jobs, const Array *args) {
     return success;
 }
 
-bool cmd_test(bool release, bool verbose, size_t jobs) {
+bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
     String cwd = string_create(NULL);
     fs_get_cwd(&cwd);
 
@@ -159,7 +160,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs) {
     BuildResult build_res;
     ResolvedDependencies resolved;
     String err = string_create(NULL);
-    if (!build_project(&manifest, cwd.data, release, verbose, jobs, &build_res, &resolved)) {
+    if (!build_project(&manifest, cwd.data, release, verbose, jobs, offline, &build_res, &resolved)) {
         dependencies_free(&resolved);
         manifest_free(&manifest);
         string_free(&cwd);
@@ -349,7 +350,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs) {
     return (failed == 0);
 }
 
-bool cmd_check(bool release, bool verbose, size_t jobs) {
+bool cmd_check(bool release, bool verbose, size_t jobs, bool offline) {
     String cwd = string_create(NULL);
     fs_get_cwd(&cwd);
 
@@ -363,7 +364,7 @@ bool cmd_check(bool release, bool verbose, size_t jobs) {
 
     ResolvedDependencies resolved;
     String err = string_create(NULL);
-    if (!dependencies_resolve(&manifest, cwd.data, release, verbose, jobs, false, &resolved, &err)) {
+    if (!dependencies_resolve(&manifest, cwd.data, release, verbose, jobs, false, offline, &resolved, &err)) {
         fprintf(stderr, "error: %s\n", err.data);
         dependencies_free(&resolved);
         manifest_free(&manifest);
@@ -396,6 +397,40 @@ bool cmd_check(bool release, bool verbose, size_t jobs) {
     string_free(&manifest_path);
     string_free(&err);
     return res;
+}
+
+bool cmd_update(const char *name, bool offline) {
+    String cwd = string_create(NULL);
+    fs_get_cwd(&cwd);
+
+    Manifest manifest;
+    String manifest_path = string_create(NULL);
+    if (!load_manifest_or_report(cwd.data, &manifest, &manifest_path)) {
+        string_free(&cwd);
+        string_free(&manifest_path);
+        return false;
+    }
+
+    RegistryResolution resolution;
+    Array changes;
+    String err = string_create(NULL);
+    bool ok = registry_collect(&manifest, cwd.data, offline, REGISTRY_UPDATE, name, &resolution, &changes, &err);
+    if (!ok) {
+        fprintf(stderr, "error: %s\n", err.data);
+    } else if (changes.len == 0) {
+        printf("All dependencies are up to date.\n");
+    } else {
+        for (size_t i = 0; i < changes.len; i++) {
+            printf("%s\n", (const char *)array_get(&changes, i));
+        }
+    }
+    string_array_free(&changes);
+    registry_resolution_free(&resolution);
+    string_free(&err);
+    manifest_free(&manifest);
+    string_free(&cwd);
+    string_free(&manifest_path);
+    return ok;
 }
 
 bool cmd_clean(void) {
