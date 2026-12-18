@@ -190,6 +190,8 @@ mylib = "../mylib"
 
 Cast builds dependencies recursively in the same profile, adds their include directories to your compile, and links their artifacts before transitive dependencies. Cycles, missing paths, name mismatches, and binary targets fail with a plain error. Public headers belong in the dependency include directories declared in its `Cast.toml`.
 
+Everything a dependency needs at compile or link time propagates to the final app automatically, transitively, in link order after the dependency artifact: `libs`, pkg-config compile and link flags, `ldflags`, `public_defines`, the Windows `subsystem`, and Windows `resources`. The consumer manifest stays platform-free; adding the dependency is the whole job, like Cargo.
+
 System libraries and pkg-config packages are declared in `[build]`:
 
 ```toml
@@ -198,7 +200,38 @@ libs = ["m", "pthread"]
 pkg_config = ["zlib", "openssl"]
 ```
 
-`libs` entries link as `-l<name>` unless they already start with `-`. `pkg_config` packages resolve through the `pkg-config` tool for both compile and link flags, and fail plainly when pkg-config or a package is missing.
+`libs` entries link as `-l<name>` unless they already start with `-`. `pkg_config` packages resolve through the `pkg-config` tool for both compile and link flags, and fail plainly when pkg-config or a package is missing. An entry can carry an install hint after a pipe, shown in that error:
+
+```toml
+[build]
+defines = ["MY_PRIVATE=1"]
+public_defines = ["MY_PUBLIC=1"]
+pkg_config = ["gtk4|install with: sudo apt install libgtk-4-dev (Debian/Ubuntu), sudo dnf install gtk4-devel (Fedora), or sudo pacman -S gtk4 (Arch)"]
+```
+
+`defines` apply to this package's own compiles; `public_defines` also apply to every consumer compile. Write macros without `-D`.
+
+### Native platform sections
+
+A native package with per-OS backends declares them in its own `Cast.toml`. Sections are append-only: they add to `[build]`, never override it. The only platform names are `windows`, `linux`, and `macos`; anything else, and any unknown key, fails with a line number. Allowed keys are `sources`, `defines`, `public_defines`, `libs`, `pkg_config`, `flags`, `ldflags`, `include_dirs`, `resources`, and `subsystem`:
+
+```toml
+[build]
+sources = ["src/gui.c"]
+public_defines = ["GUI_PUBLIC=1"]
+
+[platforms.windows]
+sources = ["src/gui_win32.c"]
+libs = ["user32", "comctl32"]
+subsystem = "gui"
+resources = ["app.rc"]
+
+[platforms.linux]
+sources = ["src/gui_gtk.c"]
+pkg_config = ["gtk4|install with: sudo apt install libgtk-4-dev"]
+```
+
+`subsystem = "gui"` in `[build]` or a platform section gives a Windows GUI executable with no console window (`-mwindows`); `"console"` is the explicit opposite. It is declared by the crate and propagates to the final app, so consumers never set it. `resources` lists `.rc` files compiled with `windres` into the final Windows executable, for the application manifest and icon; a missing `windres` fails plainly. On other platforms resources are skipped with a plain note. Cast never installs system packages itself; a missing pkg-config package fails with its install hint.
 
 ### Git dependencies and recipes
 
@@ -218,7 +251,7 @@ libs = []
 pkg_config = []
 ```
 
-Recipe fields are `lang`, `edition`, `target_type`, `sources`, `exclude`, `include_dirs`, `defines`, `flags`, `libs`, `pkg_config`, `depends`, and `public_defines`. They are optional as a group: if any recipe field is present, `lang`, `edition`, and `target_type` are all required, so a partial recipe fails plain instead of defaulting. `sources` and `exclude` follow the source selection rules below and cannot combine; paths are relative to the dependency checkout root and cannot escape it. `defines` entries become `-D<entry>` compile flags and `flags` are raw compile flags. When `include_dirs` is omitted from a recipe, the checkout root is exposed. Unknown keys, wrong types, and empty strings fail with line numbers.
+Recipe fields are `lang`, `edition`, `target_type`, `sources`, `exclude`, `include_dirs`, `defines`, `flags`, `libs`, `pkg_config`, `depends`, `public_defines`, `ldflags`, `subsystem`, and `resources`. They are optional as a group: if any recipe field is present, `lang`, `edition`, and `target_type` are all required, so a partial recipe fails plain instead of defaulting. `sources` and `exclude` follow the source selection rules below and cannot combine; paths are relative to the dependency checkout root and cannot escape it. `defines` entries become `-D<entry>` compile flags and `flags` are raw compile flags. When `include_dirs` is omitted from a recipe, the checkout root is exposed. Unknown keys, wrong types, and empty strings fail with line numbers.
 
 Recipe priority when building a dependency:
 
@@ -231,7 +264,7 @@ Recipe priority when building a dependency:
 
 Three primitives cover projects that a flat recipe cannot, without Cast knowing anything about a specific project. They work the same in a consumer recipe and in an index entry, and the index still holds exactly one file per package.
 
-Platform appends add per-OS sources, defines, libs, include dirs, and generated lines. They only append, never override. The only platform names are `windows`, `linux`, and `macos`; anything else, and any other key, fails with a line number:
+Platform appends add per-OS sources, defines, public defines, libs, pkg-config packages, flags, ldflags, include dirs, resources, subsystem, and generated lines. The same keys work in native `[platforms.<os>]` sections, except `generate_lines`, which is recipe-only. They only append, never override. The only platform names are `windows`, `linux`, and `macos`; anything else, and any other key, fails with a line number:
 
 ```toml
 [dependencies.example.platforms.windows]
