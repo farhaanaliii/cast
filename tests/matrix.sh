@@ -284,6 +284,52 @@ check_fails "invalid manifest target_type rejected" sh -c "cd '$work/strictapp' 
 printf '[package]\nname = "strictapp"\nname = "other"\nversion = "0.1.0"\nlang = "c"\nedition = "c17"\ntarget_type = "bin"\n' > "$work/strictapp/Cast.toml"
 check_fails "duplicate manifest key rejected" sh -c "cd '$work/strictapp' && '$cast_bin' build"
 
+# Source selection
+"$cast_bin" new selapp --c >"$log" 2>&1
+printf '#include <stdio.h>\nint main(void) { printf("sel=ok\\n"); return 0; }\n' > "$work/selapp/src/main.c"
+printf 'this is not C at all ;;;\n' > "$work/selapp/src/skip.c"
+sel_manifest() {
+    printf '[package]\nname = "selapp"\nversion = "0.1.0"\nlang = "c"\nedition = "c17"\ntarget_type = "bin"\n[build]\n%s\n' "$1" > "$work/selapp/Cast.toml"
+}
+sel_manifest 'sources = ["src/main.c"]'
+check_output_contains "sources exact list ignores unlisted broken file" "sel=ok" sh -c "cd '$work/selapp' && '$cast_bin' run"
+sel_manifest 'exclude = ["src/skip.c"]'
+check "exclude exact file drops it" sh -c "cd '$work/selapp' && '$cast_bin' build"
+mkdir -p "$work/selapp/src/gen"
+printf 'also not C ;;;\n' > "$work/selapp/src/gen/bad.c"
+sel_manifest 'exclude = ["src/skip.c", "src/gen"]'
+check "exclude directory prefix drops subtree" sh -c "cd '$work/selapp' && '$cast_bin' build"
+sel_manifest 'sources = ["src/main.c"]
+exclude = ["src/skip.c"]'
+check_fails "sources plus exclude rejected" sh -c "cd '$work/selapp' && '$cast_bin' build"
+sel_manifest 'sources = ["src/nope.c"]'
+if (cd "$work/selapp" && "$cast_bin" build) >"$log" 2>&1; then
+    fail "missing source rejected with path named (expected failure, got success)"
+elif grep -q "src/nope.c" "$log"; then
+    pass "missing source rejected with path named"
+else
+    fail "missing source rejected with path named"
+fi
+sel_manifest 'sources = ["src/main.c", "./src/main.c"]'
+check_fails "duplicate source rejected" sh -c "cd '$work/selapp' && '$cast_bin' build"
+sel_manifest 'exclude = ["src/nope"]'
+check_fails "exclude matching nothing rejected" sh -c "cd '$work/selapp' && '$cast_bin' build"
+sel_manifest 'sources = ["/tmp/abs.c"]'
+check_fails "absolute source path rejected" sh -c "cd '$work/selapp' && '$cast_bin' build"
+sel_manifest 'sources = ["../outside.c"]'
+check_fails "dotdot source path rejected" sh -c "cd '$work/selapp' && '$cast_bin' build"
+mkdir -p "$work/selapp/src/a" "$work/selapp/src/a_b"
+printf 'int b_c_value(void) { return 1; }\n' > "$work/selapp/src/a/b_c.c"
+printf 'int c_value(void) { return 2; }\n' > "$work/selapp/src/a_b/c.c"
+printf '#include <stdio.h>\nint b_c_value(void);\nint c_value(void);\nint main(void) { printf("collision=%%d\\n", b_c_value() + c_value()); return 0; }\n' > "$work/selapp/src/main.c"
+sel_manifest 'sources = ["src/main.c", "src/a/b_c.c", "src/a_b/c.c"]'
+check_output_contains "object name collision case links" "collision=3" sh -c "cd '$work/selapp' && '$cast_bin' run"
+if (cd "$work/selapp" && "$cast_bin" info --json) >"$log" 2>&1 && grep -q "src/main.c" "$log" && ! grep -q "skip.c" "$log"; then
+    pass "info lists resolved sources only"
+else
+    fail "info lists resolved sources only"
+fi
+
 echo ""
 echo "matrix: $passed passed, $skipped skipped, $failed failed"
 if [ "$failed" -ne 0 ]; then
