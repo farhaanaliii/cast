@@ -54,6 +54,28 @@ static String recipe_hash_of(const Recipe *recipe) {
         hash_array_field(&canonical, "flags", &recipe->flags);
         hash_array_field(&canonical, "libs", &recipe->libs);
         hash_array_field(&canonical, "pkg_config", &recipe->pkg_config);
+        hash_array_field(&canonical, "depends", &recipe->depends);
+        hash_field(&canonical, "generate_file", recipe->generate_file.data);
+        hash_array_field(&canonical, "generate_lines", &recipe->generate_lines);
+        for (int platform = 0; platform < 3; platform++) {
+            const RecipePlatform *append = &recipe->platforms[platform];
+            String key = string_create(NULL);
+            string_append_fmt(&key, "platforms.%s.sources", recipe_platform_name(platform));
+            hash_array_field(&canonical, key.data, &append->sources);
+            string_clear(&key);
+            string_append_fmt(&key, "platforms.%s.defines", recipe_platform_name(platform));
+            hash_array_field(&canonical, key.data, &append->defines);
+            string_clear(&key);
+            string_append_fmt(&key, "platforms.%s.libs", recipe_platform_name(platform));
+            hash_array_field(&canonical, key.data, &append->libs);
+            string_clear(&key);
+            string_append_fmt(&key, "platforms.%s.include_dirs", recipe_platform_name(platform));
+            hash_array_field(&canonical, key.data, &append->include_dirs);
+            string_clear(&key);
+            string_append_fmt(&key, "platforms.%s.generate_lines", recipe_platform_name(platform));
+            hash_array_field(&canonical, key.data, &append->generate_lines);
+            string_free(&key);
+        }
     }
     String out = hash_hex(canonical.data);
     string_free(&canonical);
@@ -593,6 +615,7 @@ typedef struct {
     String version;
     String tag;
     String rev;
+    int line;
     Recipe recipe;
 } IndexEntry;
 
@@ -694,10 +717,23 @@ static bool index_load(const char *index_dir, const char *dep_name, Index *out_i
     }
 
     static const char *const entry_keys[] = { "version", "tag", "rev", "lang", "edition", "target_type",
-                                              "sources", "exclude", "include_dirs", "defines", "flags", "libs", "pkg_config" };
+                                              "sources", "exclude", "include_dirs", "defines", "flags", "libs", "pkg_config", "depends" };
     for (size_t i = 0; ok && i < doc.sections.len; i++) {
         const TomlSection *sec = (const TomlSection *)array_get(&doc.sections, i);
         if (sec->name[0] == 0) continue;
+        if (!sec->array_table && strncmp(sec->name, "versions.", 9) == 0) {
+            if (out_index->entries.len == 0) {
+                string_append_fmt(out_error, "%s: line %d: section [%s] has no [[versions]] entry before it", context.data, sec->line, sec->name);
+                ok = false;
+                break;
+            }
+            IndexEntry *entry = (IndexEntry *)array_get(&out_index->entries, out_index->entries.len - 1);
+            if (!recipe_parse_subsection(sec, "versions", context.data, &entry->recipe, out_error)) {
+                ok = false;
+                break;
+            }
+            continue;
+        }
         if (!sec->array_table || strcmp(sec->name, "versions") != 0) {
             string_append_fmt(out_error, "%s: line %d: unknown section [%s], expected [[versions]]", context.data, sec->line, sec->name);
             ok = false;
@@ -752,6 +788,7 @@ static bool index_load(const char *index_dir, const char *dep_name, Index *out_i
         entry->version = string_create(version);
         entry->tag = string_create(tag);
         entry->rev = string_create(rev);
+        entry->line = sec->line;
         if (!recipe_parse_section(sec, context.data, &entry->recipe, out_error)) {
             string_free(&entry->version);
             string_free(&entry->tag);
@@ -761,6 +798,10 @@ static bool index_load(const char *index_dir, const char *dep_name, Index *out_i
             break;
         }
         array_push(&out_index->entries, entry);
+    }
+    for (size_t i = 0; ok && i < out_index->entries.len; i++) {
+        const IndexEntry *entry = (const IndexEntry *)array_get(&out_index->entries, i);
+        if (!recipe_validate_complete(&entry->recipe, context.data, "[[versions]]", entry->line, out_error)) ok = false;
     }
     if (ok && out_index->entries.len == 0) {
         string_append_fmt(out_error, "%s: no [[versions]] entries", context.data);
@@ -1017,7 +1058,7 @@ PinnedPackage *registry_find(RegistryResolution *resolution, const char *name) {
     return NULL;
 }
 
-static Manifest synthesize_manifest(const char *name, const char *version, const Recipe *recipe) {
+static Manifest synthesize_manifest(const char *name, const char *version, const Recipe *recipe, const Manifest *declaring, const char *registry_name) {
     bool is_cpp = strcmp(recipe->lang.data, "cpp") == 0 || strcmp(recipe->lang.data, "CPP") == 0;
     Manifest m = manifest_create_default(name, is_cpp, recipe->target_type.data);
     string_free(&m.package.version);
@@ -1039,6 +1080,13 @@ static Manifest synthesize_manifest(const char *name, const char *version, const
     for (size_t i = 0; i < recipe->flags.len; i++) {
         string_array_push(&m.build.flags, (const char *)array_get(&recipe->flags, i));
     }
+    const RecipePlatform *append = &recipe->platforms[recipe_current_platform()];
+    for (size_t i = 0; i < append->defines.len; i++) {
+        String flag = string_create(NULL);
+        string_append_fmt(&flag, "-D%s", (const char *)array_get(&append->defines, i));
+        string_array_push(&m.build.flags, flag.data);
+        string_free(&flag);
+    }
     string_array_free(&m.build.cflags);
     m.build.cflags = string_array_create();
     string_array_free(&m.build.cxxflags);
@@ -1052,6 +1100,9 @@ static Manifest synthesize_manifest(const char *name, const char *version, const
             string_array_push(&m.build.include_dirs, (const char *)array_get(&recipe->include_dirs, i));
         }
     }
+    for (size_t i = 0; i < append->include_dirs.len; i++) {
+        string_array_push(&m.build.include_dirs, (const char *)array_get(&append->include_dirs, i));
+    }
     string_array_free(&m.build.sources);
     m.build.sources = string_array_create();
     for (size_t i = 0; i < recipe->sources.len; i++) string_array_push(&m.build.sources, (const char *)array_get(&recipe->sources, i));
@@ -1064,6 +1115,34 @@ static Manifest synthesize_manifest(const char *name, const char *version, const
     string_array_free(&m.build.pkg_config);
     m.build.pkg_config = string_array_create();
     for (size_t i = 0; i < recipe->pkg_config.len; i++) string_array_push(&m.build.pkg_config, (const char *)array_get(&recipe->pkg_config, i));
+    for (size_t i = 0; i < append->libs.len; i++) string_array_push(&m.build.libs, (const char *)array_get(&append->libs, i));
+    for (size_t i = 0; i < append->sources.len; i++) string_array_push(&m.build.extra_sources, (const char *)array_get(&append->sources, i));
+    string_free(&m.build.generate_file);
+    m.build.generate_file = string_clone(&recipe->generate_file);
+    for (size_t i = 0; i < recipe->generate_lines.len; i++) string_array_push(&m.build.generate_lines, (const char *)array_get(&recipe->generate_lines, i));
+    for (size_t i = 0; i < append->generate_lines.len; i++) string_array_push(&m.build.generate_lines, (const char *)array_get(&append->generate_lines, i));
+    if (declaring) {
+        for (size_t i = 0; i < declaring->registries.len; i++) {
+            const Registry *source = (const Registry *)array_get(&declaring->registries, i);
+            Registry *registry = malloc(sizeof(Registry));
+            registry->name = string_clone(&source->name);
+            registry->url = string_clone(&source->url);
+            array_push(&m.registries, registry);
+        }
+    }
+    for (size_t i = 0; i < recipe->depends.len; i++) {
+        Dependency *dependency = malloc(sizeof(Dependency));
+        dependency->name = string_create((const char *)array_get(&recipe->depends, i));
+        dependency->kind = DEP_REGISTRY;
+        dependency->path = string_create(NULL);
+        dependency->git = string_create(NULL);
+        dependency->tag = string_create(NULL);
+        dependency->rev = string_create(NULL);
+        dependency->version = string_create(NULL);
+        dependency->registry = string_create(registry_name ? registry_name : "");
+        recipe_init(&dependency->recipe);
+        array_push(&m.dependencies, dependency);
+    }
     return m;
 }
 
@@ -1132,7 +1211,7 @@ static int seen_check(Collect *collect, const char *name, const char *identity, 
     return 0;
 }
 
-static PinnedPackage *finish_pinned(Collect *collect, const Dependency *dep, const char *source, const char *version,
+static PinnedPackage *finish_pinned(Collect *collect, const Manifest *declaring, const Dependency *dep, const char *source, const char *version,
                                     const char *git_url, const char *tag, const char *rev, const char *bare_path,
                                     const Recipe *index_recipe, bool lock_used, const LockEntry *lock_entry,
                                     const char *report_from, String *out_error) {
@@ -1172,7 +1251,7 @@ static PinnedPackage *finish_pinned(Collect *collect, const Dependency *dep, con
             string_free(&display_version);
             display_version = string_create(short_rev);
         }
-        manifest = synthesize_manifest(dep->name.data, display_version.data, recipe);
+        manifest = synthesize_manifest(dep->name.data, display_version.data, recipe, declaring, dep->kind == DEP_REGISTRY ? dep->registry.data : NULL);
         string_free(&display_version);
         recipe_hash = recipe_hash_of(recipe);
     } else {
@@ -1219,7 +1298,7 @@ static PinnedPackage *finish_pinned(Collect *collect, const Dependency *dep, con
         string_free(&checkout_dir);
         return NULL;
     }
-    if (lock_used && lock_entry && !string_equals(&recipe_hash, lock_entry->recipe_hash.data)) {
+    if (collect->mode == REGISTRY_BUILD && lock_used && lock_entry && !string_equals(&recipe_hash, lock_entry->recipe_hash.data)) {
         String detail = string_create(NULL);
         string_append_fmt(&detail, "recipe hash %s in the lock, %s from the current recipe", lock_entry->recipe_hash.data, recipe_hash.data);
         lock_mismatch(out_error, dep->name.data, detail.data);
@@ -1229,7 +1308,6 @@ static PinnedPackage *finish_pinned(Collect *collect, const Dependency *dep, con
         string_free(&checkout_dir);
         return NULL;
     }
-    (void)collect;
 
     PinnedPackage *pkg = malloc(sizeof(PinnedPackage));
     pkg->name = string_create(dep->name.data);
@@ -1308,9 +1386,10 @@ static PinnedPackage *resolve_registry_dependency(Collect *collect, const Manife
     }
     string_free(&load_error);
 
+    bool any_version = dep->version.len == 0;
     bool lock_source_ok = lock_entry && string_equals(&lock_entry->source, source.data);
     int lock_vs_manifest = lock_entry ? version_compare(lock_entry->version.data, dep->version.data) : 2;
-    bool lock_version_ok = lock_source_ok && (lock_vs_manifest == 0 || lock_vs_manifest == 1 ||
+    bool lock_version_ok = lock_source_ok && (any_version || lock_vs_manifest == 0 || lock_vs_manifest == 1 ||
                                               (lock_vs_manifest == 2 && string_equals(&lock_entry->version, dep->version.data)));
 
     String chosen = string_create(NULL);
@@ -1323,6 +1402,16 @@ static PinnedPackage *resolve_registry_dependency(Collect *collect, const Manife
             for (size_t i = 0; i < index.entries.len; i++) {
                 const IndexEntry *entry = (const IndexEntry *)array_get(&index.entries, i);
                 if (version_compare(entry->version.data, chosen.data) == 1) {
+                    string_clear(&chosen);
+                    string_append_str(&chosen, entry->version.data);
+                }
+            }
+        }
+        if (any_version && !lock_version_ok) {
+            string_clear(&chosen);
+            for (size_t i = 0; i < index.entries.len; i++) {
+                const IndexEntry *entry = (const IndexEntry *)array_get(&index.entries, i);
+                if (chosen.len == 0 || version_compare(entry->version.data, chosen.data) == 1) {
                     string_clear(&chosen);
                     string_append_str(&chosen, entry->version.data);
                 }
@@ -1354,6 +1443,14 @@ static PinnedPackage *resolve_registry_dependency(Collect *collect, const Manife
             lock_used = true;
         } else {
             string_append_str(&chosen, dep->version.data);
+        }
+    } else if (any_version) {
+        for (size_t i = 0; i < index.entries.len; i++) {
+            const IndexEntry *entry = (const IndexEntry *)array_get(&index.entries, i);
+            if (chosen.len == 0 || version_compare(entry->version.data, chosen.data) == 1) {
+                string_clear(&chosen);
+                string_append_str(&chosen, entry->version.data);
+            }
         }
     } else {
         string_append_str(&chosen, dep->version.data);
@@ -1435,7 +1532,7 @@ static PinnedPackage *resolve_registry_dependency(Collect *collect, const Manife
             string_append_fmt(out_error, "dependency `%s`: tag `%s` in `%s` resolves to rev %s, but the index pins rev %s, run `cast update` after the index is fixed",
                               dep->name.data, tag.data, git_url.data, resolved.data, rev.data);
         } else {
-            pkg = finish_pinned(collect, dep, source.data, chosen.data, git_url.data, tag.data, rev.data,
+            pkg = finish_pinned(collect, declaring, dep, source.data, chosen.data, git_url.data, tag.data, rev.data,
                                 bare_path.data, &index_recipe, lock_used, lock_entry, report_from.data, out_error);
         }
         string_free(&resolved);
@@ -1610,7 +1707,7 @@ static PinnedPackage *resolve_git_dependency(Collect *collect, const Dependency 
         lock_mismatch(out_error, dep->name.data, detail.data);
         string_free(&detail);
     } else {
-        pkg = finish_pinned(collect, dep, "git", "", dep->git.data, target_tag.data, resolved.data,
+        pkg = finish_pinned(collect, NULL, dep, "git", "", dep->git.data, target_tag.data, resolved.data,
                             bare_path.data, NULL, lock_used, lock_entry, report_from.data, out_error);
     }
     string_free(&resolved);

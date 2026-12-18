@@ -214,6 +214,20 @@ static bool resolve_dependency_tree(const char *name, const char *canonical_dir,
         }
         string_free(&inc_dir);
     }
+    if (dep_manifest->build.generate_file.len > 0) {
+        String generated_dir = string_create(NULL);
+        fs_path_join(canonical_dir, dep_manifest->build.target_dir.data, &generated_dir);
+        String profile_dir = string_create(NULL);
+        fs_path_join(generated_dir.data, resolver->release ? "release" : "debug", &profile_dir);
+        String include_dir = string_create(NULL);
+        fs_path_join(profile_dir.data, "generated", &include_dir);
+        if (!string_array_contains(&exposed.include_dirs, include_dir.data)) {
+            string_array_push(&exposed.include_dirs, include_dir.data);
+        }
+        string_free(&generated_dir);
+        string_free(&profile_dir);
+        string_free(&include_dir);
+    }
     merge_unique(&exposed.include_dirs, &dep_resolved.include_dirs);
     merge_unique(&exposed.compile_flags, &dep_resolved.compile_flags);
 

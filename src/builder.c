@@ -140,6 +140,9 @@ static bool compute_fingerprint(const Builder *b, const Array *sources, String *
     hash = fingerprint_hash_array(hash, &m->build.libs);
     hash = fingerprint_hash_array(hash, &m->build.sources);
     hash = fingerprint_hash_array(hash, &m->build.exclude);
+    hash = fingerprint_hash_array(hash, &m->build.extra_sources);
+    hash = fingerprint_hash(hash, m->build.generate_file.data);
+    hash = fingerprint_hash_array(hash, &m->build.generate_lines);
     hash = fingerprint_hash_array(hash, sources);
 
     String profile_text = string_create(NULL);
@@ -285,6 +288,44 @@ static String object_name_for(const char *project_dir, const char *src_path) {
     return out;
 }
 
+/* Write the recipe generated file into target/<profile>/generated.
+ * Lines are opaque; the generated directory is on the include path. */
+static bool write_generated_file(const Builder *b, String *out_error) {
+    if (b->manifest->build.generate_file.len == 0) return true;
+    String dir = string_create(NULL);
+    fs_path_join(b->project_dir, b->manifest->build.target_dir.data, &dir);
+    String profile_dir = string_create(NULL);
+    fs_path_join(dir.data, b->release ? "release" : "debug", &profile_dir);
+    String generated_dir = string_create(NULL);
+    fs_path_join(profile_dir.data, "generated", &generated_dir);
+    String path = string_create(NULL);
+    fs_path_join(generated_dir.data, b->manifest->build.generate_file.data, &path);
+    String parent = string_clone(&path);
+    char *slash = strrchr(parent.data, '/');
+    char *backslash = strrchr(parent.data, '\\');
+    if (backslash && (!slash || backslash > slash)) slash = backslash;
+    if (slash) *slash = '\0';
+    bool ok = fs_mkdir_p(parent.data);
+    if (ok) {
+        String content = string_create(NULL);
+        for (size_t i = 0; i < b->manifest->build.generate_lines.len; i++) {
+            string_append_str(&content, (const char *)array_get(&b->manifest->build.generate_lines, i));
+            string_append_char(&content, '\n');
+        }
+        ok = fs_write_file(path.data, content.data);
+        string_free(&content);
+    }
+    if (!ok) {
+        string_append_fmt(out_error, "could not write generated file `%s`", path.data);
+    }
+    string_free(&dir);
+    string_free(&profile_dir);
+    string_free(&generated_dir);
+    string_free(&path);
+    string_free(&parent);
+    return ok;
+}
+
 bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
     double start_time = monotonic_seconds();
     const char *mode_str = b->release ? "release" : "debug";
@@ -321,6 +362,14 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
 
     if (!fs_mkdir_p(deps_dir.data)) {
         string_append_fmt(out_error, "failed to create build dir `%s`", deps_dir.data);
+        string_free(&target_dir);
+        string_free(&out_dir);
+        string_free(&deps_dir);
+        string_array_free(&sources);
+        return false;
+    }
+
+    if (!write_generated_file(b, out_error)) {
         string_free(&target_dir);
         string_free(&out_dir);
         string_free(&deps_dir);
@@ -531,6 +580,11 @@ bool builder_check(const Builder *b, String *out_error) {
 
     Array sources;
     if (!sources_resolve(b->manifest, b->project_dir, &sources, out_error)) {
+        string_array_free(&sources);
+        return false;
+    }
+
+    if (!write_generated_file(b, out_error)) {
         string_array_free(&sources);
         return false;
     }

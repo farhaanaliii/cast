@@ -67,6 +67,22 @@ static void apply_common_flags(Array *args, const Compiler *compiler, const Mani
         string_free(&std_flag);
     }
 
+    if (manifest->build.generate_file.len > 0) {
+        String generated_dir = string_create(NULL);
+        fs_path_join(project_dir, manifest->build.target_dir.data, &generated_dir);
+        String profile_dir = string_create(NULL);
+        fs_path_join(generated_dir.data, release ? "release" : "debug", &profile_dir);
+        String include_dir = string_create(NULL);
+        fs_path_join(profile_dir.data, "generated", &include_dir);
+        String inc_flag = string_create(NULL);
+        string_append_fmt(&inc_flag, "-I%s", include_dir.data);
+        string_array_push(args, inc_flag.data);
+        string_free(&generated_dir);
+        string_free(&profile_dir);
+        string_free(&include_dir);
+        string_free(&inc_flag);
+    }
+
     for (size_t i = 0; i < manifest->build.include_dirs.len; i++) {
         const char *inc = (const char *)array_get(&manifest->build.include_dirs, i);
         String full_inc = string_create(NULL);

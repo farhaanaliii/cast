@@ -170,18 +170,53 @@ static bool resolve_discovery(const Manifest *manifest, const char *project_dir,
 
 bool sources_resolve(const Manifest *manifest, const char *project_dir, Array *out_sources, String *out_error) {
     *out_sources = string_array_create();
-    if (manifest->build.sources.len > 0) {
-        if (!resolve_exact(manifest, project_dir, out_sources, out_error)) {
-            string_array_free(out_sources);
-            *out_sources = string_array_create();
-            return false;
-        }
-        return true;
-    }
-    if (!resolve_discovery(manifest, project_dir, out_sources, out_error)) {
+    bool ok = manifest->build.sources.len > 0
+        ? resolve_exact(manifest, project_dir, out_sources, out_error)
+        : resolve_discovery(manifest, project_dir, out_sources, out_error);
+    if (!ok) {
         string_array_free(out_sources);
         *out_sources = string_array_create();
         return false;
     }
+    /* Platform-appended sources join either selection mode. */
+    Array entries = string_array_create();
+    if (!normalize_entries(&manifest->build.extra_sources, "sources", &entries, out_error)) {
+        string_array_free(&entries);
+        string_array_free(out_sources);
+        *out_sources = string_array_create();
+        return false;
+    }
+    for (size_t i = 0; i < entries.len; i++) {
+        const char *rel = (const char *)array_get(&entries, i);
+        if (!has_source_extension(rel)) {
+            string_append_fmt(out_error, "invalid platform `sources` entry `%s`: not a C/C++ source file", rel);
+            string_array_free(&entries);
+            string_array_free(out_sources);
+            *out_sources = string_array_create();
+            return false;
+        }
+        String full = string_create(NULL);
+        fs_path_join(project_dir, rel, &full);
+        if (!fs_is_file(full.data)) {
+            string_append_fmt(out_error, "platform source file `%s` does not exist", rel);
+            string_free(&full);
+            string_array_free(&entries);
+            string_array_free(out_sources);
+            *out_sources = string_array_create();
+            return false;
+        }
+        if (string_array_contains(out_sources, full.data)) {
+            string_append_fmt(out_error, "duplicate source file `%s` from platform appends", rel);
+            string_free(&full);
+            string_array_free(&entries);
+            string_array_free(out_sources);
+            *out_sources = string_array_create();
+            return false;
+        }
+        string_array_push(out_sources, full.data);
+        string_free(&full);
+    }
+    string_array_free(&entries);
+    array_sort_strings(out_sources);
     return true;
 }

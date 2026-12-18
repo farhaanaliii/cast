@@ -308,7 +308,10 @@ bool toml_parse(const char *content, TomlDoc *out_doc, String *out_error) {
                 ok = false;
                 break;
             }
-            if (!array_table && toml_get_section(&doc, sec_name)) {
+            /* Subtables of an array table, for example
+             * [versions.generate] after each [[versions]], repeat
+             * once per array element. */
+            if (!array_table && strncmp(sec_name, "versions.", 9) != 0 && toml_get_section(&doc, sec_name)) {
                 string_append_fmt(out_error, "line %d: duplicate section [%s]", line_number, sec_name);
                 ok = false;
                 break;

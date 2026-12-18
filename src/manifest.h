@@ -27,6 +27,9 @@ typedef struct {
     Array pkg_config;
     Array sources;
     Array exclude;
+    Array extra_sources;
+    String generate_file;
+    Array generate_lines;
 } BuildConfig;
 
 typedef struct {
@@ -38,6 +41,16 @@ typedef struct {
 /* A recipe describes how to build an upstream tree as-is, without a
  * native Cast.toml. Present only when at least one recipe field was
  * declared; lang, edition, and target_type are then all required. */
+/* Append-only per-platform recipe additions. Index order is fixed:
+ * 0 windows, 1 linux, 2 macos. */
+typedef struct {
+    Array sources;
+    Array defines;
+    Array libs;
+    Array include_dirs;
+    Array generate_lines;
+} RecipePlatform;
+
 typedef struct {
     bool present;
     String lang;
@@ -50,6 +63,10 @@ typedef struct {
     Array flags;
     Array libs;
     Array pkg_config;
+    Array depends;
+    String generate_file;
+    Array generate_lines;
+    RecipePlatform platforms[3];
 } Recipe;
 
 typedef enum {
@@ -97,6 +114,13 @@ void recipe_clone(const Recipe *src, Recipe *dst);
  * keys are the caller's responsibility. Errors carry line numbers and
  * the given context, for example "invalid manifest in `Cast.toml`". */
 bool recipe_parse_section(const TomlSection *sec, const char *context, Recipe *out_recipe, String *out_error);
+/* Parse one recipe subsection: "<prefix>.generate" or
+ * "<prefix>.platforms.windows|linux|macos". Returns false with an
+ * error for unknown platforms, keys, or unsafe generated paths. */
+bool recipe_parse_subsection(const TomlSection *sec, const char *prefix, const char *context, Recipe *recipe, String *out_error);
+bool recipe_validate_complete(const Recipe *recipe, const char *context, const char *where, int line, String *out_error);
+int recipe_current_platform(void);
+const char *recipe_platform_name(int platform);
 bool cast_valid_remote(const char *url);
 bool cast_valid_tag(const char *tag);
 bool cast_valid_rev(const char *rev, bool full);
