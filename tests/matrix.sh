@@ -510,6 +510,177 @@ check_fails "update unknown flag rejected" "$cast_bin" update --bogus-flag
 check_fails "update extra positional rejected" "$cast_bin" update one two
 check_output_contains "build help shows offline" "offline Use only" "$cast_bin" help build
 
+# Generic recipe primitives: platform appends, generated file, depends
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) prim_expected=113 ;;
+    Darwin) prim_expected=313 ;;
+    *) prim_expected=213 ;;
+esac
+mkdir -p "$work/baselib-src"
+printf '#pragma once\nint base_value(void);\n' > "$work/baselib-src/base.h"
+printf '#include "base.h"\nint base_value(void) { return 1; }\n' > "$work/baselib-src/base.c"
+git init -q "$work/baselib-src"
+git_fixture_commit "$work/baselib-src" "base v1"
+git -C "$work/baselib-src" tag v1.0.0
+git clone -q --bare "$work/baselib-src" "$work/baselib.git"
+baselib_rev="$(git -C "$work/baselib.git" rev-parse 'v1.0.0^{commit}')"
+
+mkdir -p "$work/primlib-src"
+printf '#pragma once\nint prim_value(void);\n' > "$work/primlib-src/prim.h"
+printf '#include "prim.h"\n#include "prim_config.h"\n#include "base.h"\nint prim_platform_bonus(void);\nint prim_value(void) { return base_value() + PRIM_VALUE + PRIM_PLATFORM + prim_platform_bonus(); }\n' > "$work/primlib-src/prim.c"
+printf 'int prim_platform_bonus(void) { return 100; }\n' > "$work/primlib-src/plat_windows.c"
+printf 'int prim_platform_bonus(void) { return 200; }\n' > "$work/primlib-src/plat_linux.c"
+printf 'int prim_platform_bonus(void) { return 300; }\n' > "$work/primlib-src/plat_macos.c"
+git init -q "$work/primlib-src"
+git_fixture_commit "$work/primlib-src" "prim v1"
+git -C "$work/primlib-src" tag v1.0.0
+git clone -q --bare "$work/primlib-src" "$work/primlib.git"
+git -C "$work/primlib-src" tag v1.1.0
+git -C "$work/primlib-src" push -q "$work/primlib.git" HEAD v1.1.0
+primlib_rev1="$(git -C "$work/primlib.git" rev-parse 'v1.0.0^{commit}')"
+primlib_rev2="$(git -C "$work/primlib.git" rev-parse 'v1.1.0^{commit}')"
+
+mkdir -p "$work/cyclelib-src"
+printf 'int cycle_value(void) { return 0; }\n' > "$work/cyclelib-src/cycle.c"
+git init -q "$work/cyclelib-src"
+git_fixture_commit "$work/cyclelib-src" "cycle"
+git -C "$work/cyclelib-src" tag v1.0.0
+git clone -q --bare "$work/cyclelib-src" "$work/cyclelib.git"
+cyclelib_rev="$(git -C "$work/cyclelib.git" rev-parse 'v1.0.0^{commit}')"
+
+mkdir -p "$work/index-prim/index"
+printf 'name = "baselib"\nupstream = "%s"\ngit = "%s"\n\n[[versions]]\nversion = "1.0.0"\ntag = "v1.0.0"\nrev = "%s"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["base.c"]\ninclude_dirs = ["."]\n' "$(winpath "$work/baselib-src")" "$(winpath "$work/baselib.git")" "$baselib_rev" > "$work/index-prim/index/baselib.toml"
+prim_entry() {
+    printf '[[versions]]\nversion = "%s"\ntag = "%s"\nrev = "%s"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["prim.c"]\ninclude_dirs = ["."]\ndepends = ["baselib"]\n\n[versions.generate]\nfile = "prim_config.h"\nlines = ["#define PRIM_VALUE 10"]\n\n[versions.platforms.windows]\nsources = ["plat_windows.c"]\ngenerate_lines = ["#define PRIM_PLATFORM 1"]\nlibs = ["ws2_32"]\n\n[versions.platforms.linux]\nsources = ["plat_linux.c"]\ngenerate_lines = ["#define PRIM_PLATFORM 2"]\nlibs = ["m"]\n\n[versions.platforms.macos]\nsources = ["plat_macos.c"]\ngenerate_lines = ["#define PRIM_PLATFORM 3"]\nlibs = ["m"]\n\n' "$1" "$2" "$3"
+}
+{
+    printf 'name = "primlib"\nupstream = "%s"\ngit = "%s"\n\n' "$(winpath "$work/primlib-src")" "$(winpath "$work/primlib.git")"
+    prim_entry "1.0.0" "v1.0.0" "$primlib_rev1"
+    prim_entry "1.1.0" "v1.1.0" "$primlib_rev2"
+} > "$work/index-prim/index/primlib.toml"
+for cycle_name in cyclea cycleb; do
+    if [ "$cycle_name" = "cyclea" ]; then cycle_other="cycleb"; else cycle_other="cyclea"; fi
+    printf 'name = "%s"\nupstream = "%s"\ngit = "%s"\n\n[[versions]]\nversion = "1.0.0"\ntag = "v1.0.0"\nrev = "%s"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["cycle.c"]\ninclude_dirs = ["."]\ndepends = ["%s"]\n' "$cycle_name" "$(winpath "$work/cyclelib-src")" "$(winpath "$work/cyclelib.git")" "$cyclelib_rev" "$cycle_other" > "$work/index-prim/index/$cycle_name.toml"
+done
+git init -q "$work/index-prim"
+git_fixture_commit "$work/index-prim" "prim index"
+
+"$cast_bin" new primapp --c >"$log" 2>&1
+printf '#include <stdio.h>\n#include "prim.h"\nint main(void) { printf("prim=%%d\\n", prim_value()); return 0; }\n' > "$work/primapp/src/main.c"
+printf '\n[registries]\nprim = "%s"\n\n[dependencies.primlib]\nversion = "1.0.0"\nregistry = "prim"\n' "$(winpath "$work/index-prim")" >> "$work/primapp/Cast.toml"
+check_output_contains "platform appends, generated file, and recipe depends build and run" "prim=$prim_expected" sh -c "cd '$work/primapp' && CAST_HOME='$reg_home' '$cast_bin' run"
+if grep -q 'name = "baselib"' "$work/primapp/Cast.lock" && grep -q 'name = "primlib"' "$work/primapp/Cast.lock"; then
+    pass "lockfile pins transitive recipe dependency"
+else
+    fail "lockfile pins transitive recipe dependency"
+fi
+# Recipe-hash-only change: update must accept and rewrite the lock
+sed -i.bak 's/recipe_hash = "[0-9a-f]*"/recipe_hash = "0000000000000000"/' "$work/primapp/Cast.lock" && rm -f "$work/primapp/Cast.lock.bak"
+check "update accepts recipe-hash-only change" sh -c "cd '$work/primapp' && CAST_HOME='$reg_home' '$cast_bin' update baselib"
+if grep -q 'recipe_hash = "0000000000000000"' "$work/primapp/Cast.lock"; then
+    fail "update rewrites recipe hash in lock"
+else
+    pass "update rewrites recipe hash in lock"
+fi
+check_output_contains "run after recipe hash update" "prim=$prim_expected" sh -c "cd '$work/primapp' && CAST_HOME='$reg_home' '$cast_bin' run"
+
+# Recipe dependency cycle and conflict fail plain
+"$cast_bin" new cycleapp --c >"$log" 2>&1
+printf '\n[registries]\nprim = "%s"\n\n[dependencies.cyclea]\nversion = "1.0.0"\nregistry = "prim"\n' "$(winpath "$work/index-prim")" >> "$work/cycleapp/Cast.toml"
+if (cd "$work/cycleapp" && CAST_HOME="$reg_home" "$cast_bin" build) >"$log" 2>&1; then
+    fail "recipe dependency cycle rejected (expected failure, got success)"
+elif grep -q "cycle" "$log" && grep -q "cyclea" "$log" && grep -q "cycleb" "$log"; then
+    pass "recipe dependency cycle rejected naming both"
+else
+    fail "recipe dependency cycle rejected naming both"
+fi
+"$cast_bin" new primconflict --c >"$log" 2>&1
+printf '\n[registries]\nprim = "%s"\n\n[dependencies.primlib]\nversion = "1.0.0"\nregistry = "prim"\n\n[dependencies.baselib]\ngit = "%s"\ntag = "v1.0.0"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["base.c"]\ninclude_dirs = ["."]\n' "$(winpath "$work/index-prim")" "$(winpath "$work/baselib.git")" >> "$work/primconflict/Cast.toml"
+if (cd "$work/primconflict" && CAST_HOME="$reg_home" "$cast_bin" build) >"$log" 2>&1; then
+    fail "recipe dependency conflict rejected (expected failure, got success)"
+elif grep -q "conflict" "$log" && grep -q "baselib" "$log"; then
+    pass "recipe dependency conflict rejected naming both"
+else
+    fail "recipe dependency conflict rejected naming both"
+fi
+
+# Consumer recipe with generate and platform sections
+mkdir -p "$work/genlib-src"
+printf '#pragma once\nint gen_value(void);\n' > "$work/genlib-src/gen.h"
+printf '#include "gen.h"\n#include "gen_config.h"\nint gen_platform_bonus(void);\nint gen_value(void) { return GEN_VALUE + gen_platform_bonus(); }\n' > "$work/genlib-src/gen.c"
+printf 'int gen_platform_bonus(void) { return 1; }\n' > "$work/genlib-src/plat_windows.c"
+printf 'int gen_platform_bonus(void) { return 2; }\n' > "$work/genlib-src/plat_linux.c"
+printf 'int gen_platform_bonus(void) { return 3; }\n' > "$work/genlib-src/plat_macos.c"
+git init -q "$work/genlib-src"
+git_fixture_commit "$work/genlib-src" "gen v1"
+git -C "$work/genlib-src" tag v1.0.0
+git clone -q --bare "$work/genlib-src" "$work/genlib.git"
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) gen_expected=41 ;;
+    Darwin) gen_expected=43 ;;
+    *) gen_expected=42 ;;
+esac
+"$cast_bin" new genapp --c >"$log" 2>&1
+printf '#include <stdio.h>\n#include "gen.h"\nint main(void) { printf("gen=%%d\\n", gen_value()); return 0; }\n' > "$work/genapp/src/main.c"
+printf '\n[dependencies.genlib]\ngit = "%s"\ntag = "v1.0.0"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["gen.c"]\ninclude_dirs = ["."]\n\n[dependencies.genlib.generate]\nfile = "gen_config.h"\nlines = ["#define GEN_VALUE 40"]\n\n[dependencies.genlib.platforms.windows]\nsources = ["plat_windows.c"]\n\n[dependencies.genlib.platforms.linux]\nsources = ["plat_linux.c"]\n\n[dependencies.genlib.platforms.macos]\nsources = ["plat_macos.c"]\n' "$(winpath "$work/genlib.git")" >> "$work/genapp/Cast.toml"
+check_output_contains "consumer recipe generate and platform sections build and run" "gen=$gen_expected" sh -c "cd '$work/genapp' && CAST_HOME='$reg_home' '$cast_bin' run"
+
+# Strict recipe subsection rules
+depstrict_manifest '[dependencies.foo]
+git = "https://example.invalid/foo"
+tag = "v1.0.0"
+lang = "c"
+edition = "c99"
+target_type = "staticlib"
+sources = ["foo.c"]
+
+[dependencies.foo.platforms.plan9]
+libs = ["m"]'
+check_fails "unknown platform rejected" sh -c "cd '$work/depstrict' && '$cast_bin' build"
+depstrict_manifest '[dependencies.foo]
+git = "https://example.invalid/foo"
+tag = "v1.0.0"
+lang = "c"
+edition = "c99"
+target_type = "staticlib"
+sources = ["foo.c"]
+
+[dependencies.foo.platforms.linux]
+bogus = ["m"]'
+check_fails "unknown platform key rejected" sh -c "cd '$work/depstrict' && '$cast_bin' build"
+depstrict_manifest '[dependencies.foo]
+git = "https://example.invalid/foo"
+tag = "v1.0.0"
+lang = "c"
+edition = "c99"
+target_type = "staticlib"
+sources = ["foo.c"]
+
+[dependencies.foo.generate]
+file = "../evil.h"
+lines = ["#define X 1"]'
+check_fails "generated file path escape rejected" sh -c "cd '$work/depstrict' && '$cast_bin' build"
+depstrict_manifest '[dependencies.foo]
+git = "https://example.invalid/foo"
+tag = "v1.0.0"
+lang = "c"
+edition = "c99"
+target_type = "staticlib"
+sources = ["foo.c"]
+depends = ["bar"]'
+check_fails "depends on git dependency rejected" sh -c "cd '$work/depstrict' && '$cast_bin' build"
+depstrict_manifest '[dependencies.foo]
+git = "https://example.invalid/foo"
+tag = "v1.0.0"
+lang = "c"
+edition = "c99"
+target_type = "staticlib"
+sources = ["foo.c"]
+
+[dependencies.foo.platforms.linux]
+generate_lines = ["#define X 1"]'
+check_fails "platform generate_lines without generate rejected" sh -c "cd '$work/depstrict' && '$cast_bin' build"
+
 
 echo ""
 echo "matrix: $passed passed, $skipped skipped, $failed failed"
