@@ -493,7 +493,7 @@ check_output_contains "help update" "Usage: cast update" "$cast_bin" help update
 check_output_contains "update --help" "Usage: cast update" "$cast_bin" update --help
 check_fails "update unknown flag rejected" "$cast_bin" update --bogus-flag
 check_fails "update extra positional rejected" "$cast_bin" update one two
-check_output_contains "build help shows offline" "--offline" "$cast_bin" help build
+check_output_contains "build help shows offline" "offline Use only" "$cast_bin" help build
 
 
 echo ""
