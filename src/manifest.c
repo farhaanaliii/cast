@@ -1089,11 +1089,45 @@ bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String
     m.build.extra_sources = string_array_create();
     m.build.generate_file = string_create(NULL);
     m.build.generate_lines = string_array_create();
-    m.build.defines = string_array_create();
-    m.build.public_defines = string_array_create();
-    m.build.subsystem = string_create(NULL);
-    m.build.resources = string_array_create();
-    for (int i = 0; i < 3; i++) platform_init(&m.build.platforms[i]);
+    m.build.defines = toml_get_string_array(bld_sec, "defines");
+    m.build.public_defines = toml_get_string_array(bld_sec, "public_defines");
+    m.build.subsystem = string_create(toml_get_string(bld_sec, "subsystem", ""));
+    m.build.resources = toml_get_string_array(bld_sec, "resources");
+    for (int i = 0; i < 3; i++) {
+        platform_init(&m.build.platforms[i]);
+        String section_name = string_create(NULL);
+        string_append_fmt(&section_name, "platforms.%s", recipe_platform_name(i));
+        const TomlSection *platform_sec = toml_get_section(&doc, section_name.data);
+        string_free(&section_name);
+        if (platform_sec) {
+            String platform_error = string_create(NULL);
+            PlatformConfig parsed;
+            if (parse_platform_section(platform_sec, "invalid manifest", false, &parsed, &platform_error)) {
+                platform_free(&m.build.platforms[i]);
+                m.build.platforms[i] = parsed;
+            }
+            string_free(&platform_error);
+        }
+    }
+    /* Apply the current platform appends to the effective build
+     * config, the same shape recipe synthesis produces. Other
+     * platforms stay stored for inspection and writing. */
+    {
+        const PlatformConfig *append = &m.build.platforms[recipe_current_platform()];
+        for (size_t i = 0; i < append->sources.len; i++) string_array_push(&m.build.extra_sources, (const char *)array_get(&append->sources, i));
+        for (size_t i = 0; i < append->defines.len; i++) string_array_push(&m.build.defines, (const char *)array_get(&append->defines, i));
+        for (size_t i = 0; i < append->public_defines.len; i++) string_array_push(&m.build.public_defines, (const char *)array_get(&append->public_defines, i));
+        for (size_t i = 0; i < append->libs.len; i++) string_array_push(&m.build.libs, (const char *)array_get(&append->libs, i));
+        for (size_t i = 0; i < append->pkg_config.len; i++) string_array_push(&m.build.pkg_config, (const char *)array_get(&append->pkg_config, i));
+        for (size_t i = 0; i < append->flags.len; i++) string_array_push(&m.build.flags, (const char *)array_get(&append->flags, i));
+        for (size_t i = 0; i < append->ldflags.len; i++) string_array_push(&m.build.ldflags, (const char *)array_get(&append->ldflags, i));
+        for (size_t i = 0; i < append->include_dirs.len; i++) string_array_push(&m.build.include_dirs, (const char *)array_get(&append->include_dirs, i));
+        for (size_t i = 0; i < append->resources.len; i++) string_array_push(&m.build.resources, (const char *)array_get(&append->resources, i));
+        if (append->subsystem.len > 0) {
+            string_free(&m.build.subsystem);
+            m.build.subsystem = string_clone(&append->subsystem);
+        }
+    }
     m.dependencies = array_create(4);
     m.registries = array_create(2);
 
