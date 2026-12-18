@@ -387,7 +387,12 @@ void process_result_free(ProcessResult *res) {
 }
 
 static void append_escaped_arg(String *out, const char *arg) {
-    bool needs_quotes = strpbrk(arg, " \t\n\v\"") != NULL || *arg == '\0';
+    /* MSYS2 and Cygwin programs expand braces and globs in unquoted
+     * arguments when a native Windows process launches them, which
+     * mangles arguments like refs/tags/v1.0.0^{commit} passed to
+     * MSYS2 git. Quote those characters too, the same set git's own
+     * Windows quoting uses. */
+    bool needs_quotes = strpbrk(arg, " \t\n\v\"*?{'") != NULL || *arg == '\0';
     if (!needs_quotes) {
         string_append_str(out, arg);
         return;
