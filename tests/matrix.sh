@@ -331,6 +331,171 @@ else
     fail "info lists resolved sources only"
 fi
 
+
+# Git and registry dependencies, local fixtures only
+winpath() {
+    if command -v cygpath >/dev/null 2>&1; then
+        cygpath -m "$1"
+    else
+        echo "$1"
+    fi
+}
+git_fixture_commit() {
+    git -C "$1" add -A >"$log" 2>&1
+    git -C "$1" -c user.name=Cast -c user.email=cast@example.com commit -q -m "$2" >"$log" 2>&1
+}
+reg_home="$(winpath "$work/cast-home")"
+
+mkdir -p "$work/gitlib-src"
+printf '#pragma once\nint foo_value(void);\n' > "$work/gitlib-src/libfoo.h"
+printf '#include "libfoo.h"\nint foo_value(void) { return 40 + FOO_BONUS; }\n' > "$work/gitlib-src/foo.c"
+printf 'this is not C at all ;;;\n' > "$work/gitlib-src/extra.c"
+git init -q "$work/gitlib-src"
+git_fixture_commit "$work/gitlib-src" "foo v1"
+git -C "$work/gitlib-src" tag v1.0.0
+git clone -q --bare "$work/gitlib-src" "$work/gitlib.git"
+printf '#include "libfoo.h"\nint foo_value(void) { return 41 + FOO_BONUS; }\n' > "$work/gitlib-src/foo.c"
+git_fixture_commit "$work/gitlib-src" "foo v2"
+git -C "$work/gitlib-src" tag v1.1.0
+git -C "$work/gitlib-src" push -q "$work/gitlib.git" HEAD v1.1.0
+gitlib_rev1="$(git -C "$work/gitlib.git" rev-parse 'v1.0.0^{commit}')"
+gitlib_rev2="$(git -C "$work/gitlib.git" rev-parse 'v1.1.0^{commit}')"
+
+"$cast_bin" new gitapp --c >"$log" 2>&1
+printf '#include <stdio.h>\n#include "libfoo.h"\nint main(void) { printf("foo=%%d\\n", foo_value()); return 0; }\n' > "$work/gitapp/src/main.c"
+printf '\n[dependencies.gitlib]\ngit = "%s"\ntag = "v1.0.0"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["foo.c"]\ninclude_dirs = ["."]\ndefines = ["FOO_BONUS=2"]\n' "$(winpath "$work/gitlib.git")" >> "$work/gitapp/Cast.toml"
+check_output_contains "git dependency recipe builds and runs" "foo=42" sh -c "cd '$work/gitapp' && CAST_HOME='$reg_home' '$cast_bin' run"
+if grep -q "rev = \"$gitlib_rev1\"" "$work/gitapp/Cast.lock" && grep -q 'source = "git"' "$work/gitapp/Cast.lock"; then
+    pass "lockfile pins git dependency rev"
+else
+    fail "lockfile pins git dependency rev"
+fi
+check "offline build uses cache" sh -c "cd '$work/gitapp' && CAST_HOME='$reg_home' '$cast_bin' build --offline"
+cp "$work/gitapp/Cast.lock" "$work/gitapp.lock.bak"
+sed -i.bak 's/recipe_hash = "[0-9a-f]*"/recipe_hash = "0000000000000000"/' "$work/gitapp/Cast.lock" && rm -f "$work/gitapp/Cast.lock.bak"
+if (cd "$work/gitapp" && CAST_HOME="$reg_home" "$cast_bin" build) >"$log" 2>&1; then
+    fail "tampered lockfile rejected (expected failure, got success)"
+elif grep -q "cast update" "$log"; then
+    pass "tampered lockfile rejected"
+else
+    fail "tampered lockfile rejected"
+fi
+cp "$work/gitapp.lock.bak" "$work/gitapp/Cast.lock"
+check_output_contains "update moves git dependency to newer tag" "Updating gitlib v1.0.0 -> v1.1.0" sh -c "cd '$work/gitapp' && CAST_HOME='$reg_home' '$cast_bin' update"
+check_output_contains "run after git update" "foo=43" sh -c "cd '$work/gitapp' && CAST_HOME='$reg_home' '$cast_bin' run"
+if grep -q "rev = \"$gitlib_rev2\"" "$work/gitapp/Cast.lock"; then
+    pass "lockfile follows git update"
+else
+    fail "lockfile follows git update"
+fi
+check_output_contains "update with nothing to do" "All dependencies are up to date" sh -c "cd '$work/gitapp' && CAST_HOME='$reg_home' '$cast_bin' update"
+if (cd "$work/gitapp" && CAST_HOME="$(winpath "$work/empty-home")" "$cast_bin" build --offline) >"$log" 2>&1; then
+    fail "offline missing cache fails plain (expected failure, got success)"
+elif grep -q "gitlib" "$log" && grep -q "not in the cache" "$log"; then
+    pass "offline missing cache fails plain"
+else
+    fail "offline missing cache fails plain"
+fi
+
+"$cast_bin" new missinggit --c >"$log" 2>&1
+printf '\n[dependencies.nope]\ngit = "%s"\ntag = "v1.0.0"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["foo.c"]\n' "$(winpath "$work/no-such-repo.git")" >> "$work/missinggit/Cast.toml"
+if (cd "$work/missinggit" && CAST_HOME="$reg_home" "$cast_bin" build) >"$log" 2>&1; then
+    fail "missing git repo fails plain (expected failure, got success)"
+elif grep -q "nope" "$log"; then
+    pass "missing git repo fails plain"
+else
+    fail "missing git repo fails plain"
+fi
+
+"$cast_bin" new revapp --c >"$log" 2>&1
+printf '#include <stdio.h>\n#include "libfoo.h"\nint main(void) { printf("foo=%%d\\n", foo_value()); return 0; }\n' > "$work/revapp/src/main.c"
+printf '\n[dependencies.gitlib]\ngit = "%s"\nrev = "%s"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["foo.c"]\ninclude_dirs = ["."]\ndefines = ["FOO_BONUS=2"]\n' "$(winpath "$work/gitlib.git")" "$gitlib_rev1" >> "$work/revapp/Cast.toml"
+check_output_contains "git rev dependency builds and runs" "foo=42" sh -c "cd '$work/revapp' && CAST_HOME='$reg_home' '$cast_bin' run"
+check_output_contains "rev dependency never moves on update" "All dependencies are up to date" sh -c "cd '$work/revapp' && CAST_HOME='$reg_home' '$cast_bin' update"
+
+# Native Cast.toml inside a git dependency, no recipe
+"$cast_bin" new natlib --c --lib >"$log" 2>&1
+printf '#pragma once\nint nat_value(void);\n' > "$work/natlib/include/natlib.h"
+printf '#include "natlib.h"\nint nat_value(void) { return 5; }\n' > "$work/natlib/src/lib.c"
+git init -q "$work/natlib"
+git_fixture_commit "$work/natlib" "natlib"
+git -C "$work/natlib" tag v0.1.0
+git clone -q --bare "$work/natlib" "$work/natlib.git"
+"$cast_bin" new natapp --c >"$log" 2>&1
+printf '#include <stdio.h>\n#include "natlib.h"\nint main(void) { printf("nat=%%d\\n", nat_value()); return 0; }\n' > "$work/natapp/src/main.c"
+printf '\n[dependencies.natlib]\ngit = "%s"\ntag = "v0.1.0"\n' "$(winpath "$work/natlib.git")" >> "$work/natapp/Cast.toml"
+check_output_contains "native git dependency builds and runs" "nat=5" sh -c "cd '$work/natapp' && CAST_HOME='$reg_home' '$cast_bin' run"
+
+# Registry dependency from a local index fixture
+mkdir -p "$work/reglib-src"
+printf '#pragma once\nint bar_value(void);\n' > "$work/reglib-src/bar.h"
+printf '#include "bar.h"\nint bar_value(void) { return 7; }\n' > "$work/reglib-src/bar.c"
+git init -q "$work/reglib-src"
+git_fixture_commit "$work/reglib-src" "bar v1"
+git -C "$work/reglib-src" tag v2.0.0
+git clone -q --bare "$work/reglib-src" "$work/reglib.git"
+printf '#include "bar.h"\nint bar_value(void) { return 8; }\n' > "$work/reglib-src/bar.c"
+git_fixture_commit "$work/reglib-src" "bar v2"
+git -C "$work/reglib-src" tag v2.1.0
+git -C "$work/reglib-src" push -q "$work/reglib.git" HEAD v2.1.0
+reglib_rev1="$(git -C "$work/reglib.git" rev-parse 'v2.0.0^{commit}')"
+reglib_rev2="$(git -C "$work/reglib.git" rev-parse 'v2.1.0^{commit}')"
+mkdir -p "$work/index-src/index"
+printf 'name = "reglib"\nupstream = "%s"\nmirror = "%s"\n\n[[versions]]\nversion = "2.0.0"\ntag = "v2.0.0"\nrev = "%s"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["bar.c"]\ninclude_dirs = ["."]\n\n[[versions]]\nversion = "2.1.0"\ntag = "v2.1.0"\nrev = "%s"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["bar.c"]\ninclude_dirs = ["."]\n' "$(winpath "$work/reglib-src")" "$(winpath "$work/reglib.git")" "$reglib_rev1" "$reglib_rev2" > "$work/index-src/index/reglib.toml"
+git init -q "$work/index-src"
+git_fixture_commit "$work/index-src" "index"
+"$cast_bin" new regapp --c >"$log" 2>&1
+printf '#include <stdio.h>\n#include "bar.h"\nint main(void) { printf("bar=%%d\\n", bar_value()); return 0; }\n' > "$work/regapp/src/main.c"
+printf '\n[registries]\nlocal = "%s"\n\n[dependencies.reglib]\nversion = "2.0.0"\nregistry = "local"\n' "$(winpath "$work/index-src")" >> "$work/regapp/Cast.toml"
+check_output_contains "registry dependency builds and runs" "bar=7" sh -c "cd '$work/regapp' && CAST_HOME='$reg_home' '$cast_bin' run"
+if grep -q 'source = "registry+local"' "$work/regapp/Cast.lock" && grep -q 'version = "2.0.0"' "$work/regapp/Cast.lock"; then
+    pass "lockfile pins registry dependency"
+else
+    fail "lockfile pins registry dependency"
+fi
+check_output_contains "update moves registry dependency to newest version" "Updating reglib 2.0.0 -> 2.1.0" sh -c "cd '$work/regapp' && CAST_HOME='$reg_home' '$cast_bin' update reglib"
+check_output_contains "run after registry update" "bar=8" sh -c "cd '$work/regapp' && CAST_HOME='$reg_home' '$cast_bin' run"
+
+# Same name at two revs in one graph is a conflict
+"$cast_bin" new midlib --c --lib >"$log" 2>&1
+printf '\n[dependencies.gitlib]\ngit = "%s"\ntag = "v1.1.0"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["foo.c"]\ninclude_dirs = ["."]\ndefines = ["FOO_BONUS=2"]\n' "$(winpath "$work/gitlib.git")" >> "$work/midlib/Cast.toml"
+"$cast_bin" new conflictapp --c >"$log" 2>&1
+printf '\n[dependencies]\nmidlib = "../midlib"\n\n[dependencies.gitlib]\ngit = "%s"\ntag = "v1.0.0"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["foo.c"]\ninclude_dirs = ["."]\ndefines = ["FOO_BONUS=2"]\n' "$(winpath "$work/gitlib.git")" >> "$work/conflictapp/Cast.toml"
+if (cd "$work/conflictapp" && CAST_HOME="$reg_home" "$cast_bin" build) >"$log" 2>&1; then
+    fail "dependency conflict rejected (expected failure, got success)"
+elif grep -q "conflict" "$log" && grep -q "v1.0.0" "$log" && grep -q "v1.1.0" "$log"; then
+    pass "dependency conflict rejected naming both"
+else
+    fail "dependency conflict rejected naming both"
+fi
+
+# Strict dependency manifest rules
+"$cast_bin" new depstrict --c >"$log" 2>&1
+depstrict_manifest() {
+    printf '[package]\nname = "depstrict"\nversion = "0.1.0"\nlang = "c"\nedition = "c17"\ntarget_type = "bin"\n%s\n' "$1" > "$work/depstrict/Cast.toml"
+}
+depstrict_manifest '[dependencies.foo]
+version = "1.0.0"'
+check_fails "version without registry rejected" sh -c "cd '$work/depstrict' && '$cast_bin' build"
+depstrict_manifest '[dependencies.foo]
+git = "https://example.invalid/foo"
+tag = "v1.0.0"
+rev = "0123456789abcdef0123456789abcdef01234567"'
+check_fails "both tag and rev rejected" sh -c "cd '$work/depstrict' && '$cast_bin' build"
+depstrict_manifest '[dependencies.foo]
+git = "https://example.invalid/foo"
+tag = "v1.0.0"
+sources = ["foo.c"]'
+check_fails "partial recipe rejected" sh -c "cd '$work/depstrict' && '$cast_bin' build"
+
+# Update CLI
+check_output_contains "help update" "Usage: cast update" "$cast_bin" help update
+check_output_contains "update --help" "Usage: cast update" "$cast_bin" update --help
+check_fails "update unknown flag rejected" "$cast_bin" update --bogus-flag
+check_fails "update extra positional rejected" "$cast_bin" update one two
+check_output_contains "build help shows offline" "--offline" "$cast_bin" help build
+
+
 echo ""
 echo "matrix: $passed passed, $skipped skipped, $failed failed"
 if [ "$failed" -ne 0 ]; then
