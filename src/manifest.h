@@ -30,6 +30,7 @@ typedef struct {
     Array extra_sources;
     String generate_file;
     Array generate_lines;
+    Array public_defines;
 } BuildConfig;
 
 typedef struct {
@@ -64,6 +65,7 @@ typedef struct {
     Array libs;
     Array pkg_config;
     Array depends;
+    Array public_defines;
     String generate_file;
     Array generate_lines;
     RecipePlatform platforms[3];

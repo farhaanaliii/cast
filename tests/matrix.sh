@@ -512,9 +512,9 @@ check_output_contains "build help shows offline" "offline Use only" "$cast_bin" 
 
 # Generic recipe primitives: platform appends, generated file, depends
 case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*) prim_expected=113 ;;
-    Darwin) prim_expected=313 ;;
-    *) prim_expected=213 ;;
+    MINGW*|MSYS*|CYGWIN*) prim_expected=118 ;;
+    Darwin) prim_expected=318 ;;
+    *) prim_expected=218 ;;
 esac
 mkdir -p "$work/baselib-src"
 printf '#pragma once\nint base_value(void);\n' > "$work/baselib-src/base.h"
@@ -551,7 +551,7 @@ cyclelib_rev="$(git -C "$work/cyclelib.git" rev-parse 'v1.0.0^{commit}')"
 mkdir -p "$work/index-prim/index"
 printf 'name = "baselib"\nupstream = "%s"\ngit = "%s"\n\n[[versions]]\nversion = "1.0.0"\ntag = "v1.0.0"\nrev = "%s"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["base.c"]\ninclude_dirs = ["."]\n' "$(winpath "$work/baselib-src")" "$(winpath "$work/baselib.git")" "$baselib_rev" > "$work/index-prim/index/baselib.toml"
 prim_entry() {
-    printf '[[versions]]\nversion = "%s"\ntag = "%s"\nrev = "%s"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["prim.c"]\ninclude_dirs = ["."]\ndepends = ["baselib"]\n\n[versions.generate]\nfile = "prim_config.h"\nlines = ["#define PRIM_VALUE 10"]\n\n[versions.platforms.windows]\nsources = ["plat_windows.c"]\ngenerate_lines = ["#define PRIM_PLATFORM 1"]\nlibs = ["ws2_32"]\n\n[versions.platforms.linux]\nsources = ["plat_linux.c"]\ngenerate_lines = ["#define PRIM_PLATFORM 2"]\nlibs = ["m"]\n\n[versions.platforms.macos]\nsources = ["plat_macos.c"]\ngenerate_lines = ["#define PRIM_PLATFORM 3"]\nlibs = ["m"]\n\n' "$1" "$2" "$3"
+    printf '[[versions]]\nversion = "%s"\ntag = "%s"\nrev = "%s"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["prim.c"]\ninclude_dirs = ["."]\ndepends = ["baselib"]\npublic_defines = ["PRIM_PUBLIC=5"]\n\n[versions.generate]\nfile = "prim_config.h"\nlines = ["#define PRIM_VALUE 10"]\n\n[versions.platforms.windows]\nsources = ["plat_windows.c"]\ngenerate_lines = ["#define PRIM_PLATFORM 1"]\nlibs = ["ws2_32"]\n\n[versions.platforms.linux]\nsources = ["plat_linux.c"]\ngenerate_lines = ["#define PRIM_PLATFORM 2"]\nlibs = ["m"]\n\n[versions.platforms.macos]\nsources = ["plat_macos.c"]\ngenerate_lines = ["#define PRIM_PLATFORM 3"]\nlibs = ["m"]\n\n' "$1" "$2" "$3"
 }
 {
     printf 'name = "primlib"\nupstream = "%s"\ngit = "%s"\n\n' "$(winpath "$work/primlib-src")" "$(winpath "$work/primlib.git")"

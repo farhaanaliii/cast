@@ -55,6 +55,7 @@ static String recipe_hash_of(const Recipe *recipe) {
         hash_array_field(&canonical, "libs", &recipe->libs);
         hash_array_field(&canonical, "pkg_config", &recipe->pkg_config);
         hash_array_field(&canonical, "depends", &recipe->depends);
+        hash_array_field(&canonical, "public_defines", &recipe->public_defines);
         hash_field(&canonical, "generate_file", recipe->generate_file.data);
         hash_array_field(&canonical, "generate_lines", &recipe->generate_lines);
         for (int platform = 0; platform < 3; platform++) {
@@ -717,7 +718,7 @@ static bool index_load(const char *index_dir, const char *dep_name, Index *out_i
     }
 
     static const char *const entry_keys[] = { "version", "tag", "rev", "lang", "edition", "target_type",
-                                              "sources", "exclude", "include_dirs", "defines", "flags", "libs", "pkg_config", "depends" };
+                                              "sources", "exclude", "include_dirs", "defines", "flags", "libs", "pkg_config", "depends", "public_defines" };
     for (size_t i = 0; ok && i < doc.sections.len; i++) {
         const TomlSection *sec = (const TomlSection *)array_get(&doc.sections, i);
         if (sec->name[0] == 0) continue;
@@ -1116,6 +1117,7 @@ static Manifest synthesize_manifest(const char *name, const char *version, const
     m.build.pkg_config = string_array_create();
     for (size_t i = 0; i < recipe->pkg_config.len; i++) string_array_push(&m.build.pkg_config, (const char *)array_get(&recipe->pkg_config, i));
     for (size_t i = 0; i < append->libs.len; i++) string_array_push(&m.build.libs, (const char *)array_get(&append->libs, i));
+    for (size_t i = 0; i < recipe->public_defines.len; i++) string_array_push(&m.build.public_defines, (const char *)array_get(&recipe->public_defines, i));
     for (size_t i = 0; i < append->sources.len; i++) string_array_push(&m.build.extra_sources, (const char *)array_get(&append->sources, i));
     string_free(&m.build.generate_file);
     m.build.generate_file = string_clone(&recipe->generate_file);

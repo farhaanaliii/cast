@@ -45,6 +45,7 @@ Manifest manifest_create_default(const char *name, bool is_cpp, const char *targ
     m.build.extra_sources = string_array_create();
     m.build.generate_file = string_create(NULL);
     m.build.generate_lines = string_array_create();
+    m.build.public_defines = string_array_create();
     m.dependencies = array_create(4);
     m.registries = array_create(2);
 
@@ -111,6 +112,7 @@ void recipe_init(Recipe *recipe) {
     recipe->libs = string_array_create();
     recipe->pkg_config = string_array_create();
     recipe->depends = string_array_create();
+    recipe->public_defines = string_array_create();
     recipe->generate_file = string_create(NULL);
     recipe->generate_lines = string_array_create();
     for (int i = 0; i < 3; i++) platform_init(&recipe->platforms[i]);
@@ -128,6 +130,7 @@ void recipe_free(Recipe *recipe) {
     string_array_free(&recipe->libs);
     string_array_free(&recipe->pkg_config);
     string_array_free(&recipe->depends);
+    string_array_free(&recipe->public_defines);
     string_free(&recipe->generate_file);
     string_array_free(&recipe->generate_lines);
     for (int i = 0; i < 3; i++) platform_free(&recipe->platforms[i]);
@@ -161,6 +164,7 @@ void recipe_clone(const Recipe *src, Recipe *dst) {
     clone_string_array(&src->libs, &dst->libs);
     clone_string_array(&src->pkg_config, &dst->pkg_config);
     clone_string_array(&src->depends, &dst->depends);
+    clone_string_array(&src->public_defines, &dst->public_defines);
     dst->generate_file = string_clone(&src->generate_file);
     clone_string_array(&src->generate_lines, &dst->generate_lines);
     for (int i = 0; i < 3; i++) platform_clone(&src->platforms[i], &dst->platforms[i]);
@@ -334,6 +338,7 @@ bool recipe_parse_section(const TomlSection *sec, const char *context, Recipe *o
         { "libs", TOML_ARRAY, offsetof(Recipe, libs) },
         { "pkg_config", TOML_ARRAY, offsetof(Recipe, pkg_config) },
         { "depends", TOML_ARRAY, offsetof(Recipe, depends) },
+        { "public_defines", TOML_ARRAY, offsetof(Recipe, public_defines) },
     };
     String where = string_create(NULL);
     string_append_fmt(&where, "[%s]", sec->name);
@@ -375,7 +380,7 @@ bool recipe_parse_section(const TomlSection *sec, const char *context, Recipe *o
                     recipe_free(out_recipe);
                     return false;
                 }
-                if (strcmp(specs[i].key, "defines") == 0 && entry[0] == '-') {
+                if ((strcmp(specs[i].key, "defines") == 0 || strcmp(specs[i].key, "public_defines") == 0) && entry[0] == '-') {
                     string_append_fmt(out_error, "%s: line %d: invalid `defines` entry `%s` in %s: write the macro without `-D`", context, pair->line, entry, where.data);
                     string_free(&where);
                     recipe_free(out_recipe);
@@ -582,7 +587,7 @@ static const char *dependency_section_name(const TomlSection *sec) {
 
 static bool validate_dependency_section(const TomlDoc *doc, const TomlSection *sec, const char *context, String *out_error) {
     static const char *const string_keys[] = { "git", "tag", "rev", "version", "registry", "lang", "edition", "target_type" };
-    static const char *const array_keys[] = { "sources", "exclude", "include_dirs", "defines", "flags", "libs", "pkg_config", "depends" };
+    static const char *const array_keys[] = { "sources", "exclude", "include_dirs", "defines", "flags", "libs", "pkg_config", "depends", "public_defines" };
     for (size_t j = 0; j < sec->pairs.len; j++) {
         const TomlPair *pair = (const TomlPair *)array_get(&sec->pairs, j);
         bool is_string = value_in(pair->key, string_keys, sizeof(string_keys) / sizeof(string_keys[0]));
@@ -892,6 +897,7 @@ bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String
     m.build.extra_sources = string_array_create();
     m.build.generate_file = string_create(NULL);
     m.build.generate_lines = string_array_create();
+    m.build.public_defines = string_array_create();
     m.dependencies = array_create(4);
     m.registries = array_create(2);
 
@@ -1064,6 +1070,7 @@ bool manifest_write_to_file(const Manifest *manifest, const char *filepath) {
             if (recipe->libs.len > 0) append_array_toml(&out, "libs", &recipe->libs);
             if (recipe->pkg_config.len > 0) append_array_toml(&out, "pkg_config", &recipe->pkg_config);
             if (recipe->depends.len > 0) append_array_toml(&out, "depends", &recipe->depends);
+            if (recipe->public_defines.len > 0) append_array_toml(&out, "public_defines", &recipe->public_defines);
             if (recipe->generate_file.len > 0) {
                 string_append_fmt(&out, "\n[dependencies.%s.generate]\n", dependency->name.data);
                 string_append_fmt(&out, "file = \"%s\"\n", recipe->generate_file.data);
@@ -1110,6 +1117,7 @@ void manifest_free(Manifest *manifest) {
     string_array_free(&manifest->build.extra_sources);
     string_free(&manifest->build.generate_file);
     string_array_free(&manifest->build.generate_lines);
+    string_array_free(&manifest->build.public_defines);
 
     for (size_t i = 0; i < manifest->dependencies.len; i++) {
         Dependency *dependency = (Dependency *)array_get(&manifest->dependencies, i);

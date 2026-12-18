@@ -218,7 +218,7 @@ libs = []
 pkg_config = []
 ```
 
-Recipe fields are `lang`, `edition`, `target_type`, `sources`, `exclude`, `include_dirs`, `defines`, `flags`, `libs`, `pkg_config`, and `depends`. They are optional as a group: if any recipe field is present, `lang`, `edition`, and `target_type` are all required, so a partial recipe fails plain instead of defaulting. `sources` and `exclude` follow the source selection rules below and cannot combine; paths are relative to the dependency checkout root and cannot escape it. `defines` entries become `-D<entry>` compile flags and `flags` are raw compile flags. When `include_dirs` is omitted from a recipe, the checkout root is exposed. Unknown keys, wrong types, and empty strings fail with line numbers.
+Recipe fields are `lang`, `edition`, `target_type`, `sources`, `exclude`, `include_dirs`, `defines`, `flags`, `libs`, `pkg_config`, `depends`, and `public_defines`. They are optional as a group: if any recipe field is present, `lang`, `edition`, and `target_type` are all required, so a partial recipe fails plain instead of defaulting. `sources` and `exclude` follow the source selection rules below and cannot combine; paths are relative to the dependency checkout root and cannot escape it. `defines` entries become `-D<entry>` compile flags and `flags` are raw compile flags. When `include_dirs` is omitted from a recipe, the checkout root is exposed. Unknown keys, wrong types, and empty strings fail with line numbers.
 
 Recipe priority when building a dependency:
 
@@ -264,7 +264,7 @@ Recipe dependencies let one registry package depend on others from the same regi
 depends = ["mbedtls"]
 ```
 
-They resolve transitively, pin in `Cast.lock` like any other package, link after the package that needs them, and a cycle or a name resolving two ways fails plain naming both sides. `depends` is only for registry dependencies; a git dependency recipe cannot set it. There is still no version solver: a recipe dependency uses the locked version when present, otherwise the newest index version, and `cast update` moves it like any other registry dependency.
+`public_defines` are defines the package also needs in consumer compiles, for example a static-library marker macro; Cast passes them to every consumer. Recipe dependencies resolve transitively, pin in `Cast.lock` like any other package, link after the package that needs them, and a cycle or a name resolving two ways fails plain naming both sides. `depends` is only for registry dependencies; a git dependency recipe cannot set it. There is still no version solver: a recipe dependency uses the locked version when present, otherwise the newest index version, and `cast update` moves it like any other registry dependency.
 
 ### Registries
 

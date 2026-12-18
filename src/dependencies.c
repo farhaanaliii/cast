@@ -229,6 +229,14 @@ static bool resolve_dependency_tree(const char *name, const char *canonical_dir,
         string_free(&include_dir);
     }
     merge_unique(&exposed.include_dirs, &dep_resolved.include_dirs);
+    for (size_t i = 0; i < dep_manifest->build.public_defines.len; i++) {
+        String flag = string_create(NULL);
+        string_append_fmt(&flag, "-D%s", (const char *)array_get(&dep_manifest->build.public_defines, i));
+        if (!string_array_contains(&exposed.compile_flags, flag.data)) {
+            string_array_push(&exposed.compile_flags, flag.data);
+        }
+        string_free(&flag);
+    }
     merge_unique(&exposed.compile_flags, &dep_resolved.compile_flags);
 
     if (fingerprint_extra && fingerprint_extra[0] != 0) {
