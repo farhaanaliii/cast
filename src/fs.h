@@ -44,5 +44,14 @@ bool fs_which(const char *binary_name, String *out_path);
 bool fs_get_cwd(String *out_cwd);
 bool fs_canonical_path(const char *path, String *out_path);
 bool fs_path_is_absolute(const char *path);
+/* Express path relative to base_dir when both are absolute and share
+ * a root (same drive or UNC share on Windows). Relative input is
+ * copied unchanged; a different root copies the original path.
+ * Child tools like the MinGW assembler mangle non-ASCII bytes in
+ * absolute paths, so build arguments go out relative to the working
+ * directory whenever possible and never carry the project's own
+ * directory name. */
+void fs_path_relative_to(const char *base_dir, const char *path, String *out_path);
+void fs_path_relative_to_cwd(const char *path, String *out_path);
 
 #endif

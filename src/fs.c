@@ -577,6 +577,142 @@ bool fs_path_is_absolute(const char *path) {
     return isalpha((unsigned char)path[0]) && path[1] == ':' && (path[2] == '/' || path[2] == '\\');
 }
 
+/* Split an absolute path into root identity plus components.
+ * Root is "C:" for a drive, "//server/share" for UNC, "" for POSIX.
+ * "." components drop out and ".." pops, as canonical paths carry
+ * neither but joined paths can. */
+static bool split_absolute_path(const char *path, String *out_root, Array *out_components) {
+    string_clear(out_root);
+    *out_components = string_array_create();
+    if (!path || !fs_path_is_absolute(path)) return false;
+
+    String normalized = string_create(path);
+    string_replace_char(&normalized, '\\', '/');
+    const char *p = normalized.data;
+
+    if (p[0] == '/' && p[1] == '/') {
+        /* UNC: server and share form the root. */
+        const char *server = p + 2;
+        const char *share = strchr(server, '/');
+        if (!share || share == server || share[1] == '\0') {
+            string_free(&normalized);
+            return false;
+        }
+        const char *rest = strchr(share + 1, '/');
+        string_append_str(out_root, "//");
+        string_append_fmt(out_root, "%.*s", (int)((rest ? rest : normalized.data + normalized.len) - server), server);
+        p = rest ? rest + 1 : normalized.data + normalized.len;
+    } else if (isalpha((unsigned char)p[0]) && p[1] == ':') {
+        string_append_fmt(out_root, "%c:", p[0]);
+        p += 2;
+        while (*p == '/') p++;
+    } else {
+        while (*p == '/') p++;
+    }
+
+    while (*p) {
+        const char *slash = strchr(p, '/');
+        size_t len = slash ? (size_t)(slash - p) : strlen(p);
+        if (len == 1 && p[0] == '.') {
+            /* skip */
+        } else if (len == 2 && p[0] == '.' && p[1] == '.') {
+            if (out_components->len > 0) {
+                free(array_get(out_components, out_components->len - 1));
+                out_components->len--;
+            }
+        } else if (len > 0) {
+            String component = string_create(NULL);
+            string_append_fmt(&component, "%.*s", (int)len, p);
+            string_array_push(out_components, component.data);
+            string_free(&component);
+        }
+        if (!slash) break;
+        p = slash + 1;
+    }
+    string_free(&normalized);
+    return true;
+}
+
+static bool path_text_equal(const char *a, const char *b) {
+#ifdef _WIN32
+    /* Windows paths are case-insensitive and getcwd/canonical forms
+     * can disagree on drive and directory case. */
+    while (*a && *b) {
+        if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return false;
+        a++;
+        b++;
+    }
+    return *a == *b;
+#else
+    return strcmp(a, b) == 0;
+#endif
+}
+
+void fs_path_relative_to(const char *base_dir, const char *path, String *out_path) {
+    string_clear(out_path);
+    if (!path) return;
+    if (!fs_path_is_absolute(path) || !base_dir || !fs_path_is_absolute(base_dir)) {
+        string_append_str(out_path, path);
+        return;
+    }
+
+    String base_root = string_create(NULL);
+    String path_root = string_create(NULL);
+    Array base_components;
+    Array path_components;
+    bool base_ok = split_absolute_path(base_dir, &base_root, &base_components);
+    bool path_ok = split_absolute_path(path, &path_root, &path_components);
+    if (!base_ok || !path_ok || !path_text_equal(base_root.data, path_root.data)) {
+        string_append_str(out_path, path);
+        string_free(&base_root);
+        string_free(&path_root);
+        string_array_free(&base_components);
+        string_array_free(&path_components);
+        return;
+    }
+    string_free(&base_root);
+    string_free(&path_root);
+
+    size_t common = 0;
+    while (common < base_components.len && common < path_components.len &&
+           path_text_equal((const char *)array_get(&base_components, common),
+                           (const char *)array_get(&path_components, common))) {
+        common++;
+    }
+
+    for (size_t i = common; i < base_components.len; i++) {
+        if (out_path->len > 0) string_append_char(out_path, '/');
+        string_append_str(out_path, "..");
+    }
+    for (size_t i = common; i < path_components.len; i++) {
+        if (out_path->len > 0) string_append_char(out_path, '/');
+        string_append_str(out_path, (const char *)array_get(&path_components, i));
+    }
+    string_array_free(&base_components);
+    string_array_free(&path_components);
+
+    if (out_path->len == 0) {
+        string_append_str(out_path, ".");
+    } else if (out_path->data[0] == '-') {
+        /* A leading dash would read as a flag to the child tool. */
+        String prefixed = string_create("./");
+        string_append_str(&prefixed, out_path->data);
+        string_free(out_path);
+        *out_path = prefixed;
+    }
+}
+
+void fs_path_relative_to_cwd(const char *path, String *out_path) {
+    String cwd = string_create(NULL);
+    if (path && fs_path_is_absolute(path) && fs_get_cwd(&cwd)) {
+        fs_path_relative_to(cwd.data, path, out_path);
+    } else {
+        string_clear(out_path);
+        if (path) string_append_str(out_path, path);
+    }
+    string_free(&cwd);
+}
+
 bool fs_get_cwd(String *out_cwd) {
     string_clear(out_cwd);
     char *cwd = getcwd(NULL, 0);

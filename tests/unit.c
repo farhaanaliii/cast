@@ -193,6 +193,32 @@ static void test_atomic_write(void) {
     CHECK(fs_remove_file(path), "atomic cleanup");
 }
 
+static bool relative_is(const char *base, const char *path, const char *want) {
+    String out = string_create(NULL);
+    fs_path_relative_to(base, path, &out);
+    bool ok = strcmp(out.data, want) == 0;
+    if (!ok) fprintf(stderr, "  relative_to(%s, %s) = %s, want %s\n", base, path, out.data, want);
+    string_free(&out);
+    return ok;
+}
+
+static void test_relative_path(void) {
+    CHECK(relative_is("/home/u/proj", "/home/u/proj/src/main.c", "src/main.c"), "relative child");
+    CHECK(relative_is("/home/u/proj", "/home/u/dep/include", "../dep/include"), "relative sibling dependency");
+    CHECK(relative_is("/tmp/ünïcode-プロジェクト", "/tmp/ünïcode-プロジェクト/target/debug/deps/src_main.c-03f7e0a4.o",
+                      "target/debug/deps/src_main.c-03f7e0a4.o"), "relative drops unicode project dir");
+    CHECK(relative_is("/home/u/proj", "/home/u/proj", "."), "relative equal is dot");
+    CHECK(relative_is("/home/u/proj", "/home/u", ".."), "relative parent");
+    CHECK(relative_is("/", "/a/b.c", "a/b.c"), "relative from root");
+    CHECK(relative_is("/home/u/proj", "src/main.c", "src/main.c"), "relative input unchanged");
+    CHECK(relative_is("/home/u/proj", "/home/u/proj/-weird/x.c", "./-weird/x.c"), "relative leading dash guarded");
+    CHECK(relative_is("/home/u/proj/", "/home/u/proj/./src/../src/main.c", "src/main.c"), "relative dot segments resolved");
+    CHECK(relative_is("C:\\work\\proj", "C:\\work\\proj\\src\\main.c", "src/main.c"), "relative windows drive backslashes");
+    CHECK(relative_is("C:/work/proj", "D:/work/proj/src/main.c", "D:/work/proj/src/main.c"), "relative other drive unchanged");
+    CHECK(relative_is("//server/share/proj", "//server/share/proj/src/main.c", "src/main.c"), "relative unc same share");
+    CHECK(relative_is("//server/share/proj", "//server/other/proj/src/main.c", "//server/other/proj/src/main.c"), "relative unc other share unchanged");
+}
+
 int main(void) {
     test_toml();
     test_depfile();
@@ -201,6 +227,7 @@ int main(void) {
     test_validators();
     test_compiler_env();
     test_atomic_write();
+    test_relative_path();
     printf("unit: %d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }
