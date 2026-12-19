@@ -48,25 +48,20 @@ static bool clean_project(void) {
     Manifest manifest;
     String manifest_path = string_create(NULL);
     if (!cast_cmd_load_manifest(cwd.data, &manifest, &manifest_path)) {
-        string_free(&cwd);
-        string_free(&manifest_path);
+        cast_cmd_free_cwd_manifest(&cwd, NULL, &manifest_path);
         return false;
     }
     const char *target = manifest.build.target_dir.data;
     if (fs_target_dir_unsafe(target)) {
         print_error("invalid or unsafe `target_dir` in Cast.toml");
-        manifest_free(&manifest);
-        string_free(&cwd);
-        string_free(&manifest_path);
+        cast_cmd_free_cwd_manifest(&cwd, &manifest, &manifest_path);
         return false;
     }
     String target_dir = string_create(NULL);
     fs_path_join(cwd.data, target, &target_dir);
     bool ok = remove_tree_report(target_dir.data, "");
     string_free(&target_dir);
-    manifest_free(&manifest);
-    string_free(&cwd);
-    string_free(&manifest_path);
+    cast_cmd_free_cwd_manifest(&cwd, &manifest, &manifest_path);
     return ok;
 }
 
@@ -147,17 +142,14 @@ bool cmd_fmt(bool check_only) {
     Manifest manifest;
     String manifest_path;
     if (!cast_cmd_load_cwd_manifest(&cwd, &manifest, &manifest_path)) {
-        string_free(&cwd);
-        string_free(&manifest_path);
+        cast_cmd_free_cwd_manifest(&cwd, NULL, &manifest_path);
         return false;
     }
 
     String clang_fmt = string_create(NULL);
     if (!fs_which("clang-format", &clang_fmt)) {
         print_error("`clang-format` not found on PATH");
-        manifest_free(&manifest);
-        string_free(&cwd);
-        string_free(&manifest_path);
+        cast_cmd_free_cwd_manifest(&cwd, &manifest, &manifest_path);
         string_free(&clang_fmt);
         return false;
     }
@@ -168,9 +160,7 @@ bool cmd_fmt(bool check_only) {
         print_error_string(&err);
         string_free(&err);
         string_array_free(&files);
-        manifest_free(&manifest);
-        string_free(&cwd);
-        string_free(&manifest_path);
+        cast_cmd_free_cwd_manifest(&cwd, &manifest, &manifest_path);
         string_free(&clang_fmt);
         return false;
     }
@@ -184,9 +174,7 @@ bool cmd_fmt(bool check_only) {
     if (files.len == 0) {
         print_warning("no C/C++ files found to format");
         string_array_free(&files);
-        manifest_free(&manifest);
-        string_free(&cwd);
-        string_free(&manifest_path);
+        cast_cmd_free_cwd_manifest(&cwd, &manifest, &manifest_path);
         string_free(&clang_fmt);
         return true;
     }
@@ -221,9 +209,7 @@ bool cmd_fmt(bool check_only) {
     process_result_free(&res);
     string_array_free(&args);
     string_array_free(&files);
-    manifest_free(&manifest);
-    string_free(&cwd);
-    string_free(&manifest_path);
+    cast_cmd_free_cwd_manifest(&cwd, &manifest, &manifest_path);
     string_free(&clang_fmt);
     return ok;
 }
@@ -241,8 +227,7 @@ bool cmd_info(bool json) {
     Manifest manifest;
     String manifest_path;
     if (!cast_cmd_load_cwd_manifest(&cwd, &manifest, &manifest_path)) {
-        string_free(&cwd);
-        string_free(&manifest_path);
+        cast_cmd_free_cwd_manifest(&cwd, NULL, &manifest_path);
         return false;
     }
 
@@ -250,9 +235,7 @@ bool cmd_info(bool json) {
     String err = string_create(NULL);
     if (!compiler_discover(&manifest, &compiler, &err)) {
         print_error_string(&err);
-        manifest_free(&manifest);
-        string_free(&cwd);
-        string_free(&manifest_path);
+        cast_cmd_free_cwd_manifest(&cwd, &manifest, &manifest_path);
         string_free(&err);
         return false;
     }
@@ -265,9 +248,7 @@ bool cmd_info(bool json) {
         print_error_string(&err);
         string_array_free(&source_files);
         compiler_free(&compiler);
-        manifest_free(&manifest);
-        string_free(&cwd);
-        string_free(&manifest_path);
+        cast_cmd_free_cwd_manifest(&cwd, &manifest, &manifest_path);
         string_free(&src_dir);
         string_free(&err);
         return false;
@@ -360,9 +341,7 @@ bool cmd_info(bool json) {
     compiler_free(&compiler);
     string_array_free(&source_files);
     string_array_free(&header_files);
-    manifest_free(&manifest);
-    string_free(&cwd);
-    string_free(&manifest_path);
+    cast_cmd_free_cwd_manifest(&cwd, &manifest, &manifest_path);
     string_free(&src_dir);
     string_free(&err);
 

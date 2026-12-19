@@ -29,6 +29,17 @@ bool cast_cmd_load_cwd_manifest(String *cwd, Manifest *manifest, String *manifes
     return cast_cmd_load_manifest(cwd->data, manifest, manifest_path);
 }
 
+void cast_cmd_free_cwd_manifest(String *cwd, Manifest *manifest, String *manifest_path) {
+    if (manifest) manifest_free(manifest);
+    string_free(cwd);
+    string_free(manifest_path);
+}
+
+void cast_cmd_free_resolved_project(ResolvedDependencies *resolved, String *cwd, Manifest *manifest, String *manifest_path) {
+    dependencies_free(resolved);
+    cast_cmd_free_cwd_manifest(cwd, manifest, manifest_path);
+}
+
 bool cast_cmd_build_project(Manifest *manifest, const char *cwd, bool release, bool verbose, size_t jobs, bool offline, BuildResult *out_res, ResolvedDependencies *out_resolved) {
     double start_time = cast_monotonic_seconds();
     String err = string_create(NULL);
@@ -62,26 +73,19 @@ bool cmd_build(bool release, bool verbose, size_t jobs, bool offline) {
     Manifest manifest;
     String manifest_path;
     if (!cast_cmd_load_cwd_manifest(&cwd, &manifest, &manifest_path)) {
-        string_free(&cwd);
-        string_free(&manifest_path);
+        cast_cmd_free_cwd_manifest(&cwd, NULL, &manifest_path);
         return false;
     }
 
     BuildResult res;
     ResolvedDependencies resolved;
     if (!cast_cmd_build_project(&manifest, cwd.data, release, verbose, jobs, offline, &res, &resolved)) {
-        dependencies_free(&resolved);
-        manifest_free(&manifest);
-        string_free(&cwd);
-        string_free(&manifest_path);
+        cast_cmd_free_resolved_project(&resolved, &cwd, &manifest, &manifest_path);
         return false;
     }
 
     string_free(&res.target_path);
-    dependencies_free(&resolved);
-    manifest_free(&manifest);
-    string_free(&cwd);
-    string_free(&manifest_path);
+    cast_cmd_free_resolved_project(&resolved, &cwd, &manifest, &manifest_path);
     return true;
 }
 
@@ -90,27 +94,21 @@ bool cmd_run(bool release, bool verbose, size_t jobs, bool offline, const Array 
     Manifest manifest;
     String manifest_path;
     if (!cast_cmd_load_cwd_manifest(&cwd, &manifest, &manifest_path)) {
-        string_free(&cwd);
-        string_free(&manifest_path);
+        cast_cmd_free_cwd_manifest(&cwd, NULL, &manifest_path);
         return false;
     }
 
     if (string_equals(&manifest.package.target_type, "staticlib") ||
         string_equals(&manifest.package.target_type, "dylib")) {
         print_error("cannot run library targets directly");
-        manifest_free(&manifest);
-        string_free(&cwd);
-        string_free(&manifest_path);
+        cast_cmd_free_cwd_manifest(&cwd, &manifest, &manifest_path);
         return false;
     }
 
     BuildResult build_res;
     ResolvedDependencies resolved;
     if (!cast_cmd_build_project(&manifest, cwd.data, release, verbose, jobs, offline, &build_res, &resolved)) {
-        dependencies_free(&resolved);
-        manifest_free(&manifest);
-        string_free(&cwd);
-        string_free(&manifest_path);
+        cast_cmd_free_resolved_project(&resolved, &cwd, &manifest, &manifest_path);
         return false;
     }
 
@@ -130,10 +128,7 @@ bool cmd_run(bool release, bool verbose, size_t jobs, bool offline, const Array 
     }
 
     string_free(&build_res.target_path);
-    dependencies_free(&resolved);
-    manifest_free(&manifest);
-    string_free(&cwd);
-    string_free(&manifest_path);
+    cast_cmd_free_resolved_project(&resolved, &cwd, &manifest, &manifest_path);
 
     return success;
 }
@@ -144,8 +139,7 @@ bool cmd_check(bool release, bool verbose, size_t jobs, bool offline) {
     Manifest manifest;
     String manifest_path;
     if (!cast_cmd_load_cwd_manifest(&cwd, &manifest, &manifest_path)) {
-        string_free(&cwd);
-        string_free(&manifest_path);
+        cast_cmd_free_cwd_manifest(&cwd, NULL, &manifest_path);
         return false;
     }
 
@@ -154,10 +148,7 @@ bool cmd_check(bool release, bool verbose, size_t jobs, bool offline) {
     String err = string_create(NULL);
     if (!dependencies_resolve(&manifest, cwd.data, release, verbose, jobs, false, offline, &resolved, &err)) {
         print_error_string(&err);
-        dependencies_free(&resolved);
-        manifest_free(&manifest);
-        string_free(&cwd);
-        string_free(&manifest_path);
+        cast_cmd_free_resolved_project(&resolved, &cwd, &manifest, &manifest_path);
         string_free(&err);
         return false;
     }
@@ -165,10 +156,7 @@ bool cmd_check(bool release, bool verbose, size_t jobs, bool offline) {
     Builder b;
     if (!builder_init(&b, &manifest, cwd.data, release, verbose, jobs, &resolved, &err)) {
         print_error_string(&err);
-        dependencies_free(&resolved);
-        manifest_free(&manifest);
-        string_free(&cwd);
-        string_free(&manifest_path);
+        cast_cmd_free_resolved_project(&resolved, &cwd, &manifest, &manifest_path);
         string_free(&err);
         return false;
     }
@@ -180,10 +168,7 @@ bool cmd_check(bool release, bool verbose, size_t jobs, bool offline) {
     }
 
     builder_free(&b);
-    dependencies_free(&resolved);
-    manifest_free(&manifest);
-    string_free(&cwd);
-    string_free(&manifest_path);
+    cast_cmd_free_resolved_project(&resolved, &cwd, &manifest, &manifest_path);
     string_free(&err);
     return res;
 }
@@ -193,8 +178,7 @@ bool cmd_update(const char *name, bool offline) {
     Manifest manifest;
     String manifest_path;
     if (!cast_cmd_load_cwd_manifest(&cwd, &manifest, &manifest_path)) {
-        string_free(&cwd);
-        string_free(&manifest_path);
+        cast_cmd_free_cwd_manifest(&cwd, NULL, &manifest_path);
         return false;
     }
 
@@ -216,8 +200,6 @@ bool cmd_update(const char *name, bool offline) {
     string_array_free(&changes);
     registry_resolution_free(&resolution);
     string_free(&err);
-    manifest_free(&manifest);
-    string_free(&cwd);
-    string_free(&manifest_path);
+    cast_cmd_free_cwd_manifest(&cwd, &manifest, &manifest_path);
     return ok;
 }

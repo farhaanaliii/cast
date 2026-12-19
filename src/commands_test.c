@@ -21,8 +21,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
     Manifest manifest;
     String manifest_path;
     if (!cast_cmd_load_cwd_manifest(&cwd, &manifest, &manifest_path)) {
-        string_free(&cwd);
-        string_free(&manifest_path);
+        cast_cmd_free_cwd_manifest(&cwd, NULL, &manifest_path);
         return false;
     }
 
@@ -31,9 +30,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
 
     if (!fs_exists(tests_dir.data)) {
         print_warning("no tests found in `tests/`");
-        manifest_free(&manifest);
-        string_free(&cwd);
-        string_free(&manifest_path);
+        cast_cmd_free_cwd_manifest(&cwd, &manifest, &manifest_path);
         string_free(&tests_dir);
         return true;
     }
@@ -42,10 +39,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
     ResolvedDependencies resolved;
     String err = string_create(NULL);
     if (!cast_cmd_build_project(&manifest, cwd.data, release, verbose, jobs, offline, &build_res, &resolved)) {
-        dependencies_free(&resolved);
-        manifest_free(&manifest);
-        string_free(&cwd);
-        string_free(&manifest_path);
+        cast_cmd_free_resolved_project(&resolved, &cwd, &manifest, &manifest_path);
         string_free(&tests_dir);
         string_free(&err);
         return false;
@@ -58,10 +52,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
         print_warning("no test files found under `tests/`");
         string_array_free(&test_sources);
         string_free(&build_res.target_path);
-        dependencies_free(&resolved);
-        manifest_free(&manifest);
-        string_free(&cwd);
-        string_free(&manifest_path);
+        cast_cmd_free_resolved_project(&resolved, &cwd, &manifest, &manifest_path);
         string_free(&tests_dir);
         string_free(&err);
         return true;
@@ -85,10 +76,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
         print_error_string(&err);
         string_array_free(&test_sources);
         string_free(&build_res.target_path);
-        dependencies_free(&resolved);
-        manifest_free(&manifest);
-        string_free(&cwd);
-        string_free(&manifest_path);
+        cast_cmd_free_resolved_project(&resolved, &cwd, &manifest, &manifest_path);
         string_free(&tests_dir);
         string_free(&test_bin_dir);
         string_free(&err);
@@ -223,10 +211,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
     compiler_free(&compiler);
     string_array_free(&test_sources);
     string_free(&build_res.target_path);
-    dependencies_free(&resolved);
-    manifest_free(&manifest);
-    string_free(&cwd);
-    string_free(&manifest_path);
+    cast_cmd_free_resolved_project(&resolved, &cwd, &manifest, &manifest_path);
     string_free(&tests_dir);
     string_free(&test_bin_dir);
     string_free(&err);
