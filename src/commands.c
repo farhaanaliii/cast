@@ -1,4 +1,5 @@
 #include "commands.h"
+#include "commands_internal.h"
 #include "manifest.h"
 #include "builder.h"
 #include "sources.h"
@@ -15,7 +16,7 @@
 #include <string.h>
 #include <ctype.h>
 
-static bool load_manifest_or_report(const char *cwd, Manifest *manifest, String *manifest_path) {
+bool cast_cmd_load_manifest(const char *cwd, Manifest *manifest, String *manifest_path) {
     String err = string_create(NULL);
     if (manifest_load_from_dir(cwd, manifest, manifest_path, &err)) {
         string_free(&err);
@@ -26,7 +27,7 @@ static bool load_manifest_or_report(const char *cwd, Manifest *manifest, String 
     return false;
 }
 
-static bool build_project(Manifest *manifest, const char *cwd, bool release, bool verbose, size_t jobs, bool offline, BuildResult *out_res, ResolvedDependencies *out_resolved) {
+bool cast_cmd_cast_cmd_build_project(Manifest *manifest, const char *cwd, bool release, bool verbose, size_t jobs, bool offline, BuildResult *out_res, ResolvedDependencies *out_resolved) {
     String err = string_create(NULL);
     if (!dependencies_resolve(manifest, cwd, release, verbose, jobs, true, offline, out_resolved, &err)) {
         fprintf(stderr, "error: %s\n", err.data);
@@ -50,13 +51,15 @@ static bool build_project(Manifest *manifest, const char *cwd, bool release, boo
     return ok;
 }
 
+
+
 bool cmd_build(bool release, bool verbose, size_t jobs, bool offline) {
     String cwd = string_create(NULL);
     fs_get_cwd(&cwd);
 
     Manifest manifest;
     String manifest_path = string_create(NULL);
-    if (!load_manifest_or_report(cwd.data, &manifest, &manifest_path)) {
+    if (!cast_cmd_load_manifest(cwd.data, &manifest, &manifest_path)) {
         string_free(&cwd);
         string_free(&manifest_path);
         return false;
@@ -64,7 +67,7 @@ bool cmd_build(bool release, bool verbose, size_t jobs, bool offline) {
 
     BuildResult res;
     ResolvedDependencies resolved;
-    if (!build_project(&manifest, cwd.data, release, verbose, jobs, offline, &res, &resolved)) {
+    if (!cast_cmd_build_project(&manifest, cwd.data, release, verbose, jobs, offline, &res, &resolved)) {
         dependencies_free(&resolved);
         manifest_free(&manifest);
         string_free(&cwd);
@@ -86,7 +89,7 @@ bool cmd_run(bool release, bool verbose, size_t jobs, bool offline, const Array 
 
     Manifest manifest;
     String manifest_path = string_create(NULL);
-    if (!load_manifest_or_report(cwd.data, &manifest, &manifest_path)) {
+    if (!cast_cmd_load_manifest(cwd.data, &manifest, &manifest_path)) {
         string_free(&cwd);
         string_free(&manifest_path);
         return false;
@@ -103,7 +106,7 @@ bool cmd_run(bool release, bool verbose, size_t jobs, bool offline, const Array 
 
     BuildResult build_res;
     ResolvedDependencies resolved;
-    if (!build_project(&manifest, cwd.data, release, verbose, jobs, offline, &build_res, &resolved)) {
+    if (!cast_cmd_build_project(&manifest, cwd.data, release, verbose, jobs, offline, &build_res, &resolved)) {
         dependencies_free(&resolved);
         manifest_free(&manifest);
         string_free(&cwd);
@@ -133,222 +136,6 @@ bool cmd_run(bool release, bool verbose, size_t jobs, bool offline, const Array 
     return success;
 }
 
-bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
-    String cwd = string_create(NULL);
-    fs_get_cwd(&cwd);
-
-    Manifest manifest;
-    String manifest_path = string_create(NULL);
-    if (!load_manifest_or_report(cwd.data, &manifest, &manifest_path)) {
-        string_free(&cwd);
-        string_free(&manifest_path);
-        return false;
-    }
-
-    String tests_dir = string_create(NULL);
-    fs_path_join(cwd.data, "tests", &tests_dir);
-
-    if (!fs_exists(tests_dir.data)) {
-        print_status("Warning", COLOR_BOLD_YELLOW, "no tests found in `tests/`");
-        manifest_free(&manifest);
-        string_free(&cwd);
-        string_free(&manifest_path);
-        string_free(&tests_dir);
-        return true;
-    }
-
-    BuildResult build_res;
-    ResolvedDependencies resolved;
-    String err = string_create(NULL);
-    if (!build_project(&manifest, cwd.data, release, verbose, jobs, offline, &build_res, &resolved)) {
-        dependencies_free(&resolved);
-        manifest_free(&manifest);
-        string_free(&cwd);
-        string_free(&manifest_path);
-        string_free(&tests_dir);
-        string_free(&err);
-        return false;
-    }
-
-    const char *test_exts[] = { "cpp", "cxx", "cc", "c" };
-    Array test_sources = fs_walk_dir(tests_dir.data, test_exts, 4);
-
-    if (test_sources.len == 0) {
-        print_status("Warning", COLOR_BOLD_YELLOW, "no test files found under `tests/`");
-        string_free(&build_res.target_path);
-        dependencies_free(&resolved);
-        manifest_free(&manifest);
-        string_free(&cwd);
-        string_free(&manifest_path);
-        string_free(&tests_dir);
-        string_free(&err);
-        return true;
-    }
-
-    const char *mode_str = release ? "release" : "debug";
-    String target_dir = string_create(NULL);
-    fs_path_join(cwd.data, manifest.build.target_dir.data, &target_dir);
-
-    String test_bin_dir = string_create(NULL);
-    String mode_path = string_create(NULL);
-    fs_path_join(target_dir.data, mode_str, &mode_path);
-    fs_path_join(mode_path.data, "tests", &test_bin_dir);
-    string_free(&mode_path);
-    string_free(&target_dir);
-
-    fs_mkdir_p(test_bin_dir.data);
-
-    Compiler compiler;
-    if (!compiler_discover(&manifest, &compiler, &err)) {
-        fprintf(stderr, "error: %s\n", err.data);
-        string_array_free(&test_sources);
-        string_free(&build_res.target_path);
-        dependencies_free(&resolved);
-        manifest_free(&manifest);
-        string_free(&cwd);
-        string_free(&manifest_path);
-        string_free(&tests_dir);
-        string_free(&test_bin_dir);
-        string_free(&err);
-        return false;
-    }
-
-    size_t passed = 0;
-    size_t failed = 0;
-
-    typedef struct {
-        String name;
-        String bin;
-        String obj;
-        bool compiled;
-    } TestTarget;
-    TestTarget *targets = calloc(test_sources.len, sizeof(TestTarget));
-    ProcessJob *compile_jobs = calloc(test_sources.len, sizeof(ProcessJob));
-
-    for (size_t i = 0; i < test_sources.len; i++) {
-        const char *test_src = (const char *)array_get(&test_sources, i);
-
-        targets[i].name = string_create(NULL);
-        fs_path_file_stem(test_src, &targets[i].name);
-
-        String bin_name = string_clone(&targets[i].name);
-#ifdef _WIN32
-        string_append_str(&bin_name, ".exe");
-#endif
-        targets[i].bin = string_create(NULL);
-        fs_path_join(test_bin_dir.data, bin_name.data, &targets[i].bin);
-        string_free(&bin_name);
-
-        String obj_name = string_create(NULL);
-        string_append_fmt(&obj_name, "%s.o", targets[i].name.data);
-        targets[i].obj = string_create(NULL);
-        fs_path_join(test_bin_dir.data, obj_name.data, &targets[i].obj);
-        string_free(&obj_name);
-
-        print_status("Compiling", COLOR_BOLD_GREEN, "test `%s`", targets[i].name.data);
-        Array args = compiler_compile_args(&compiler, &manifest, cwd.data, test_src, targets[i].obj.data, NULL, release, &resolved.include_dirs, &resolved.compile_flags);
-        if (verbose) compiler_print_command(&compiler, &args);
-        compile_jobs[i] = process_job_create(compiler.path.data, &args);
-        string_array_free(&args);
-    }
-
-    process_run_jobs(compile_jobs, test_sources.len, jobs > 0 ? jobs : process_default_jobs());
-
-    for (size_t i = 0; i < test_sources.len; i++) {
-        if (!compile_jobs[i].finished || compile_jobs[i].result.exit_code != 0) {
-            if (compile_jobs[i].result.stderr_buf.len > 0) {
-                fprintf(stderr, "%s\n", compile_jobs[i].result.stderr_buf.data);
-            }
-            fprintf(stderr, "error: failed to compile test `%s`\n", targets[i].name.data);
-            targets[i].compiled = false;
-            failed++;
-        } else {
-            targets[i].compiled = true;
-        }
-        process_job_free(&compile_jobs[i]);
-    }
-    free(compile_jobs);
-
-    for (size_t i = 0; i < test_sources.len; i++) {
-        if (!targets[i].compiled) continue;
-
-        Array link_objects = string_array_create();
-        string_array_push(&link_objects, targets[i].obj.data);
-        if (!string_equals(&manifest.package.target_type, "bin")) {
-            string_array_push(&link_objects, build_res.target_path.data);
-        }
-
-        ProcessResult link_res = compiler_link_executable(&compiler, &manifest, cwd.data, &link_objects, targets[i].bin.data, release, verbose, &resolved.link_artifacts, &resolved.link_args);
-        string_array_free(&link_objects);
-
-        if (link_res.exit_code != 0) {
-            if (link_res.stderr_buf.len > 0) {
-                fprintf(stderr, "%s\n", link_res.stderr_buf.data);
-            }
-            fprintf(stderr, "error: failed to link test `%s`\n", targets[i].name.data);
-            process_result_free(&link_res);
-            failed++;
-            continue;
-        }
-        process_result_free(&link_res);
-
-        print_status("Running", COLOR_BOLD_GREEN, "%s", targets[i].name.data);
-
-        int exit_code = process_spawn_interactive(targets[i].bin.data, NULL);
-        bool use_color = colors_use_color();
-        if (exit_code == 0) {
-            if (use_color) {
-                printf("test %s ... %sok%s\n", targets[i].name.data, COLOR_BOLD_GREEN, COLOR_RESET);
-            } else {
-                printf("test %s ... ok\n", targets[i].name.data);
-            }
-            passed++;
-        } else {
-            if (use_color) {
-                printf("test %s ... %sFAILED%s\n", targets[i].name.data, COLOR_BOLD_RED, COLOR_RESET);
-            } else {
-                printf("test %s ... FAILED\n", targets[i].name.data);
-            }
-            failed++;
-        }
-    }
-
-    for (size_t i = 0; i < test_sources.len; i++) {
-        string_free(&targets[i].name);
-        string_free(&targets[i].bin);
-        string_free(&targets[i].obj);
-    }
-    free(targets);
-
-    printf("\n");
-    bool use_color = colors_use_color();
-    if (failed == 0) {
-        if (use_color) {
-            printf("test result: %sok%s. %zu passed; %zu failed\n", COLOR_BOLD_GREEN, COLOR_RESET, passed, failed);
-        } else {
-            printf("test result: ok. %zu passed; %zu failed\n", passed, failed);
-        }
-    } else {
-        if (use_color) {
-            printf("test result: %sFAILED%s. %zu passed; %zu failed\n", COLOR_BOLD_RED, COLOR_RESET, passed, failed);
-        } else {
-            printf("test result: FAILED. %zu passed; %zu failed\n", passed, failed);
-        }
-    }
-
-    compiler_free(&compiler);
-    string_array_free(&test_sources);
-    string_free(&build_res.target_path);
-    dependencies_free(&resolved);
-    manifest_free(&manifest);
-    string_free(&cwd);
-    string_free(&manifest_path);
-    string_free(&tests_dir);
-    string_free(&test_bin_dir);
-    string_free(&err);
-
-    return (failed == 0);
-}
 
 bool cmd_check(bool release, bool verbose, size_t jobs, bool offline) {
     String cwd = string_create(NULL);
@@ -356,7 +143,7 @@ bool cmd_check(bool release, bool verbose, size_t jobs, bool offline) {
 
     Manifest manifest;
     String manifest_path = string_create(NULL);
-    if (!load_manifest_or_report(cwd.data, &manifest, &manifest_path)) {
+    if (!cast_cmd_load_manifest(cwd.data, &manifest, &manifest_path)) {
         string_free(&cwd);
         string_free(&manifest_path);
         return false;
@@ -405,7 +192,7 @@ bool cmd_update(const char *name, bool offline) {
 
     Manifest manifest;
     String manifest_path = string_create(NULL);
-    if (!load_manifest_or_report(cwd.data, &manifest, &manifest_path)) {
+    if (!cast_cmd_load_manifest(cwd.data, &manifest, &manifest_path)) {
         string_free(&cwd);
         string_free(&manifest_path);
         return false;
@@ -442,7 +229,7 @@ bool cmd_clean(void) {
 
     Manifest manifest;
     String manifest_path = string_create(NULL);
-    if (!load_manifest_or_report(cwd.data, &manifest, &manifest_path)) {
+    if (!cast_cmd_load_manifest(cwd.data, &manifest, &manifest_path)) {
         string_free(&cwd);
         string_free(&manifest_path);
         return false;
@@ -482,7 +269,7 @@ bool cmd_fmt(bool check_only) {
 
     Manifest manifest;
     String manifest_path = string_create(NULL);
-    if (!load_manifest_or_report(cwd.data, &manifest, &manifest_path)) {
+    if (!cast_cmd_load_manifest(cwd.data, &manifest, &manifest_path)) {
         string_free(&cwd);
         string_free(&manifest_path);
         return false;
@@ -576,7 +363,7 @@ bool cmd_info(bool json) {
 
     Manifest manifest;
     String manifest_path = string_create(NULL);
-    if (!load_manifest_or_report(cwd.data, &manifest, &manifest_path)) {
+    if (!cast_cmd_load_manifest(cwd.data, &manifest, &manifest_path)) {
         string_free(&cwd);
         string_free(&manifest_path);
         return false;
