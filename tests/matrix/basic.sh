@@ -37,6 +37,17 @@ putf "$work/chello/src/broken.c" 'int broken( {\n'
 check_fails_in "check fails on broken code" chello check
 rm "$work/chello/src/broken.c"
 
+# compile_commands.json: generated at the root on check/build with
+# exact compiler arguments, gitignored in scaffolds.
+check_file "compile_commands generated" "$work/chello/compile_commands.json"
+check_output_contains "compile_commands has arguments" '"arguments"' grep '"arguments"' "$work/chello/compile_commands.json"
+check_output_contains "compile_commands has std flag" '"-std=c17"' grep '"-std=c17"' "$work/chello/compile_commands.json"
+check_output_contains "compile_commands has include dir" 'Iinclude' grep 'Iinclude' "$work/chello/compile_commands.json"
+check_output_contains "scaffold gitignores compile_commands" 'compile_commands.json' grep -x 'compile_commands.json' "$work/chello/.gitignore"
+rm "$work/chello/compile_commands.json"
+check_in "build regenerates compile_commands" chello build
+check_file "compile_commands regenerated" "$work/chello/compile_commands.json"
+
 # Format
 if command -v clang-format >/dev/null 2>&1; then
     check_in "fmt formats" chello fmt

@@ -9,6 +9,12 @@ and Cast follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `compile_commands.json` is generated at the project root on every
+  build, run, test, and check, with the exact compiler arguments
+  for each project source, dependency include directories and
+  defines included. clangd picks it up with no `.clangd` file.
+  Scaffolded projects gitignore it.
+
 - `cast self update [--check]` updates the cast binary from GitHub
   releases on its own channel (prerelease builds follow prereleases
   and the stable release after them, stable builds follow stable

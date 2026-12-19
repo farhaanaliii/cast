@@ -35,6 +35,7 @@ bool builder_init(Builder *b, const Manifest *manifest, const char *project_dir,
     b->dependencies = dependencies;
     b->report_finished = true;
     b->show_path = true;
+    b->write_compile_commands = true;
     b->elapsed_before = 0;
 
     if (!compiler_discover(manifest, &b->compiler, out_error)) {
@@ -134,6 +135,7 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
 
     if (!cast_builder_write_generated(b, out_error)) goto done;
     if (!sources_resolve(b->manifest, b->project_dir, b->release, &sources, out_error)) goto done;
+    if (!cast_builder_write_compile_commands(b, &sources, out_error)) goto done;
     if (!cast_builder_compute_fingerprint(b, &sources, &fingerprint, out_error)) goto done;
 
     fs_path_join(out_dir.data, ".cast-fingerprint", &fingerprint_path);
@@ -385,6 +387,11 @@ bool builder_check(const Builder *b, String *out_error) {
 
     Array sources;
     if (!sources_resolve(b->manifest, b->project_dir, b->release, &sources, out_error)) {
+        string_array_free(&sources);
+        return false;
+    }
+
+    if (!cast_builder_write_compile_commands(b, &sources, out_error)) {
         string_array_free(&sources);
         return false;
     }

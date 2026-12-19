@@ -169,6 +169,13 @@ $env:CAST_BUILD_COMMIT = git rev-parse HEAD
 cast build --release
 ```
 
+Every build, run, test, and check also writes
+`compile_commands.json` at the project root with the exact compiler
+arguments for each project source, dependency include directories
+and defines included, so clangd and other editors get real flags
+with no `.clangd` file or manual step. Scaffolded projects
+gitignore it.
+
 Without it the commit prints `unknown`. The same variable becomes a
 `CAST_BUILD_COMMIT` define in any Cast build, so a project can embed
 its commit the same way.

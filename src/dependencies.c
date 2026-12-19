@@ -171,6 +171,7 @@ static bool resolve_dependency_tree(const char *name, const char *canonical_dir,
         }
         dep_builder.report_finished = false;
         dep_builder.show_path = show_path;
+        dep_builder.write_compile_commands = false;
         BuildResult dep_result;
         bool built_ok = builder_build(&dep_builder, &dep_result, &build_error);
         builder_free(&dep_builder);

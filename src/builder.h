@@ -22,6 +22,7 @@ typedef struct {
     const ResolvedDependencies *dependencies;
     bool report_finished;
     bool show_path;
+    bool write_compile_commands;
     double elapsed_before;
 } Builder;
 

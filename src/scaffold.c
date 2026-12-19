@@ -75,7 +75,7 @@ static bool create_project_files(const char *dir_path, const char *name, bool is
 
     String gitignore_path = string_create(NULL);
     fs_path_join(dir_path, ".gitignore", &gitignore_path);
-    bool gitignore_ok = fs_write_file(gitignore_path.data, "target/\n*.o\n*.a\n*.so\n*.dylib\n*.dll\n*.out\n.DS_Store\n");
+    bool gitignore_ok = fs_write_file(gitignore_path.data, "target/\ncompile_commands.json\n*.o\n*.a\n*.so\n*.dylib\n*.dll\n*.out\n.DS_Store\n");
     if (!gitignore_ok) {
         string_free(&gitignore_path);
         string_free(&src_dir);
