@@ -3,6 +3,7 @@
 #include "array.h"
 #include "str.h"
 #include "buf.h"
+#include "colors.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -315,4 +316,10 @@ String process_format_cmd(const char *cmd_prog, const Array *args) {
     }
 
     return formatted;
+}
+
+void process_print_command(const char *cmd_prog, const Array *args) {
+    String formatted = process_format_cmd(cmd_prog, args);
+    print_status("Running", COLOR_BOLD_GREEN, "`%s`", formatted.data);
+    string_free(&formatted);
 }

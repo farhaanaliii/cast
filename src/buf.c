@@ -53,10 +53,6 @@ void buffer_append(Buffer *buf, const void *data, size_t size) {
     buf->len += size;
 }
 
-void buffer_clear(Buffer *buf) {
-    buf->len = 0;
-}
-
 char *buffer_to_cstring(Buffer *buf) {
     char zero = '\0';
     buffer_append(buf, &zero, 1);

@@ -54,7 +54,7 @@ static ProcessResult finish_link(Array *args, const Compiler *compiler, const Ma
         cast_compiler_push_maybe_relative_flag(args, (const char *)array_get(&profile->ldflags, i), out_bin);
     }
 
-    if (verbose) compiler_print_command(compiler, args);
+    if (verbose) process_print_command(compiler->path.data, args);
 
     ProcessResult res = process_run(compiler->path.data, args);
     string_array_free(args);
@@ -77,11 +77,7 @@ ProcessResult compiler_link_binary(const Compiler *compiler, const Manifest *man
             cast_compiler_push_path_arg(&args, (const char *)array_get(objects, i));
         }
 
-        if (verbose) {
-            String formatted = process_format_cmd(ar_path.data, &args);
-            print_status("Running", COLOR_BOLD_GREEN, "`%s`", formatted.data);
-            string_free(&formatted);
-        }
+        if (verbose) process_print_command(ar_path.data, &args);
 
         ProcessResult res = process_run(ar_path.data, &args);
         string_array_free(&args);

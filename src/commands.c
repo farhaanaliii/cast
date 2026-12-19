@@ -17,7 +17,7 @@ bool cast_cmd_load_manifest(const char *cwd, Manifest *manifest, String *manifes
         string_free(&err);
         return true;
     }
-    print_error("%s", err.data);
+    print_error_string(&err);
     string_free(&err);
     return false;
 }
@@ -33,14 +33,14 @@ bool cast_cmd_build_project(Manifest *manifest, const char *cwd, bool release, b
     double start_time = cast_monotonic_seconds();
     String err = string_create(NULL);
     if (!dependencies_resolve(manifest, cwd, release, verbose, jobs, true, offline, out_resolved, &err)) {
-        print_error("%s", err.data);
+        print_error_string(&err);
         string_free(&err);
         return false;
     }
 
     Builder b;
     if (!builder_init(&b, manifest, cwd, release, verbose, jobs, out_resolved, &err)) {
-        print_error("%s", err.data);
+        print_error_string(&err);
         string_free(&err);
         return false;
     }
@@ -48,7 +48,7 @@ bool cast_cmd_build_project(Manifest *manifest, const char *cwd, bool release, b
     b.elapsed_before = cast_monotonic_seconds() - start_time;
     bool ok = builder_build(&b, out_res, &err);
     if (!ok) {
-        print_error("%s", err.data);
+        print_error_string(&err);
     }
     builder_free(&b);
     string_free(&err);
@@ -116,9 +116,7 @@ bool cmd_run(bool release, bool verbose, size_t jobs, bool offline, const Array 
 
     String rel_target = string_create(NULL);
     fs_path_relative_to_cwd(build_res.target_path.data, &rel_target);
-    String formatted = process_format_cmd(rel_target.data, args);
-    print_status("Running", COLOR_BOLD_GREEN, "`%s`", formatted.data);
-    string_free(&formatted);
+    process_print_command(rel_target.data, args);
     int exit_code = process_spawn_interactive(rel_target.data, args);
     string_free(&rel_target);
     bool success = true;
@@ -155,7 +153,7 @@ bool cmd_check(bool release, bool verbose, size_t jobs, bool offline) {
     ResolvedDependencies resolved;
     String err = string_create(NULL);
     if (!dependencies_resolve(&manifest, cwd.data, release, verbose, jobs, false, offline, &resolved, &err)) {
-        print_error("%s", err.data);
+        print_error_string(&err);
         dependencies_free(&resolved);
         manifest_free(&manifest);
         string_free(&cwd);
@@ -166,7 +164,7 @@ bool cmd_check(bool release, bool verbose, size_t jobs, bool offline) {
 
     Builder b;
     if (!builder_init(&b, &manifest, cwd.data, release, verbose, jobs, &resolved, &err)) {
-        print_error("%s", err.data);
+        print_error_string(&err);
         dependencies_free(&resolved);
         manifest_free(&manifest);
         string_free(&cwd);
@@ -178,7 +176,7 @@ bool cmd_check(bool release, bool verbose, size_t jobs, bool offline) {
     b.elapsed_before = cast_monotonic_seconds() - start_time;
     bool res = builder_check(&b, &err);
     if (!res) {
-        print_error("%s", err.data);
+        print_error_string(&err);
     }
 
     builder_free(&b);
@@ -205,7 +203,7 @@ bool cmd_update(const char *name, bool offline) {
     String err = string_create(NULL);
     bool ok = registry_collect(&manifest, cwd.data, offline, REGISTRY_UPDATE, name, &resolution, &changes, &err);
     if (!ok) {
-        print_error("%s", err.data);
+        print_error_string(&err);
     } else if (changes.len == 0) {
         print_status("Finished", COLOR_BOLD_GREEN, "all dependencies are up to date");
     } else {

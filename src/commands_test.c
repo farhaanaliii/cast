@@ -82,7 +82,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
 
     Compiler compiler;
     if (!compiler_discover(&manifest, &compiler, &err)) {
-        print_error("%s", err.data);
+        print_error_string(&err);
         string_array_free(&test_sources);
         string_free(&build_res.target_path);
         dependencies_free(&resolved);
@@ -129,7 +129,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
 
         print_status("Compiling", COLOR_BOLD_GREEN, "test `%s`", targets[i].name.data);
         Array args = compiler_compile_args(&compiler, &manifest, cwd.data, test_src, targets[i].obj.data, NULL, release, &resolved.include_dirs, &resolved.compile_flags);
-        if (verbose) compiler_print_command(&compiler, &args);
+        if (verbose) process_print_command(compiler.path.data, &args);
         compile_jobs[i] = process_job_create(compiler.path.data, &args);
         string_array_free(&args);
     }

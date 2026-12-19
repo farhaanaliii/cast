@@ -183,11 +183,7 @@ bool cast_builder_compile_resources(const Builder *b, const char *deps_dir, Arra
             fs_path_relative_to_cwd(obj_path.data, &rel_obj);
             string_array_push(&args, rel_obj.data);
             string_free(&rel_obj);
-            if (b->verbose) {
-                String formatted = process_format_cmd(windres.data, &args);
-                print_status("Running", COLOR_BOLD_GREEN, "`%s`", formatted.data);
-                string_free(&formatted);
-            }
+            if (b->verbose) process_print_command(windres.data, &args);
             ProcessResult res = process_run(windres.data, &args);
             string_array_free(&args);
             if (res.exit_code != 0) {

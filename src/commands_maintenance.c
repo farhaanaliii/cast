@@ -79,7 +79,7 @@ static bool clean_cache(void) {
     String home = string_create(NULL);
     String err = string_create(NULL);
     if (!cast_cache_home(&home, &err)) {
-        print_error("%s", err.data);
+        print_error_string(&err);
         string_free(&err);
         string_free(&home);
         return false;
@@ -103,7 +103,7 @@ static bool clean_cache(void) {
     FsLock lock;
     err = string_create(NULL);
     if (!fs_lock_acquire(lock_path.data, &lock, &err)) {
-        print_error("%s", err.data);
+        print_error_string(&err);
         string_free(&err);
         string_free(&lock_path);
         string_free(&cache_dir);
@@ -165,7 +165,7 @@ bool cmd_fmt(bool check_only) {
     Array files;
     String err = string_create(NULL);
     if (!sources_resolve(&manifest, cwd.data, false, &files, &err)) {
-        print_error("%s", err.data);
+        print_error_string(&err);
         string_free(&err);
         string_array_free(&files);
         manifest_free(&manifest);
@@ -249,7 +249,7 @@ bool cmd_info(bool json) {
     Compiler compiler;
     String err = string_create(NULL);
     if (!compiler_discover(&manifest, &compiler, &err)) {
-        print_error("%s", err.data);
+        print_error_string(&err);
         manifest_free(&manifest);
         string_free(&cwd);
         string_free(&manifest_path);
@@ -262,7 +262,7 @@ bool cmd_info(bool json) {
 
     Array source_files;
     if (!sources_resolve(&manifest, cwd.data, false, &source_files, &err)) {
-        print_error("%s", err.data);
+        print_error_string(&err);
         string_array_free(&source_files);
         compiler_free(&compiler);
         manifest_free(&manifest);

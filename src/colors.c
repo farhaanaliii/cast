@@ -79,6 +79,10 @@ void print_error(const char *fmt, ...) {
     va_end(args);
 }
 
+void print_error_string(const String *error) {
+    print_error("%s", error->data);
+}
+
 void print_warning(const char *fmt, ...) {
     va_list args;
     va_start(args, fmt);

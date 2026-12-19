@@ -79,7 +79,7 @@ bool cmd_self_update(bool check_only) {
     fs_path_join(tmp.data, "releases.json", &releases_path);
     err = string_create(NULL);
     if (!cast_self_download(api_url.data, releases_path.data, base == NULL, &err)) {
-        print_error("%s", err.data);
+        print_error_string(&err);
         goto done;
     }
     String json = string_create(NULL);
@@ -125,7 +125,7 @@ bool cmd_self_update(bool check_only) {
     string_clear(&err);
     if (!cast_self_download(asset_url.data, archive_path.data, false, &err) ||
         !cast_self_download(sums_url.data, sums_path.data, false, &err)) {
-        print_error("%s", err.data);
+        print_error_string(&err);
         string_free(&asset_url);
         string_free(&sums_url);
         string_free(&archive_path);
@@ -159,7 +159,7 @@ bool cmd_self_update(bool check_only) {
 
     string_clear(&err);
     if (!cast_self_extract(archive_path.data, tmp.data, &err)) {
-        print_error("%s", err.data);
+        print_error_string(&err);
         string_free(&archive_path);
         goto done;
     }
@@ -184,7 +184,7 @@ bool cmd_self_update(bool check_only) {
     print_status("Installing", COLOR_BOLD_GREEN, "cast %s", tag.data);
     string_clear(&err);
     if (!cast_self_replace_binary(downloaded.data, exe.data, &err)) {
-        print_error("%s", err.data);
+        print_error_string(&err);
         installer_hint();
         string_free(&downloaded);
         goto done;

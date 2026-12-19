@@ -36,7 +36,6 @@ typedef struct {
 
 bool fs_lock_acquire(const char *lock_path, FsLock *out_lock, String *out_error);
 void fs_lock_release(FsLock *lock);
-bool fs_get_mtime(const char *path, time_t *out_mtime);
 bool fs_get_mtime_ns(const char *path, int64_t *out_mtime_ns);
 
 void fs_path_join(const char *base, const char *child, String *out_path);

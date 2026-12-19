@@ -209,7 +209,7 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
         ProcessJob *jobs = calloc(task_count, sizeof(ProcessJob));
         for (size_t i = 0; i < task_count; i++) {
             Array args = compiler_compile_args(&b->compiler, b->manifest, b->project_dir, tasks[i].src.data, tasks[i].obj.data, tasks[i].depfile.data, b->release, b->dependencies ? &b->dependencies->include_dirs : NULL, b->dependencies ? &b->dependencies->compile_flags : NULL);
-            if (b->verbose) compiler_print_command(&b->compiler, &args);
+            if (b->verbose) process_print_command(b->compiler.path.data, &args);
             jobs[i] = process_job_create(b->compiler.path.data, &args);
             string_array_free(&args);
         }
@@ -458,7 +458,7 @@ bool builder_check(const Builder *b, String *out_error) {
     for (size_t i = 0; i < sources.len; i++) {
         const char *src = (const char *)array_get(&sources, i);
         Array args = compiler_check_args(&b->compiler, b->manifest, b->project_dir, src, b->release, b->dependencies ? &b->dependencies->include_dirs : NULL, b->dependencies ? &b->dependencies->compile_flags : NULL);
-        if (b->verbose) compiler_print_command(&b->compiler, &args);
+        if (b->verbose) process_print_command(b->compiler.path.data, &args);
         jobs[i] = process_job_create(b->compiler.path.data, &args);
         string_array_free(&args);
     }

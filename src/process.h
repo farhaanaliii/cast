@@ -34,6 +34,8 @@ ProcessResult process_run(const char *cmd_prog, const Array *args);
 int process_spawn_interactive(const char *cmd_prog, const Array *args);
 void process_result_free(ProcessResult *res);
 String process_format_cmd(const char *cmd_prog, const Array *args);
+/* Print a command the way verbose builds show it: Running `...`. */
+void process_print_command(const char *cmd_prog, const Array *args);
 
 ProcessJob process_job_create(const char *cmd_prog, const Array *args);
 void process_job_free(ProcessJob *job);

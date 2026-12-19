@@ -349,12 +349,6 @@ static void apply_common_flags(Array *args, const Compiler *compiler, const Mani
     cast_compiler_push_expanded_flags(args, &profile->flags, project_dir);
 }
 
-void compiler_print_command(const Compiler *compiler, const Array *args) {
-    String formatted = process_format_cmd(compiler->path.data, args);
-    print_status("Running", COLOR_BOLD_GREEN, "`%s`", formatted.data);
-    string_free(&formatted);
-}
-
 Array cast_compiler_args_with_prefix(const Compiler *compiler) {
     Array args = string_array_create();
     for (size_t i = 0; i < compiler->prefix_args.len; i++) {

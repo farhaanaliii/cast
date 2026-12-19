@@ -12,7 +12,6 @@ typedef struct {
 Buffer buffer_create(size_t initial_cap);
 void buffer_free(Buffer *buf);
 void buffer_append(Buffer *buf, const void *data, size_t size);
-void buffer_clear(Buffer *buf);
 char *buffer_to_cstring(Buffer *buf);
 
 #endif

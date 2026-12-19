@@ -502,13 +502,6 @@ void fs_lock_release(FsLock *lock) {
     string_free(&lock->path);
 }
 
-bool fs_get_mtime(const char *path, time_t *out_mtime) {
-    struct stat st;
-    if (!stat_path(path, &st)) return false;
-    *out_mtime = st.st_mtime;
-    return true;
-}
-
 bool fs_get_mtime_ns(const char *path, int64_t *out_mtime_ns) {
     struct stat st;
     if (!stat_path(path, &st)) return false;

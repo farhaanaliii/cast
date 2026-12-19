@@ -40,14 +40,6 @@ String string_create(const char *initial) {
     return str;
 }
 
-String string_with_capacity(size_t cap) {
-    String str = { .data = NULL, .len = 0, .cap = 0 };
-    if (string_ensure_capacity(&str, cap)) {
-        str.data[0] = '\0';
-    }
-    return str;
-}
-
 void string_free(String *str) {
     if (str->data) {
         free(str->data);
@@ -107,13 +99,6 @@ void string_clear(String *str) {
 bool string_equals(const String *str, const char *other) {
     if (!str->data || !other) return false;
     return strcmp(str->data, other) == 0;
-}
-
-bool string_starts_with(const String *str, const char *prefix) {
-    if (!str->data || !prefix) return false;
-    size_t pre_len = strlen(prefix);
-    if (str->len < pre_len) return false;
-    return strncmp(str->data, prefix, pre_len) == 0;
 }
 
 bool string_ends_with(const String *str, const char *suffix) {
