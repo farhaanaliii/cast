@@ -19,7 +19,7 @@ bool cast_fetch_bare(const char *dep_name, const char *bare_path, const char *ur
 bool cast_resolve_rev_with_fetch(const char *dep_name, const char *bare_path, const char *url, const char *spec,
                                  bool offline, String *out_rev, String *out_fetch_error);
 bool cast_list_tags(const char *bare_path, Array *out_tags);
-bool cast_ensure_checkout(const char *dep_name, const char *bare_path, const char *rev, String *out_path, String *out_error);
+bool cast_ensure_checkout(const char *dep_name, const char *display_version, const char *bare_path, const char *rev, String *out_path, String *out_error);
 bool cast_ensure_index(const char *dep_name, const char *registry_name, const char *url, bool offline, String *out_path, String *out_error);
 bool cast_fetch_index(const char *dep_name, const char *registry_name, const char *index_path, const char *url, String *out_error);
 

@@ -246,7 +246,7 @@ static bool is_library_target(const char *target_type) {
 
 static bool resolve_dependency_tree(const char *name, const char *canonical_dir, Manifest *dep_manifest,
                                     bool own_manifest, const char *manifest_path, const char *fingerprint_extra,
-                                    Resolver *resolver, ResolvedDependencies *out, String *out_error) {
+                                    bool show_path, Resolver *resolver, ResolvedDependencies *out, String *out_error) {
     bool ok = false;
     ResolvedDependencies dep_resolved;
     resolved_init(&dep_resolved);
@@ -346,6 +346,7 @@ static bool resolve_dependency_tree(const char *name, const char *canonical_dir,
             goto done;
         }
         dep_builder.report_finished = false;
+        dep_builder.show_path = show_path;
         BuildResult dep_result;
         bool built_ok = builder_build(&dep_builder, &dep_result, &build_error);
         builder_free(&dep_builder);
@@ -460,7 +461,7 @@ static bool resolve_one_dependency(const Dependency *dependency, const char *pro
         fs_path_join(canonical_dir.data, "Cast.toml", &manifest_path);
         bool ok = resolve_dependency_tree(dependency->name.data, canonical_dir.data, &pinned->manifest, false,
                                           fs_exists(manifest_path.data) ? manifest_path.data : NULL,
-                                          pinned->identity.data, resolver, out, out_error);
+                                          pinned->identity.data, false, resolver, out, out_error);
         string_free(&manifest_path);
         string_free(&canonical_dir);
         return ok;
@@ -501,7 +502,7 @@ static bool resolve_one_dependency(const Dependency *dependency, const char *pro
         return false;
     }
     bool ok = resolve_dependency_tree(dependency->name.data, canonical_dir.data, &dep_manifest, true,
-                                      dep_manifest_path.data, NULL, resolver, out, out_error);
+                                      dep_manifest_path.data, NULL, true, resolver, out, out_error);
     string_free(&canonical_dir);
     string_free(&dep_manifest_path);
     return ok;

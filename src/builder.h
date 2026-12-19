@@ -21,6 +21,7 @@ typedef struct {
     size_t jobs;
     const ResolvedDependencies *dependencies;
     bool report_finished;
+    bool show_path;
     double elapsed_before;
 } Builder;
 

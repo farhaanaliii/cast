@@ -1,6 +1,7 @@
 #include "registry.h"
 #include "registry_internal.h"
 #include "toml.h"
+#include "colors.h"
 #include "fs.h"
 #include "process.h"
 #include <stdio.h>
@@ -303,12 +304,24 @@ static int seen_check(Collect *collect, const char *name, const char *identity, 
     return 0;
 }
 
+static String package_display(const char *version, const char *tag, const char *rev) {
+    if (version[0] != 0) return string_create(version);
+    if (tag[0] != 0) return string_create(tag);
+    char short_rev[8];
+    memcpy(short_rev, rev, 7);
+    short_rev[7] = 0;
+    return string_create(short_rev);
+}
+
 static PinnedPackage *finish_pinned(Collect *collect, const Manifest *declaring, const Dependency *dep, const char *source, const char *version,
                                     const char *git_url, const char *tag, const char *rev, const char *bare_path,
                                     const Recipe *index_recipe, bool lock_used, const CastLockEntry *lock_entry,
                                     const char *report_from, String *out_error) {
     String checkout_dir = string_create(NULL);
-    if (!cast_ensure_checkout(dep->name.data, bare_path, rev, &checkout_dir, out_error)) {
+    String display = package_display(version, tag, rev);
+    bool checkout_ok = cast_ensure_checkout(dep->name.data, display.data, bare_path, rev, &checkout_dir, out_error);
+    string_free(&display);
+    if (!checkout_ok) {
         string_free(&checkout_dir);
         return NULL;
     }
@@ -943,14 +956,6 @@ static bool collect_manifest(const Manifest *manifest, const char *dir, Collect 
     return true;
 }
 
-static String package_display(const char *version, const char *tag, const char *rev) {
-    if (version[0] != 0) return string_create(version);
-    if (tag[0] != 0) return string_create(tag);
-    char short_rev[8];
-    memcpy(short_rev, rev, 7);
-    short_rev[7] = 0;
-    return string_create(short_rev);
-}
 
 static bool registry_collect_locked(const Manifest *root, const char *root_dir, bool offline, RegistryMode mode,
                       const char *update_name, RegistryResolution *out_resolution,
@@ -1000,6 +1005,8 @@ static bool registry_collect_locked(const Manifest *root, const char *root_dir, 
         }
     }
     if (ok && mode == REGISTRY_BUILD && !collect.lock_exists && out_resolution->packages.len > 0) {
+        print_status("Locking", COLOR_BOLD_CYAN, "%zu packages to highest compatible versions",
+                     out_resolution->packages.len);
         ok = cast_lock_write(root_dir, &out_resolution->packages, out_error);
     }
     if (ok && mode == REGISTRY_UPDATE) {

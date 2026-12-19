@@ -9,6 +9,14 @@
 #include <ctype.h>
 #include <stdint.h>
 
+static bool downloading_printed = false;
+
+static void print_downloading_once(void) {
+    if (downloading_printed) return;
+    downloading_printed = true;
+    print_status("Downloading", COLOR_BOLD_CYAN, "packages ...");
+}
+
 static uint64_t fnv_hash(const char *text) {
     uint64_t hash = 1469598103934665603ULL;
     const unsigned char *p = (const unsigned char *)text;
@@ -176,7 +184,7 @@ bool cast_ensure_bare(const char *dep_name, const char *url, bool offline, Strin
         return false;
     }
     if (!ensure_parent(out_path->data, out_error)) return false;
-    print_status("Fetching", COLOR_BOLD_CYAN, "%s", dep_name);
+    print_downloading_once();
     Array args = string_array_create();
     string_array_push(&args, "clone");
     string_array_push(&args, "--bare");
@@ -198,7 +206,7 @@ bool cast_ensure_bare(const char *dep_name, const char *url, bool offline, Strin
 }
 
 bool cast_fetch_bare(const char *dep_name, const char *bare_path, const char *url, String *out_error) {
-    print_status("Fetching", COLOR_BOLD_CYAN, "%s", dep_name);
+    print_downloading_once();
     Array args = string_array_create();
     string_array_push(&args, "-C");
     string_array_push(&args, bare_path);
@@ -299,7 +307,7 @@ bool cast_list_tags(const char *bare_path, Array *out_tags) {
     return true;
 }
 
-bool cast_ensure_checkout(const char *dep_name, const char *bare_path, const char *rev, String *out_path, String *out_error) {
+bool cast_ensure_checkout(const char *dep_name, const char *display_version, const char *bare_path, const char *rev, String *out_path, String *out_error) {
     String home = string_create(NULL);
     if (!cast_cache_home(&home, out_error)) {
         string_free(&home);
@@ -347,7 +355,7 @@ bool cast_ensure_checkout(const char *dep_name, const char *bare_path, const cha
         fs_remove_all(out_path->data);
     }
     if (!ensure_parent(out_path->data, out_error)) return false;
-    print_status("Downloading", COLOR_BOLD_CYAN, "%s", dep_name);
+    print_downloading_once();
     Array args = string_array_create();
     string_array_push(&args, "clone");
     string_array_push(&args, "--no-checkout");
@@ -383,6 +391,8 @@ bool cast_ensure_checkout(const char *dep_name, const char *bare_path, const cha
         return false;
     }
     process_result_free(&result);
+    print_status("Downloaded", COLOR_BOLD_CYAN, "%s %s%s", dep_name,
+                 display_version[0] >= '0' && display_version[0] <= '9' ? "v" : "", display_version);
     return true;
 }
 

@@ -221,13 +221,13 @@ else
     cat "$work/style.err" >"$log"; fail "cargo-style creating status"
 fi
 (cd "$work/styleapp" && "$cast_bin" run) >"$work/style.out" 2>"$work/style.err"
-if grep -q '^   Compiling styleapp v' "$work/style.err" && grep -qE '^    Finished dev \[unoptimized \+ debuginfo\] target\(s\) in [0-9]+\.[0-9][0-9]s$' "$work/style.err" && grep -q '^     Running `target/debug/styleapp' "$work/style.err" && grep -qx 'Hello, World!' "$work/style.out" && ! grep -q "$(printf '\033')" "$work/style.err"; then
+if grep -q '^   Compiling styleapp v' "$work/style.err" && grep -qE '^    Finished `dev` profile \[unoptimized \+ debuginfo\] target\(s\) in [0-9]+\.[0-9][0-9]s$' "$work/style.err" && grep -q '^     Running `target/debug/styleapp' "$work/style.err" && grep -qx 'Hello, World!' "$work/style.out" && ! grep -q "$(printf '\033')" "$work/style.err"; then
     pass "cargo-style build and run status"
 else
     cat "$work/style.err" "$work/style.out" >"$log"; fail "cargo-style build and run status"
 fi
 (cd "$work/styleapp" && "$cast_bin" build) >"$work/style.out" 2>"$work/style.err"
-if ! grep -q 'Compiling' "$work/style.err" && grep -q '^    Finished dev ' "$work/style.err"; then
+if ! grep -q 'Compiling' "$work/style.err" && grep -q '^    Finished `dev` profile ' "$work/style.err"; then
     pass "cargo-style fresh build has no compiling line"
 else
     cat "$work/style.err" >"$log"; fail "cargo-style fresh build has no compiling line"
@@ -419,7 +419,7 @@ gitlib_rev2="$(git -C "$work/gitlib.git" rev-parse 'v1.1.0^{commit}')"
 "$cast_bin" new gitapp --c >"$log" 2>&1
 printf '#include <stdio.h>\n#include "libfoo.h"\nint main(void) { printf("foo=%%d\\n", foo_value()); return 0; }\n' > "$work/gitapp/src/main.c"
 printf '\n[dependencies.gitlib]\ngit = "%s"\ntag = "v1.0.0"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["foo.c"]\ninclude_dirs = ["."]\ndefines = ["FOO_BONUS=2"]\n' "$(winpath "$work/gitlib.git")" >> "$work/gitapp/Cast.toml"
-if (cd "$work/gitapp" && CAST_HOME="$reg_home" "$cast_bin" run) >"$log" 2>&1 && grep -q "foo=42" "$log" && grep -q "Fetching gitlib" "$log" && grep -q "Downloading gitlib" "$log"; then
+if (cd "$work/gitapp" && CAST_HOME="$reg_home" "$cast_bin" run) >"$log" 2>&1 && grep -q "foo=42" "$log" && grep -q "Downloading packages ..." "$log" && grep -q "Downloaded gitlib v1.0.0" "$log" && grep -q "Locking 1 packages" "$log" && grep -q "^   Compiling gitlib v" "$log" && ! grep -q "Compiling gitlib v.*checkouts" "$log" && ! grep -q "Fetching" "$log"; then
     pass "git dependency recipe builds and runs with fetch progress"
 else
     fail "git dependency recipe builds and runs with fetch progress"
@@ -429,7 +429,7 @@ if grep -q "rev = \"$gitlib_rev1\"" "$work/gitapp/Cast.lock" && grep -q 'source 
 else
     fail "lockfile pins git dependency rev"
 fi
-if (cd "$work/gitapp" && CAST_HOME="$reg_home" "$cast_bin" build --offline) >"$log" 2>&1 && ! grep -qE "Fetching|Updating|Downloading" "$log"; then
+if (cd "$work/gitapp" && CAST_HOME="$reg_home" "$cast_bin" build --offline) >"$log" 2>&1 && ! grep -qE "Fetching|Updating|Downloading|Downloaded|Locking" "$log"; then
     pass "offline cache build shows no fetch progress"
 else
     fail "offline cache build shows no fetch progress"
@@ -510,12 +510,12 @@ git_fixture_commit "$work/index-src" "index"
 "$cast_bin" new regapp --c >"$log" 2>&1
 printf '#include <stdio.h>\n#include "bar.h"\nint main(void) { printf("bar=%%d\\n", bar_value()); return 0; }\n' > "$work/regapp/src/main.c"
 printf '\n[registries]\nlocal = "%s"\n\n[dependencies.reglib]\nversion = "2.0.0"\nregistry = "local"\n' "$(winpath "$work/index-src")" >> "$work/regapp/Cast.toml"
-if (cd "$work/regapp" && CAST_HOME="$reg_home" "$cast_bin" run) >"$log" 2>&1 && grep -q "bar=7" "$log" && grep -q "Updating \`local\` index" "$log" && grep -q "Fetching reglib" "$log"; then
+if (cd "$work/regapp" && CAST_HOME="$reg_home" "$cast_bin" run) >"$log" 2>&1 && grep -q "bar=7" "$log" && grep -q "Updating \`local\` index" "$log" && grep -q "Downloading packages ..." "$log" && grep -q "Downloaded reglib v2.0.0" "$log" && grep -q "Locking 1 packages" "$log" && grep -q "^   Compiling reglib v2.0.0$" "$log" && ! grep -q "Fetching" "$log"; then
     pass "registry dependency builds and runs with fetch progress"
 else
     fail "registry dependency builds and runs with fetch progress"
 fi
-if (cd "$work/regapp" && CAST_HOME="$reg_home" "$cast_bin" build) >"$log" 2>&1 && ! grep -qE "Fetching|Updating|Downloading" "$log"; then
+if (cd "$work/regapp" && CAST_HOME="$reg_home" "$cast_bin" build) >"$log" 2>&1 && ! grep -qE "Fetching|Updating|Downloading|Downloaded|Locking" "$log"; then
     pass "warm registry build shows no fetch progress"
 else
     fail "warm registry build shows no fetch progress"
@@ -525,7 +525,7 @@ if grep -q 'source = "registry+local"' "$work/regapp/Cast.lock" && grep -q 'vers
 else
     fail "lockfile pins registry dependency"
 fi
-if (cd "$work/regapp" && CAST_HOME="$reg_home" "$cast_bin" update reglib) >"$log" 2>&1 && grep -q "Updating reglib 2.0.0 -> 2.1.0" "$log" && grep -q "Updating \`local\` index" "$log" && grep -q "Fetching reglib" "$log"; then
+if (cd "$work/regapp" && CAST_HOME="$reg_home" "$cast_bin" update reglib) >"$log" 2>&1 && grep -q "Updating reglib 2.0.0 -> 2.1.0" "$log" && grep -q "Updating \`local\` index" "$log" && grep -q "Downloading packages ..." "$log" && grep -q "Downloaded reglib v2.1.0" "$log" && ! grep -q "Fetching" "$log"; then
     pass "update moves registry dependency with fetch progress"
 else
     fail "update moves registry dependency with fetch progress"
@@ -1127,7 +1127,7 @@ git clone -q --bare "$work/singlelib-src" "$work/singlelib.git"
 printf '#include <stdio.h>\n#include "single.h"\nint main(void) { printf("single=%%d\\n", single_value()); return 0; }\n' > "$work/singleapp/src/main.c"
 printf '\n[dependencies.singlelib]\ngit = "%s"\ntag = "v1.0.0"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["single.c"]\ninclude_dirs = ["."]\n\n[dependencies.singlelib.generate]\nfile = "single.c"\nlines = ["#define SINGLE_IMPLEMENTATION", "#include \\"single.h\\""]\n' "$(winpath "$work/singlelib.git")" >> "$work/singleapp/Cast.toml"
 check_output_contains "single-header generated source builds and runs" "single=7" sh -c "cd '$work/singleapp' && CAST_HOME='$reg_home' '$cast_bin' run"
-check_output_contains "single-header generated source checks" "Finished dev" sh -c "cd '$work/singleapp' && CAST_HOME='$reg_home' '$cast_bin' check"
+check_output_contains "single-header generated source checks" "Finished \`dev\` profile" sh -c "cd '$work/singleapp' && CAST_HOME='$reg_home' '$cast_bin' check"
 printf 'int shadowed(void) { return 0; }\n' > "$work/singlelib-src/single.c"
 git_fixture_commit "$work/singlelib-src" "shadow"
 git -C "$work/singlelib-src" tag v1.1.0

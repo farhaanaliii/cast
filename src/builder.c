@@ -35,6 +35,7 @@ bool builder_init(Builder *b, const Manifest *manifest, const char *project_dir,
     b->jobs = jobs > 0 ? jobs : process_default_jobs();
     b->dependencies = dependencies;
     b->report_finished = true;
+    b->show_path = true;
     b->elapsed_before = 0;
 
     if (!compiler_discover(manifest, &b->compiler, out_error)) {
@@ -445,16 +446,25 @@ static bool compile_resources(const Builder *b, const char *deps_dir, Array *out
 static void print_compiling(const Builder *b, bool *printed) {
     if (*printed) return;
     *printed = true;
-    print_status("Compiling", COLOR_BOLD_GREEN, "%s v%s (%s)",
-                 b->manifest->package.name.data,
-                 b->manifest->package.version.data,
-                 b->project_dir);
+    if (b->show_path) {
+        print_status("Compiling", COLOR_BOLD_GREEN, "%s v%s (%s)",
+                     b->manifest->package.name.data,
+                     b->manifest->package.version.data,
+                     b->project_dir);
+    } else {
+        print_status("Compiling", COLOR_BOLD_GREEN, "%s v%s",
+                     b->manifest->package.name.data,
+                     b->manifest->package.version.data);
+    }
+}
+
+static const char *profile_info(bool release) {
+    return release ? "`release` profile [optimized]" : "`dev` profile [unoptimized + debuginfo]";
 }
 
 static bool builder_build_locked(const Builder *b, BuildResult *out_res, String *out_error) {
     double start_time = cast_monotonic_seconds();
     const char *mode_str = b->release ? "release" : "debug";
-    const char *profile_info = b->release ? "release [optimized]" : "dev [unoptimized + debuginfo]";
 
     bool compiling_printed = false;
 
@@ -780,7 +790,7 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
 
     double elapsed = b->elapsed_before + cast_monotonic_seconds() - start_time;
     if (b->report_finished) {
-        print_status("Finished", COLOR_BOLD_GREEN, "%s target(s) in %.2fs", profile_info, elapsed);
+        print_status("Finished", COLOR_BOLD_GREEN, "%s target(s) in %.2fs", profile_info(b->release), elapsed);
     }
 
     out_res->target_path = bin_path;
@@ -849,8 +859,7 @@ bool builder_check(const Builder *b, String *out_error) {
     }
 
     double elapsed = b->elapsed_before + cast_monotonic_seconds() - start_time;
-    print_status("Finished", COLOR_BOLD_GREEN, "%s target(s) in %.2fs",
-                 b->release ? "release [optimized]" : "dev [unoptimized + debuginfo]", elapsed);
+    print_status("Finished", COLOR_BOLD_GREEN, "%s target(s) in %.2fs", profile_info(b->release), elapsed);
 
     string_array_free(&sources);
     return true;

@@ -30,13 +30,19 @@ and Cast follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Cargo-style output throughout: right-aligned status verbs on
   stderr (`Compiling`, `Finished`, `Running`, `Creating`, `Removed`,
-  cyan `Updating`, `Fetching`, and `Downloading`), bold red
+  cyan `Updating`, `Locking`, `Downloading`, and `Downloaded`), bold red
   `error:`, yellow `warning:`, and cyan `note:` and `help:` labels
   on a terminal, plain when piped or when `NO_COLOR` is set or
   `TERM=dumb`. Fetch progress prints and flushes before the actual
   clone, fetch, or checkout work, so a build never sits silent
-  during network work. Cache hits and warm builds print none of it,
-  and a fresh build prints only `Finished`.
+  during network work. One `Downloading packages ...` line opens the
+  download phase, `Downloaded name vX` closes each package, registry
+  and git dependencies compile as name and version only while the
+  root and path dependencies keep their path, lock creation prints
+  `Locking N packages`, and builds finish with the Cargo
+  ``Finished `dev` profile`` wording. Cache hits and warm builds
+  print none of the download lines, and a fresh build prints only
+  `Finished`.
 - Platform profile sections (`[platforms.<os>.profile.debug]` and
   `[platforms.<os>.profile.release]`) append `flags` and `ldflags` for one
   OS and profile in native manifests and recipes, and profiles gain their
