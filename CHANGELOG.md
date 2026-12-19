@@ -37,6 +37,9 @@ and Cast follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   UNC share, or extended-length root of a path, so a mixed-separator
   cache path like `C:\Users\<user>/.cast` creates correctly. Create
   failures now name the component and the OS reason.
+- The release workflow publishes a pre-created draft release with the
+  correct title and prerelease state instead of leaving it as a draft
+  with whatever title it already had.
 
 ## [0.1.0-beta.1] - 2026-12-19
 
