@@ -1,16 +1,22 @@
 #!/usr/bin/env bash
 set -e
 
+if [ -n "${CC:-}" ]; then CC_WAS_SET=1; fi
 CC="${CC:-gcc}"
 RELEASE=0
 
 for arg in "$@"; do
     case "$arg" in
         --release) RELEASE=1 ;;
+        *) echo "error: unknown argument '$arg' (only --release is supported)" >&2; exit 1 ;;
     esac
 done
 
 if ! command -v "$CC" &>/dev/null; then
+    if [ -n "${CC_WAS_SET:-}" ]; then
+        echo "error: CC='$CC' was set but not found on PATH" >&2
+        exit 1
+    fi
     if command -v clang &>/dev/null; then
         CC=clang
     else

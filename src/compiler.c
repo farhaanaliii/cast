@@ -20,7 +20,8 @@ static bool is_msvc_name(const char *name) {
     for (size_t i = 0; i < base.len; i++) {
         base.data[i] = (char)tolower((unsigned char)base.data[i]);
     }
-    bool msvc = strcmp(base.data, "cl") == 0 || strcmp(base.data, "cl.exe") == 0;
+    bool msvc = strcmp(base.data, "cl") == 0 || strcmp(base.data, "cl.exe") == 0 ||
+                strcmp(base.data, "clang-cl") == 0 || strcmp(base.data, "clang-cl.exe") == 0;
     string_free(&base);
     return msvc;
 }

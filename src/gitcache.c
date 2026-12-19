@@ -260,7 +260,7 @@ bool cast_resolve_rev_with_fetch(const char *dep_name, const char *bare_path, co
 }
 
 bool cast_list_tags(const char *bare_path, Array *out_tags) {
-    *out_tags = string_array_create();
+    *out_tags = (Array){ 0 };
     Array args = string_array_create();
     string_array_push(&args, "-C");
     string_array_push(&args, bare_path);
@@ -271,9 +271,15 @@ bool cast_list_tags(const char *bare_path, Array *out_tags) {
     bool ran = run_git(&args, &result, &error);
     string_array_free(&args);
     string_free(&error);
-    if (!ran) return false;
+    if (!ran) {
+        string_array_free(out_tags);
+        *out_tags = (Array){ 0 };
+        return false;
+    }
     if (result.exit_code != 0) {
         process_result_free(&result);
+        string_array_free(out_tags);
+        *out_tags = (Array){ 0 };
         return false;
     }
     String line = string_create(NULL);
@@ -311,9 +317,32 @@ bool cast_ensure_checkout(const char *dep_name, const char *bare_path, const cha
         String head = string_create(NULL);
         if (resolve_rev_in_bare(out_path->data, "HEAD", &head) && string_equals(&head, rev)) {
             string_free(&head);
-            return true;
+            /* HEAD alone does not prove the worktree: an interrupted
+             * checkout leaves .git at the rev with files missing.
+             * Force a fresh checkout of tracked files; untracked
+             * build output under target/ is left alone. The cache
+             * lock held by the caller makes this race-free. */
+            Array checkout_args = string_array_create();
+            string_array_push(&checkout_args, "-C");
+            string_array_push(&checkout_args, out_path->data);
+            string_array_push(&checkout_args, "checkout");
+            string_array_push(&checkout_args, "--detach");
+            string_array_push(&checkout_args, "--force");
+            string_array_push(&checkout_args, "--quiet");
+            string_array_push(&checkout_args, rev);
+            ProcessResult checkout_result;
+            String checkout_error = string_create(NULL);
+            bool checkout_ran = run_git(&checkout_args, &checkout_result, &checkout_error);
+            string_array_free(&checkout_args);
+            string_free(&checkout_error);
+            if (checkout_ran && checkout_result.exit_code == 0) {
+                process_result_free(&checkout_result);
+                return true;
+            }
+            if (checkout_ran) process_result_free(&checkout_result);
+        } else {
+            string_free(&head);
         }
-        string_free(&head);
         fs_remove_all(out_path->data);
     }
     if (!ensure_parent(out_path->data, out_error)) return false;

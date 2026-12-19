@@ -1,6 +1,7 @@
 #include "array.h"
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 
 Array array_create(size_t initial_cap) {
     size_t cap = initial_cap > 0 ? initial_cap : 8;
@@ -9,6 +10,10 @@ Array array_create(size_t initial_cap) {
         .len = 0,
         .cap = cap
     };
+    if (!arr.items) {
+        fprintf(stderr, "error: out of memory\n");
+        exit(1);
+    }
     return arr;
 }
 
@@ -36,7 +41,8 @@ void array_push(Array *arr, void *item) {
         size_t new_cap = arr->cap > 0 ? arr->cap * 2 : 8;
         void **new_items = (void **)realloc(arr->items, new_cap * sizeof(void *));
         if (!new_items) {
-            return;
+            fprintf(stderr, "error: out of memory\n");
+            exit(1);
         }
         arr->items = new_items;
         arr->cap = new_cap;
@@ -79,7 +85,12 @@ Array string_array_create(void) {
 
 void string_array_push(Array *arr, const char *str) {
     if (!str) return;
-    array_push(arr, strdup(str));
+    char *copy = strdup(str);
+    if (!copy) {
+        fprintf(stderr, "error: out of memory\n");
+        exit(1);
+    }
+    array_push(arr, copy);
 }
 
 void string_array_free(Array *arr) {

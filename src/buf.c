@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include <stdio.h>
 
 Buffer buffer_create(size_t initial_cap) {
     size_t cap = initial_cap > 0 ? initial_cap : 16;
@@ -10,6 +11,10 @@ Buffer buffer_create(size_t initial_cap) {
         .len = 0,
         .cap = cap
     };
+    if (!buf.data) {
+        fprintf(stderr, "error: out of memory\n");
+        exit(1);
+    }
     return buf;
 }
 
@@ -36,7 +41,10 @@ void buffer_append(Buffer *buf, const void *data, size_t size) {
             new_cap *= 2;
         }
         void *new_data = realloc(buf->data, new_cap);
-        if (!new_data) return;
+        if (!new_data) {
+            fprintf(stderr, "error: out of memory\n");
+            exit(1);
+        }
         buf->data = new_data;
         buf->cap = new_cap;
     }

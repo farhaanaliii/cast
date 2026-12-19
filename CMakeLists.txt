@@ -51,6 +51,11 @@ set(CAST_DEFINES
     $<$<PLATFORM_ID:Windows>:-D__USE_MINGW_ANSI_STDIO=1>
 )
 
+option(CAST_SANITIZE "Build with AddressSanitizer, UndefinedBehaviorSanitizer and LeakSanitizer (non-Release default)" ON)
+if(CAST_SANITIZE AND NOT CMAKE_BUILD_TYPE STREQUAL "Release" AND WIN32)
+    message(FATAL_ERROR "CAST_SANITIZE is not supported with MinGW on Windows (no sanitizer runtime); configure with -DCAST_SANITIZE=OFF or -DCMAKE_BUILD_TYPE=Release")
+endif()
+
 if(CMAKE_BUILD_TYPE STREQUAL "Release")
     target_compile_options(cast PRIVATE
         ${CAST_WARN_FLAGS}
@@ -88,18 +93,22 @@ else()
         -fstack-protector-all
         -D_FORTIFY_SOURCE=1
         -D_GLIBCXX_DEBUG
-        $<$<PLATFORM_ID:Linux>:-fsanitize=address,undefined,leak>
-        $<$<NOT:$<PLATFORM_ID:Linux>>:-fsanitize=address,undefined>
-        -fno-sanitize-recover=all
     )
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        target_link_options(cast PRIVATE
-            -fsanitize=address,undefined,leak
+    if(CAST_SANITIZE)
+        target_compile_options(cast PRIVATE
+            $<$<PLATFORM_ID:Linux>:-fsanitize=address,undefined,leak>
+            $<$<NOT:$<PLATFORM_ID:Linux>>:-fsanitize=address,undefined>
+            -fno-sanitize-recover=all
         )
-    else()
-        target_link_options(cast PRIVATE
-            -fsanitize=address,undefined
-        )
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            target_link_options(cast PRIVATE
+                -fsanitize=address,undefined,leak
+            )
+        else()
+            target_link_options(cast PRIVATE
+                -fsanitize=address,undefined
+            )
+        endif()
     endif()
 endif()
 

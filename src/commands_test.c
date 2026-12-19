@@ -58,6 +58,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
 
     if (test_sources.len == 0) {
         print_status("Warning", COLOR_BOLD_YELLOW, "no test files found under `tests/`");
+        string_array_free(&test_sources);
         string_free(&build_res.target_path);
         dependencies_free(&resolved);
         manifest_free(&manifest);

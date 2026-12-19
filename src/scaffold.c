@@ -25,12 +25,16 @@ static bool create_project_files(const char *dir_path, const char *name, bool is
     fs_path_join(dir_path, "src", &src_dir);
     fs_path_join(dir_path, "include", &inc_dir);
 
-    fs_mkdir_p(src_dir.data);
-    fs_mkdir_p(inc_dir.data);
+    if (!fs_mkdir_p(src_dir.data) || !fs_mkdir_p(inc_dir.data)) {
+        string_free(&src_dir);
+        string_free(&inc_dir);
+        return false;
+    }
 
     String gitignore_path = string_create(NULL);
     fs_path_join(dir_path, ".gitignore", &gitignore_path);
-    fs_write_file(gitignore_path.data, "target/\n*.o\n*.a\n*.so\n*.dylib\n*.dll\n*.out\n.DS_Store\n");
+    bool gitignore_ok = fs_write_file(gitignore_path.data, "target/\n*.o\n*.a\n*.so\n*.dylib\n*.dll\n*.out\n.DS_Store\n");
+    if (!gitignore_ok) { string_free(&gitignore_path); string_free(&src_dir); string_free(&inc_dir); return false; }
     string_free(&gitignore_path);
 
     bool is_dylib = (strcmp(target_type, "dylib") == 0 || strcmp(target_type, "sharedlib") == 0);
@@ -63,7 +67,7 @@ static bool create_project_files(const char *dir_path, const char *name, bool is
             } else {
                 string_append_fmt(&hdr_content, "#pragma once\n\nnamespace %s {\n    void hello();\n}\n", name_safe.data);
             }
-            fs_write_file(hdr_path.data, hdr_content.data);
+            if (!fs_write_file(hdr_path.data, hdr_content.data)) { string_free(&hdr_path); string_free(&hdr_content); string_free(&hdr_name); string_free(&src_dir); string_free(&inc_dir); return false; }
             string_free(&hdr_path);
             string_free(&hdr_name);
             string_free(&hdr_content);
@@ -74,7 +78,7 @@ static bool create_project_files(const char *dir_path, const char *name, bool is
             string_append_fmt(&src_content,
                 "#include <iostream>\n#include \"%s.hpp\"\n\nnamespace %s {\n    void hello() {\n        std::cout << \"Hello from %s library!\" << std::endl;\n    }\n}\n",
                 name, name_safe.data, name);
-            fs_write_file(src_path.data, src_content.data);
+            if (!fs_write_file(src_path.data, src_content.data)) { string_free(&src_path); string_free(&src_content); string_free(&src_dir); string_free(&inc_dir); return false; }
             string_free(&src_path);
             string_free(&src_content);
         } else {
@@ -91,7 +95,7 @@ static bool create_project_files(const char *dir_path, const char *name, bool is
             } else {
                 string_append_fmt(&hdr_content, "#ifndef %s_H\n#define %s_H\n\nvoid hello(void);\n\n#endif\n", name_upper.data, name_upper.data);
             }
-            fs_write_file(hdr_path.data, hdr_content.data);
+            if (!fs_write_file(hdr_path.data, hdr_content.data)) { string_free(&hdr_path); string_free(&hdr_content); string_free(&hdr_name); string_free(&src_dir); string_free(&inc_dir); return false; }
             string_free(&hdr_path);
             string_free(&hdr_name);
             string_free(&hdr_content);
@@ -102,7 +106,7 @@ static bool create_project_files(const char *dir_path, const char *name, bool is
             string_append_fmt(&src_content,
                 "#include <stdio.h>\n#include \"%s.h\"\n\nvoid hello(void) {\n    printf(\"Hello from %s library!\\n\");\n}\n",
                 name, name);
-            fs_write_file(src_path.data, src_content.data);
+            if (!fs_write_file(src_path.data, src_content.data)) { string_free(&src_path); string_free(&src_content); string_free(&src_dir); string_free(&inc_dir); return false; }
             string_free(&src_path);
             string_free(&src_content);
         }
@@ -114,7 +118,7 @@ static bool create_project_files(const char *dir_path, const char *name, bool is
             fs_path_join(inc_dir.data, hdr_name.data, &hdr_path);
             String hdr_content = string_create(NULL);
             string_append_fmt(&hdr_content, "#pragma once\n\n// Header file for %s\n", name);
-            fs_write_file(hdr_path.data, hdr_content.data);
+            if (!fs_write_file(hdr_path.data, hdr_content.data)) { string_free(&hdr_path); string_free(&hdr_content); string_free(&hdr_name); string_free(&src_dir); string_free(&inc_dir); return false; }
             string_free(&hdr_path);
             string_free(&hdr_name);
             string_free(&hdr_content);
@@ -125,7 +129,7 @@ static bool create_project_files(const char *dir_path, const char *name, bool is
             string_append_fmt(&src_content,
                 "#include <iostream>\n#include \"%s.hpp\"\n\nint main(int argc, char* argv[]) {\n    (void)argc; (void)argv;\n    std::cout << \"Hello, World!\" << std::endl;\n    return 0;\n}\n",
                 name);
-            fs_write_file(src_path.data, src_content.data);
+            if (!fs_write_file(src_path.data, src_content.data)) { string_free(&src_path); string_free(&src_content); string_free(&src_dir); string_free(&inc_dir); return false; }
             string_free(&src_path);
             string_free(&src_content);
         } else {
@@ -137,7 +141,7 @@ static bool create_project_files(const char *dir_path, const char *name, bool is
             string_append_fmt(&hdr_content,
                 "#ifndef %s_H\n#define %s_H\n\n// Header file for %s\n\n#endif\n",
                 name_upper.data, name_upper.data, name);
-            fs_write_file(hdr_path.data, hdr_content.data);
+            if (!fs_write_file(hdr_path.data, hdr_content.data)) { string_free(&hdr_path); string_free(&hdr_content); string_free(&hdr_name); string_free(&src_dir); string_free(&inc_dir); return false; }
             string_free(&hdr_path);
             string_free(&hdr_name);
             string_free(&hdr_content);
@@ -148,7 +152,7 @@ static bool create_project_files(const char *dir_path, const char *name, bool is
             string_append_fmt(&src_content,
                 "#include <stdio.h>\n#include \"%s.h\"\n\nint main(int argc, char* argv[]) {\n    (void)argc; (void)argv;\n    printf(\"Hello, World!\\n\");\n    return 0;\n}\n",
                 name);
-            fs_write_file(src_path.data, src_content.data);
+            if (!fs_write_file(src_path.data, src_content.data)) { string_free(&src_path); string_free(&src_content); string_free(&src_dir); string_free(&inc_dir); return false; }
             string_free(&src_path);
             string_free(&src_content);
         }
@@ -210,6 +214,19 @@ bool cmd_init(bool is_cpp, const char *target_type) {
         return false;
     }
     string_free(&cast_toml);
+
+    static const char *const scaffold_files[] = { ".gitignore", "src/main.c", "src/main.cpp" };
+    for (size_t i = 0; i < sizeof(scaffold_files) / sizeof(scaffold_files[0]); i++) {
+        String existing = string_create(NULL);
+        fs_path_join(cwd.data, scaffold_files[i], &existing);
+        bool exists = fs_exists(existing.data);
+        if (exists) fprintf(stderr, "error: `cast init` would overwrite existing `%s`, move it aside first\n", scaffold_files[i]);
+        string_free(&existing);
+        if (exists) {
+            string_free(&cwd);
+            return false;
+        }
+    }
 
     String name = string_create(NULL);
     fs_path_basename(cwd.data, &name);

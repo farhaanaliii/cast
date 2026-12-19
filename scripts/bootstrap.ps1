@@ -1,3 +1,6 @@
+foreach ($arg in $args) {
+    if ($arg -ne "--release") { Write-Error "error: unknown argument '$arg' (only --release is supported)"; exit 1 }
+}
 $Release = $args -contains "--release"
 
 $CC = if (Get-Command gcc -ErrorAction SilentlyContinue) { "gcc" }
@@ -38,11 +41,11 @@ if ($Release) {
     $ProfileFlags = @(
         "-Og", "-g3", "-fno-omit-frame-pointer",
         "-fstack-protector-all",
-        "-D_FORTIFY_SOURCE=1", "-D_GLIBCXX_DEBUG",
-        "-fsanitize=address,undefined",
-        "-fno-sanitize-recover=all"
+        "-D_FORTIFY_SOURCE=1", "-D_GLIBCXX_DEBUG"
     )
-    $LinkFlags = @("-fsanitize=address,undefined")
+    # MinGW gcc ships no sanitizer runtime, so the Windows debug
+    # bootstrap is plain -Og; sanitizer coverage runs on Linux CI.
+    $LinkFlags = @()
     $Out = "cast.exe"
 }
 
@@ -58,6 +61,7 @@ if (Get-Command windres -ErrorAction SilentlyContinue) {
 }
 
 & $CC @sources -o $Out @AllFlags
+if ($LASTEXITCODE -ne 0) { Write-Error "error: bootstrap compile failed"; exit 1 }
 
 Write-Host ""
 Write-Host "Bootstrap binary: .\$Out"

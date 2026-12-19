@@ -17,7 +17,10 @@ static bool string_ensure_capacity(String *str, size_t extra) {
             new_cap *= 2;
         }
         char *new_data = realloc(str->data, new_cap);
-        if (!new_data) return false;
+        if (!new_data) {
+            fprintf(stderr, "error: out of memory\n");
+            exit(1);
+        }
         str->data = new_data;
         str->cap = new_cap;
     }

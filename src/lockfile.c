@@ -33,6 +33,8 @@ bool cast_lock_load(const char *root_dir, Array *out_entries, bool *out_exists, 
         string_append_fmt(out_error, "could not read lockfile `%s`", path.data);
         string_free(&content);
         string_free(&path);
+        array_free(out_entries);
+        *out_entries = (Array){ 0 };
         return false;
     }
     TomlDoc doc;
@@ -43,6 +45,8 @@ bool cast_lock_load(const char *root_dir, Array *out_entries, bool *out_exists, 
         string_append_fmt(out_error, "invalid lockfile in `%s`: %s, run `cast update` to rewrite it", path.data, parse_error.data);
         string_free(&parse_error);
         string_free(&path);
+        array_free(out_entries);
+        *out_entries = (Array){ 0 };
         return false;
     }
     string_free(&parse_error);
@@ -143,7 +147,7 @@ bool cast_lock_load(const char *root_dir, Array *out_entries, bool *out_exists, 
     if (!ok) {
         for (size_t i = 0; i < out_entries->len; i++) cast_lock_entry_free((CastLockEntry *)array_get(out_entries, i));
         array_free(out_entries);
-        *out_entries = array_create(0);
+        *out_entries = (Array){ 0 };
     }
     return ok;
 }
