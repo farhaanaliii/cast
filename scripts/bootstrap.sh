@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -e
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(dirname "$SCRIPT_DIR")"
+# shellcheck source=scripts/read-build-flags.sh
+source "$SCRIPT_DIR/read-build-flags.sh"
+
 if [ -n "${CC:-}" ]; then CC_WAS_SET=1; fi
 CC="${CC:-gcc}"
 RELEASE=0
@@ -12,7 +17,13 @@ for arg in "$@"; do
     esac
 done
 
-if ! command -v "$CC" &>/dev/null; then
+case "${CAST_WERROR:-}" in
+    ''|0) ;;
+    1) ;;
+    *) echo "error: CAST_WERROR must be 0 or 1, got '$CAST_WERROR'" >&2; exit 1 ;;
+esac
+
+if ! command -v "${CC%% *}" &>/dev/null; then
     if [ -n "${CC_WAS_SET:-}" ]; then
         echo "error: CC='$CC' was set but not found on PATH" >&2
         exit 1
@@ -25,73 +36,37 @@ if ! command -v "$CC" &>/dev/null; then
     fi
 fi
 
-WARN_FLAGS=(
-    -Wall -Wextra -Wpedantic
-    -Wshadow -Wconversion -Wsign-conversion
-    -Wdouble-promotion -Wformat=2 -Wformat-overflow=2 -Wformat-truncation=2
-    -Wundef -Wuninitialized -Wunused
-    -Wstrict-prototypes -Wmissing-prototypes -Wmissing-declarations
-    -Wredundant-decls -Wnested-externs -Wold-style-definition
-    -Wwrite-strings -Wcast-qual -Wcast-align
-    -Wpointer-arith -Wswitch-enum
-    -Wmissing-field-initializers -Wnull-dereference -Wimplicit-fallthrough
-)
-
-DEFINES=(
-    -D_POSIX_C_SOURCE=200809L
-    -D_XOPEN_SOURCE=700
-)
-
-# _POSIX_C_SOURCE/_XOPEN_SOURCE hide Darwin fields such as
-# st_mtimespec; _DARWIN_C_SOURCE re-exposes them on macOS.
-if [ "$(uname -s)" = "Darwin" ]; then
-    DEFINES+=(-D_DARWIN_C_SOURCE)
+PLATFORM="$(cast_platform_name)"
+mapfile -t WARN_FLAGS < <(cast_build_flags warn)
+if cast_compiler_is_gnu "$CC"; then
+    mapfile -t GNU_WARN_FLAGS < <(cast_build_flags warn.gnu)
+    WARN_FLAGS+=("${GNU_WARN_FLAGS[@]}")
 fi
+if [ "${CAST_WERROR:-}" = "1" ]; then
+    WARN_FLAGS+=(-Werror)
+fi
+mapfile -t DEFINES < <(cast_build_flags defines)
+mapfile -t PLATFORM_DEFINES < <(cast_build_flags "defines.$PLATFORM")
+DEFINES+=("${PLATFORM_DEFINES[@]}")
 
 if [ "$RELEASE" -eq 1 ]; then
-    if [ "$(uname -s)" = "Darwin" ]; then
-        PROFILE_FLAGS=(
-            -O2 -DNDEBUG
-            -fstack-protector-strong
-            -fvisibility=hidden -flto
-            -fno-strict-aliasing
-        )
-        LINK_FLAGS=(-flto=auto)
-    else
-        PROFILE_FLAGS=(
-            -O2 -DNDEBUG
-            -fstack-protector-strong -fstack-clash-protection
-            -D_FORTIFY_SOURCE=2
-            -fPIE -fvisibility=hidden -flto
-            -fno-strict-aliasing
-        )
-        LINK_FLAGS=(-pie -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack -flto=auto)
-    fi
-    OUT=cast
+    mapfile -t PROFILE_FLAGS < <(cast_build_flags release)
+    mapfile -t PLATFORM_PROFILE_FLAGS < <(cast_build_flags "release.$PLATFORM")
+    mapfile -t LINK_FLAGS < <(cast_build_flags release.link)
+    mapfile -t PLATFORM_LINK_FLAGS < <(cast_build_flags "release.link.$PLATFORM")
 else
-    if [ "$(uname -s)" = "Darwin" ]; then
-        PROFILE_FLAGS=(
-            -Og -g3 -fno-omit-frame-pointer
-            -fstack-protector-all
-            -D_GLIBCXX_DEBUG
-            -fsanitize=address,undefined
-            -fno-sanitize-recover=all
-        )
-        LINK_FLAGS=(-fsanitize=address,undefined)
-    else
-        PROFILE_FLAGS=(
-            -Og -g3 -fno-omit-frame-pointer
-            -fstack-protector-all
-            -D_FORTIFY_SOURCE=1 -D_GLIBCXX_DEBUG
-            -fsanitize=address,undefined,leak
-            -fno-sanitize-recover=all
-        )
-        LINK_FLAGS=(-fsanitize=address,undefined,leak)
-    fi
-    OUT=cast
+    mapfile -t PROFILE_FLAGS < <(cast_build_flags debug)
+    mapfile -t PLATFORM_PROFILE_FLAGS < <(cast_build_flags "debug.$PLATFORM")
+    mapfile -t LINK_FLAGS < <(cast_build_flags debug.link)
+    mapfile -t PLATFORM_LINK_FLAGS < <(cast_build_flags "debug.link.$PLATFORM")
 fi
+PROFILE_FLAGS+=("${PLATFORM_PROFILE_FLAGS[@]}")
+LINK_FLAGS+=("${PLATFORM_LINK_FLAGS[@]}")
+OUT=cast
 
-"$CC" src/*.c -o "$OUT" -std=c17 \
+# CC may carry a prefix such as "ccache gcc".
+read -r -a CC_CMD <<< "$CC"
+"${CC_CMD[@]}" "$ROOT_DIR"/src/*.c -o "$OUT" -std=c17 \
     "${WARN_FLAGS[@]}" \
     "${DEFINES[@]}" \
     "${PROFILE_FLAGS[@]}" \

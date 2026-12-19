@@ -3,51 +3,68 @@ foreach ($arg in $args) {
 }
 $Release = $args -contains "--release"
 
-$CC = if (Get-Command gcc -ErrorAction SilentlyContinue) { "gcc" }
-      elseif (Get-Command clang -ErrorAction SilentlyContinue) { "clang" }
-      else { Write-Error "error: no C compiler found (tried gcc, clang)"; exit 1 }
+if ($env:CAST_WERROR -and $env:CAST_WERROR -ne "0" -and $env:CAST_WERROR -ne "1") {
+    Write-Error "error: CAST_WERROR must be 0 or 1, got '$env:CAST_WERROR'"
+    exit 1
+}
 
-$sources = Get-ChildItem src\*.c | ForEach-Object { $_.FullName }
+$RootDir = Split-Path -Parent $PSScriptRoot
+$FlagsFile = Join-Path $PSScriptRoot "build-flags.txt"
 
-$WarnFlags = @(
-    "-Wall", "-Wextra", "-Wpedantic",
-    "-Wshadow", "-Wconversion", "-Wsign-conversion",
-    "-Wdouble-promotion", "-Wformat=2", "-Wformat-overflow=2", "-Wformat-truncation=2",
-    "-Wundef", "-Wuninitialized", "-Wunused",
-    "-Wstrict-prototypes", "-Wmissing-prototypes", "-Wmissing-declarations",
-    "-Wredundant-decls", "-Wnested-externs", "-Wold-style-definition",
-    "-Wwrite-strings", "-Wcast-qual", "-Wcast-align",
-    "-Wpointer-arith", "-Wswitch-enum",
-    "-Wmissing-field-initializers", "-Wnull-dereference", "-Wimplicit-fallthrough"
-)
+function Get-BuildFlags([string]$Section) {
+    $flags = @()
+    $current = ""
+    foreach ($line in Get-Content $FlagsFile) {
+        $line = $line.Trim()
+        if ($line -eq "" -or $line.StartsWith("#")) { continue }
+        if ($line.StartsWith("[") -and $line.EndsWith("]")) {
+            $current = $line.Substring(1, $line.Length - 2)
+            continue
+        }
+        if ($current -eq $Section) { $flags += $line }
+    }
+    return $flags
+}
 
-$Defines = @(
-    "-D_POSIX_C_SOURCE=200809L",
-    "-D_XOPEN_SOURCE=700",
-    "-D__USE_MINGW_ANSI_STDIO=1"
-)
+if ($env:CC) {
+    $CCParts = $env:CC -split '\s+'
+    if (-not (Get-Command $CCParts[0] -ErrorAction SilentlyContinue)) {
+        Write-Error "error: CC='$env:CC' was set but not found on PATH"
+        exit 1
+    }
+} elseif (Get-Command gcc -ErrorAction SilentlyContinue) {
+    $CCParts = @("gcc")
+} elseif (Get-Command clang -ErrorAction SilentlyContinue) {
+    $CCParts = @("clang")
+} else {
+    Write-Error "error: no C compiler found (tried gcc, clang)"
+    exit 1
+}
+$CC = $CCParts[0]
+$CCPrefix = @()
+if ($CCParts.Count -gt 1) { $CCPrefix = $CCParts[1..($CCParts.Count - 1)] }
+
+$sources = Get-ChildItem (Join-Path $RootDir "src\*.c") | ForEach-Object { $_.FullName }
+
+$WarnFlags = @(Get-BuildFlags "warn")
+$CompilerBase = [System.IO.Path]::GetFileNameWithoutExtension($CCParts[$CCParts.Count - 1])
+if ($CompilerBase -match 'gcc|g\+\+' -and $CompilerBase -notmatch 'clang') {
+    $WarnFlags += @(Get-BuildFlags "warn.gnu")
+}
+if ($env:CAST_WERROR -eq "1") { $WarnFlags += "-Werror" }
+
+$Defines = @(Get-BuildFlags "defines") + @(Get-BuildFlags "defines.windows")
 
 if ($Release) {
-    $ProfileFlags = @(
-        "-O2", "-DNDEBUG",
-        "-fstack-protector-strong",
-        "-D_FORTIFY_SOURCE=2",
-        "-fvisibility=hidden", "-flto",
-        "-fno-strict-aliasing"
-    )
-    $LinkFlags = @("-flto=auto")
-    $Out = "cast.exe"
+    $ProfileFlags = @(Get-BuildFlags "release") + @(Get-BuildFlags "release.windows")
+    $LinkFlags = @(Get-BuildFlags "release.link") + @(Get-BuildFlags "release.link.windows")
 } else {
-    $ProfileFlags = @(
-        "-Og", "-g3", "-fno-omit-frame-pointer",
-        "-fstack-protector-all",
-        "-D_FORTIFY_SOURCE=1", "-D_GLIBCXX_DEBUG"
-    )
     # MinGW gcc ships no sanitizer runtime, so the Windows debug
-    # bootstrap is plain -Og; sanitizer coverage runs on Linux CI.
-    $LinkFlags = @()
-    $Out = "cast.exe"
+    # profile in build-flags.txt carries no sanitizers.
+    $ProfileFlags = @(Get-BuildFlags "debug") + @(Get-BuildFlags "debug.windows")
+    $LinkFlags = @(Get-BuildFlags "debug.link") + @(Get-BuildFlags "debug.link.windows")
 }
+$Out = "cast.exe"
 
 $AllFlags = @("-std=c17") + $WarnFlags + $Defines + $ProfileFlags + $LinkFlags
 
@@ -55,12 +72,12 @@ $AllFlags = @("-std=c17") + $WarnFlags + $Defines + $ProfileFlags + $LinkFlags
 $ResourceObj = $null
 if (Get-Command windres -ErrorAction SilentlyContinue) {
     $ResourceObj = Join-Path $env:TEMP "cast-manifest.o"
-    & windres windows\cast.rc -O coff -o $ResourceObj
+    & windres (Join-Path $RootDir "windows\cast.rc") -O coff -o $ResourceObj
     if ($LASTEXITCODE -ne 0) { Write-Error "error: windres failed on windows\cast.rc"; exit 1 }
     $sources = $sources + $ResourceObj
 }
 
-& $CC @sources -o $Out @AllFlags
+& $CC @CCPrefix @sources -o $Out @AllFlags
 if ($LASTEXITCODE -ne 0) { Write-Error "error: bootstrap compile failed"; exit 1 }
 
 Write-Host ""

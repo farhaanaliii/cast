@@ -14,42 +14,50 @@ endif()
 add_executable(cast ${SOURCES})
 target_include_directories(cast PRIVATE src)
 
-set(CAST_WARN_FLAGS
-    -Wall
-    -Wextra
-    -Wpedantic
-    -Wshadow
-    -Wconversion
-    -Wsign-conversion
-    -Wdouble-promotion
-    -Wformat=2
-    $<$<C_COMPILER_ID:GNU>:-Wformat-overflow=2>
-    $<$<C_COMPILER_ID:GNU>:-Wformat-truncation=2>
-    -Wundef
-    -Wuninitialized
-    -Wunused
-    -Wstrict-prototypes
-    -Wmissing-prototypes
-    -Wmissing-declarations
-    -Wredundant-decls
-    -Wnested-externs
-    -Wold-style-definition
-    -Wwrite-strings
-    -Wcast-qual
-    -Wcast-align
-    -Wpointer-arith
-    -Wswitch-enum
-    -Wmissing-field-initializers
-    -Wnull-dereference
-    -Wimplicit-fallthrough
-)
+# Canonical flags live in scripts/build-flags.txt, shared with the
+# bootstrap scripts and checked against Cast.toml by
+# scripts/check-build-flags.py.
+function(cast_read_build_flags section out_var)
+    set(flags "")
+    set(current "")
+    file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/scripts/build-flags.txt" lines)
+    foreach(line IN LISTS lines)
+        string(STRIP "${line}" line)
+        if(line STREQUAL "" OR line MATCHES "^#")
+            continue()
+        endif()
+        if(line MATCHES "^\\[(.+)\\]$")
+            set(current "${CMAKE_MATCH_1}")
+            continue()
+        endif()
+        if(current STREQUAL section)
+            list(APPEND flags "${line}")
+        endif()
+    endforeach()
+    set(${out_var} "${flags}" PARENT_SCOPE)
+endfunction()
 
-set(CAST_DEFINES
-    -D_POSIX_C_SOURCE=200809L
-    -D_XOPEN_SOURCE=700
-    $<$<PLATFORM_ID:Darwin>:-D_DARWIN_C_SOURCE>
-    $<$<PLATFORM_ID:Windows>:-D__USE_MINGW_ANSI_STDIO=1>
-)
+if(WIN32)
+    set(CAST_PLATFORM windows)
+elseif(APPLE)
+    set(CAST_PLATFORM macos)
+else()
+    set(CAST_PLATFORM linux)
+endif()
+
+cast_read_build_flags(warn CAST_WARN_FLAGS)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    cast_read_build_flags(warn.gnu CAST_GNU_WARN_FLAGS)
+    list(APPEND CAST_WARN_FLAGS ${CAST_GNU_WARN_FLAGS})
+endif()
+option(CAST_WERROR "Treat compiler warnings as errors" OFF)
+if(CAST_WERROR)
+    list(APPEND CAST_WARN_FLAGS -Werror)
+endif()
+
+cast_read_build_flags(defines CAST_DEFINES)
+cast_read_build_flags(defines.${CAST_PLATFORM} CAST_PLATFORM_DEFINES)
+list(APPEND CAST_DEFINES ${CAST_PLATFORM_DEFINES})
 
 option(CAST_SANITIZE "Build with AddressSanitizer, UndefinedBehaviorSanitizer and LeakSanitizer (non-Release default)" ON)
 if(CAST_SANITIZE AND NOT CMAKE_BUILD_TYPE STREQUAL "Release" AND WIN32)
@@ -57,59 +65,31 @@ if(CAST_SANITIZE AND NOT CMAKE_BUILD_TYPE STREQUAL "Release" AND WIN32)
 endif()
 
 if(CMAKE_BUILD_TYPE STREQUAL "Release")
-    target_compile_options(cast PRIVATE
-        ${CAST_WARN_FLAGS}
-        ${CAST_DEFINES}
-        -O2
-        -DNDEBUG
-        -fstack-protector-strong
-        $<$<PLATFORM_ID:Linux>:-fstack-clash-protection>
-        $<$<NOT:$<PLATFORM_ID:Darwin>>:-D_FORTIFY_SOURCE=2>
-        $<$<PLATFORM_ID:Linux>:-fPIE>
-        -fvisibility=hidden
-        -flto
-        -fno-strict-aliasing
-    )
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        target_link_options(cast PRIVATE
-            -pie
-            -Wl,-z,relro
-            -Wl,-z,now
-            -Wl,-z,noexecstack
-            -flto=auto
-        )
-    elseif(WIN32)
-        target_link_options(cast PRIVATE -flto=auto -static -static-libgcc)
-    else()
-        target_link_options(cast PRIVATE -flto=auto)
-    endif()
+    cast_read_build_flags(release CAST_PROFILE_FLAGS)
+    cast_read_build_flags(release.${CAST_PLATFORM} CAST_PLATFORM_PROFILE_FLAGS)
+    cast_read_build_flags(release.link CAST_LINK_FLAGS)
+    cast_read_build_flags(release.link.${CAST_PLATFORM} CAST_PLATFORM_LINK_FLAGS)
 else()
-    target_compile_options(cast PRIVATE
-        ${CAST_WARN_FLAGS}
-        ${CAST_DEFINES}
-        -Og
-        -g3
-        -fno-omit-frame-pointer
-        -fstack-protector-all
-        -D_FORTIFY_SOURCE=1
-        -D_GLIBCXX_DEBUG
-    )
-    if(CAST_SANITIZE)
-        target_compile_options(cast PRIVATE
-            $<$<PLATFORM_ID:Linux>:-fsanitize=address,undefined,leak>
-            $<$<NOT:$<PLATFORM_ID:Linux>>:-fsanitize=address,undefined>
-            -fno-sanitize-recover=all
-        )
-        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-            target_link_options(cast PRIVATE
-                -fsanitize=address,undefined,leak
-            )
-        else()
-            target_link_options(cast PRIVATE
-                -fsanitize=address,undefined
-            )
-        endif()
+    cast_read_build_flags(debug CAST_PROFILE_FLAGS)
+    cast_read_build_flags(debug.${CAST_PLATFORM} CAST_PLATFORM_PROFILE_FLAGS)
+    cast_read_build_flags(debug.link CAST_LINK_FLAGS)
+    cast_read_build_flags(debug.link.${CAST_PLATFORM} CAST_PLATFORM_LINK_FLAGS)
+    if(NOT CAST_SANITIZE)
+        list(FILTER CAST_PLATFORM_PROFILE_FLAGS EXCLUDE REGEX "^-fsanitize=")
+        list(FILTER CAST_PLATFORM_PROFILE_FLAGS EXCLUDE REGEX "^-fno-sanitize-recover=")
+        list(FILTER CAST_PLATFORM_LINK_FLAGS EXCLUDE REGEX "^-fsanitize=")
     endif()
+endif()
+list(APPEND CAST_PROFILE_FLAGS ${CAST_PLATFORM_PROFILE_FLAGS})
+list(APPEND CAST_LINK_FLAGS ${CAST_PLATFORM_LINK_FLAGS})
+
+target_compile_options(cast PRIVATE
+    ${CAST_WARN_FLAGS}
+    ${CAST_DEFINES}
+    ${CAST_PROFILE_FLAGS}
+)
+if(CAST_LINK_FLAGS)
+    target_link_options(cast PRIVATE ${CAST_LINK_FLAGS})
 endif()
 
 install(TARGETS cast DESTINATION bin)

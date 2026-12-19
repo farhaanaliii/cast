@@ -7,7 +7,7 @@ target_type = "bin"
 
 [build]
 compiler = "auto"
-flags = ["-Wall", "-Wextra", "-Wpedantic", "-D_POSIX_C_SOURCE=200809L", "-D_XOPEN_SOURCE=700"]
+flags = ["-Wall", "-Wextra", "-Wpedantic", "-Wshadow", "-Wconversion", "-Wsign-conversion", "-Wdouble-promotion", "-Wformat=2", "-Wundef", "-Wuninitialized", "-Wunused", "-Wstrict-prototypes", "-Wmissing-prototypes", "-Wmissing-declarations", "-Wredundant-decls", "-Wnested-externs", "-Wold-style-definition", "-Wwrite-strings", "-Wcast-qual", "-Wcast-align", "-Wpointer-arith", "-Wswitch-enum", "-Wmissing-field-initializers", "-Wnull-dereference", "-Wimplicit-fallthrough", "-D_POSIX_C_SOURCE=200809L", "-D_XOPEN_SOURCE=700", "-Werror"]
 cflags = []
 cxxflags = []
 ldflags = []
@@ -21,15 +21,34 @@ pkg_config = []
 flags = ["-D__USE_MINGW_ANSI_STDIO=1"]
 resources = ["windows/cast.rc"]
 
+
 [platforms.macos]
 flags = ["-D_DARWIN_C_SOURCE"]
 
 [profile.debug]
 opt_level = 0
 debug_info = true
-flags = ["-g", "-Og", "-fno-omit-frame-pointer", "-fstack-protector-strong"]
+flags = ["-Og", "-g3", "-fno-omit-frame-pointer", "-fstack-protector-all", "-D_GLIBCXX_DEBUG"]
 
 [profile.release]
-opt_level = 3
+opt_level = 2
 debug_info = false
-flags = ["-O3", "-DNDEBUG", "-fstack-protector-strong"]
+flags = ["-DNDEBUG", "-fstack-protector-strong", "-fvisibility=hidden", "-flto", "-fno-strict-aliasing"]
+ldflags = ["-flto=auto"]
+
+[platforms.windows.profile.debug]
+flags = ["-D_FORTIFY_SOURCE=1"]
+
+[platforms.windows.profile.release]
+flags = ["-D_FORTIFY_SOURCE=2"]
+ldflags = ["-static", "-static-libgcc"]
+
+[platforms.linux.profile.debug]
+flags = ["-D_FORTIFY_SOURCE=1", "-fsanitize=address,undefined,leak", "-fno-sanitize-recover=all"]
+
+[platforms.linux.profile.release]
+flags = ["-fstack-clash-protection", "-D_FORTIFY_SOURCE=2", "-fPIE"]
+ldflags = ["-pie", "-Wl,-z,relro", "-Wl,-z,now", "-Wl,-z,noexecstack"]
+
+[platforms.macos.profile.debug]
+flags = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
