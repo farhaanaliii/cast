@@ -936,7 +936,7 @@ static String package_display(const char *version, const char *tag, const char *
     return string_create(short_rev);
 }
 
-bool registry_collect(const Manifest *root, const char *root_dir, bool offline, RegistryMode mode,
+static bool registry_collect_locked(const Manifest *root, const char *root_dir, bool offline, RegistryMode mode,
                       const char *update_name, RegistryResolution *out_resolution,
                       Array *out_changes, String *out_error) {
     out_resolution->packages = array_create(4);
@@ -1060,5 +1060,40 @@ bool registry_collect(const Manifest *root, const char *root_dir, bool offline, 
         string_array_free(out_changes);
         *out_changes = string_array_create();
     }
+    return ok;
+}
+
+/* One cache writer at a time, across processes. Cloning bare repos,
+ * fetching, resetting the index, and creating checkouts all mutate
+ * the shared cache; two Cast runs resolving the same dependency
+ * would otherwise race and corrupt each other's clone. The second
+ * run waits, then reuses the finished cache. Projects with no
+ * dependencies never touch the cache and take no lock. */
+bool registry_collect(const Manifest *root, const char *root_dir, bool offline, RegistryMode mode,
+                      const char *update_name, RegistryResolution *out_resolution,
+                      Array *out_changes, String *out_error) {
+    if (root->dependencies.len == 0) {
+        return registry_collect_locked(root, root_dir, offline, mode, update_name, out_resolution, out_changes, out_error);
+    }
+    String home = string_create(NULL);
+    if (!cast_cache_home(&home, out_error)) {
+        string_free(&home);
+        out_resolution->packages = array_create(0);
+        *out_changes = string_array_create();
+        return false;
+    }
+    String lock_path = string_create(NULL);
+    fs_path_join(home.data, "cache.lock", &lock_path);
+    string_free(&home);
+    FsLock lock;
+    if (!fs_lock_acquire(lock_path.data, &lock, out_error)) {
+        string_free(&lock_path);
+        out_resolution->packages = array_create(0);
+        *out_changes = string_array_create();
+        return false;
+    }
+    string_free(&lock_path);
+    bool ok = registry_collect_locked(root, root_dir, offline, mode, update_name, out_resolution, out_changes, out_error);
+    fs_lock_release(&lock);
     return ok;
 }

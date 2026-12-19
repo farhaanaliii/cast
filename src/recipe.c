@@ -153,7 +153,7 @@ const char *cast_toml_type_name(TomlType type) {
     return "a value";
 }
 
-bool cast_cast_value_in(const char *value, const char *const *options, size_t count) {
+bool cast_value_in(const char *value, const char *const *options, size_t count) {
     for (size_t i = 0; i < count; i++) {
         if (strcmp(value, options[i]) == 0) return true;
     }

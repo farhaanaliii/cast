@@ -397,7 +397,7 @@ static bool compile_resources(const Builder *b, const char *deps_dir, Array *out
 #endif
 }
 
-bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
+static bool builder_build_locked(const Builder *b, BuildResult *out_res, String *out_error) {
     double start_time = monotonic_seconds();
     const char *mode_str = b->release ? "release" : "debug";
     const char *profile_info = b->release ? "release [optimized]" : "dev [unoptimized + debuginfo]";
@@ -731,4 +731,40 @@ bool builder_check(const Builder *b, String *out_error) {
 
     string_array_free(&sources);
     return true;
+}
+
+/* One build at a time per output directory, across processes. Two
+ * Cast runs building the same project or the same cached dependency
+ * checkout would otherwise race on objects, depfiles, the generated
+ * file, and the fingerprint. The second build waits, then sees the
+ * first build's fresh objects and does no redundant work. */
+bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
+    const char *target = b->manifest->build.target_dir.data;
+    if (!target || target[0] == '\0' || strcmp(target, ".") == 0 ||
+        strcmp(target, "/") == 0 || strstr(target, "..") != NULL ||
+        target[0] == '/' || target[0] == '\\') {
+        return builder_build_locked(b, out_res, out_error);
+    }
+    String target_dir = string_create(NULL);
+    fs_path_join(b->project_dir, target, &target_dir);
+    String out_dir = string_create(NULL);
+    fs_path_join(target_dir.data, b->release ? "release" : "debug", &out_dir);
+    string_free(&target_dir);
+    if (!fs_mkdir_p(out_dir.data)) {
+        string_append_fmt(out_error, "failed to create build dir `%s`", out_dir.data);
+        string_free(&out_dir);
+        return false;
+    }
+    String lock_path = string_create(NULL);
+    fs_path_join(out_dir.data, ".cast-build.lock", &lock_path);
+    string_free(&out_dir);
+    FsLock lock;
+    if (!fs_lock_acquire(lock_path.data, &lock, out_error)) {
+        string_free(&lock_path);
+        return false;
+    }
+    string_free(&lock_path);
+    bool ok = builder_build_locked(b, out_res, out_error);
+    fs_lock_release(&lock);
+    return ok;
 }

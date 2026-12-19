@@ -13,7 +13,23 @@ bool fs_is_file(const char *path);
 bool fs_mkdir_p(const char *path);
 bool fs_remove_all(const char *path);
 bool fs_read_file(const char *path, String *out_content);
+/* Atomic write: content lands in a temp file in the same directory,
+ * is flushed to disk, then renamed over the target. A crash leaves
+ * either the old file or the new file, never a torn one. Used for
+ * Cast.lock, the build fingerprint, generated files, and manifests. */
 bool fs_write_file(const char *path, const char *content);
+bool fs_remove_file(const char *path);
+
+/* Cross-process advisory lock on a lock file. The OS releases it if
+ * the holder dies, so no stale lock can wedge later builds. */
+typedef struct {
+    int fd;
+    void *handle;
+    String path;
+} FsLock;
+
+bool fs_lock_acquire(const char *lock_path, FsLock *out_lock, String *out_error);
+void fs_lock_release(FsLock *lock);
 bool fs_get_mtime(const char *path, time_t *out_mtime);
 bool fs_get_mtime_ns(const char *path, int64_t *out_mtime_ns);
 

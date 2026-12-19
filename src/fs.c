@@ -9,6 +9,13 @@
 #include <unistd.h>
 #include <errno.h>
 #include <ctype.h>
+#include <fcntl.h>
+#ifdef _WIN32
+#include <windows.h>
+#include <io.h>
+#else
+#include <sys/file.h>
+#endif
 #ifndef _WIN32
 #include <limits.h>
 #endif
@@ -160,20 +167,161 @@ bool fs_read_file(const char *path, String *out_content) {
     return true;
 }
 
-bool fs_write_file(const char *path, const char *content) {
-    FILE *f = fopen(path, "wb");
-    if (!f) return false;
+bool fs_remove_file(const char *path) {
+    if (!path) return false;
+    return remove(path) == 0;
+}
 
+static unsigned long atomic_write_counter = 0;
+
+bool fs_write_file(const char *path, const char *content) {
+    if (!path || path[0] == '\0') return false;
+    String temp_path = string_create(NULL);
+#ifdef _WIN32
+    long pid = (long)GetCurrentProcessId();
+#else
+    long pid = (long)getpid();
+#endif
+    string_append_fmt(&temp_path, "%s.cast-tmp-%ld-%lu", path, pid, atomic_write_counter++);
+
+    FILE *f = fopen(temp_path.data, "wb");
+    if (!f) {
+        string_free(&temp_path);
+        return false;
+    }
+    bool ok = true;
     if (content) {
         size_t len = strlen(content);
-        if (fwrite(content, 1, len, f) != len) {
-            (void)fclose(f);
+        if (len > 0 && fwrite(content, 1, len, f) != len) ok = false;
+    }
+    if (ok && fflush(f) != 0) ok = false;
+    if (ok) {
+#ifdef _WIN32
+        if (_commit(_fileno(f)) != 0) ok = false;
+#else
+        if (fsync(fileno(f)) != 0) ok = false;
+#endif
+    }
+    if (fclose(f) != 0) ok = false;
+    if (!ok) {
+        remove(temp_path.data);
+        string_free(&temp_path);
+        return false;
+    }
+#ifndef _WIN32
+    struct stat st;
+    if (stat(path, &st) == 0) {
+        (void)chmod(temp_path.data, st.st_mode & 0777);
+    }
+    if (rename(temp_path.data, path) != 0) {
+        remove(temp_path.data);
+        string_free(&temp_path);
+        return false;
+    }
+    /* Flush the directory entry so the rename itself survives. */
+    String parent = string_create(path);
+    char *slash = strrchr(parent.data, '/');
+    if (slash && slash != parent.data) {
+        *slash = '\0';
+        int dir_fd = open(parent.data, O_RDONLY);
+        if (dir_fd >= 0) {
+            (void)fsync(dir_fd);
+            close(dir_fd);
+        }
+    } else if (!slash) {
+        int dir_fd = open(".", O_RDONLY);
+        if (dir_fd >= 0) {
+            (void)fsync(dir_fd);
+            close(dir_fd);
+        }
+    }
+    string_free(&parent);
+#else
+    if (!MoveFileExA(temp_path.data, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        remove(temp_path.data);
+        string_free(&temp_path);
+        return false;
+    }
+#endif
+    string_free(&temp_path);
+    return true;
+}
+
+bool fs_lock_acquire(const char *lock_path, FsLock *out_lock, String *out_error) {
+    out_lock->fd = -1;
+    out_lock->handle = NULL;
+    out_lock->path = string_create(lock_path);
+    String parent = string_create(lock_path);
+    char *slash = strrchr(parent.data, '/');
+    char *backslash = strrchr(parent.data, '\\');
+    char *cut = slash > backslash ? slash : backslash;
+    if (cut && cut != parent.data) {
+        *cut = '\0';
+        parent.len = strlen(parent.data);
+        if (!fs_mkdir_p(parent.data)) {
+            string_append_fmt(out_error, "could not create lock directory `%s`", parent.data);
+            string_free(&parent);
+            string_free(&out_lock->path);
             return false;
         }
     }
-
-    (void)fclose(f);
+    string_free(&parent);
+#ifdef _WIN32
+    HANDLE handle = CreateFileA(lock_path, GENERIC_READ | GENERIC_WRITE,
+                                FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                                OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (handle == INVALID_HANDLE_VALUE) {
+        string_append_fmt(out_error, "could not open lock file `%s`", lock_path);
+        string_free(&out_lock->path);
+        return false;
+    }
+    OVERLAPPED overlapped;
+    ZeroMemory(&overlapped, sizeof(overlapped));
+    if (!LockFileEx(handle, LOCKFILE_EXCLUSIVE_LOCK, 0, MAXDWORD, MAXDWORD, &overlapped)) {
+        string_append_fmt(out_error, "could not lock `%s`", lock_path);
+        CloseHandle(handle);
+        string_free(&out_lock->path);
+        return false;
+    }
+    out_lock->handle = handle;
+#else
+    int fd = open(lock_path, O_CREAT | O_RDWR, 0644);
+    if (fd < 0) {
+        string_append_fmt(out_error, "could not open lock file `%s`", lock_path);
+        string_free(&out_lock->path);
+        return false;
+    }
+    while (flock(fd, LOCK_EX) != 0) {
+        if (errno != EINTR) {
+            string_append_fmt(out_error, "could not lock `%s`", lock_path);
+            close(fd);
+            string_free(&out_lock->path);
+            return false;
+        }
+    }
+    out_lock->fd = fd;
+#endif
     return true;
+}
+
+void fs_lock_release(FsLock *lock) {
+    if (!lock) return;
+#ifdef _WIN32
+    if (lock->handle) {
+        OVERLAPPED overlapped;
+        ZeroMemory(&overlapped, sizeof(overlapped));
+        (void)UnlockFileEx((HANDLE)lock->handle, 0, MAXDWORD, MAXDWORD, &overlapped);
+        CloseHandle((HANDLE)lock->handle);
+        lock->handle = NULL;
+    }
+#else
+    if (lock->fd >= 0) {
+        (void)flock(lock->fd, LOCK_UN);
+        close(lock->fd);
+        lock->fd = -1;
+    }
+#endif
+    string_free(&lock->path);
 }
 
 bool fs_get_mtime(const char *path, time_t *out_mtime) {
