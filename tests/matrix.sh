@@ -1234,6 +1234,137 @@ else
     fail "missing pkg-config package shows install hint"
 fi
 
+# Compiler environment: CC respected, MSVC rejected plainly,
+# manifest compiler wins over CC.
+"$cast_bin" new ccenv --c >"$log" 2>&1
+check "CC env compiler builds" sh -c "cd '$work/ccenv' && CC=gcc '$cast_bin' build"
+if (cd "$work/ccenv" && CC=cl "$cast_bin" build) >"$log" 2>&1; then
+    fail "CC=cl rejected (expected failure, got success)"
+elif grep -q "MSVC" "$log"; then
+    pass "CC=cl rejected with MSVC message"
+else
+    fail "CC=cl rejected with MSVC message"
+fi
+sed -i.bak 's/^compiler = "auto"/compiler = "gcc"/' "$work/ccenv/Cast.toml" && rm -f "$work/ccenv/Cast.toml.bak"
+check "manifest compiler wins over CC" sh -c "cd '$work/ccenv' && CC=cl '$cast_bin' build"
+
+# Dynamic library dependency: consumer runs with no loader setup,
+# shared library copied next to the executable.
+"$cast_bin" new dyndep --c --dylib >"$log" 2>&1
+mkdir -p "$work/dyndep/include"
+printf '#pragma once\nint dyn_value(void);\n' > "$work/dyndep/include/dyndep.h"
+printf '#include "dyndep.h"\nint dyn_value(void) { return 42; }\n' > "$work/dyndep/src/dyndep.c"
+rm -f "$work/dyndep/src/lib.c"
+ls "$work/dyndep/src" >>"$log" 2>&1
+"$cast_bin" new dynapp --c >"$log" 2>&1
+printf '#include <stdio.h>\n#include "dyndep.h"\nint main(void) { printf("dyn=%%d\\n", dyn_value()); return 0; }\n' > "$work/dynapp/src/main.c"
+printf '\n[dependencies]\ndyndep = "../dyndep"\n' >> "$work/dynapp/Cast.toml"
+check_output_contains "dylib dependency consumer runs" "dyn=42" sh -c "cd '$work/dynapp' && '$cast_bin' run"
+if [ -f "$work/dynapp/target/debug/$(dylib_name dyndep)" ]; then
+    pass "shared library copied next to executable"
+else
+    fail "shared library copied next to executable"
+fi
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        if [ -f "$work/dyndep/target/debug/libdyndep.dll.a" ]; then
+            pass "windows import library generated"
+        else
+            fail "windows import library generated"
+        fi
+        ;;
+    Linux)
+        if command -v readelf >/dev/null 2>&1 && readelf -d "$work/dyndep/target/debug/libdyndep.so" 2>/dev/null | grep -q "SONAME.*libdyndep.so"; then
+            pass "linux soname set"
+        else
+            skip "linux soname set" "readelf not found"
+        fi
+        ;;
+esac
+
+# Concurrent builds sharing one cache and one dependency checkout.
+mkdir -p "$work/conclib/src" "$work/conclib/include"
+printf '[package]\nname = "conclib"\nversion = "1.0.0"\nlang = "c"\nedition = "c17"\ntarget_type = "staticlib"\n\n[build]\ninclude_dirs = ["include"]\n' > "$work/conclib/Cast.toml"
+printf '#pragma once\nint conc_value(void);\n' > "$work/conclib/include/conclib.h"
+printf '#include "conclib.h"\nint conc_value(void) { return 7; }\n' > "$work/conclib/src/conclib.c"
+(cd "$work/conclib" && git init -q && git config user.email t@t && git config user.name t && git add -A && git commit -qm init && git tag v1.0.0)
+for n in concapp1 concapp2; do
+    "$cast_bin" new "$n" --c >"$log" 2>&1
+    printf '#include <stdio.h>\n#include "conclib.h"\nint main(void) { printf("conc=%%d\\n", conc_value()); return 0; }\n' > "$work/$n/src/main.c"
+    printf '\n[dependencies.conclib]\ngit = "%s/conclib"\ntag = "v1.0.0"\n' "$work" >> "$work/$n/Cast.toml"
+done
+rm -rf "$work/conc-home"
+(cd "$work/concapp1" && CAST_HOME="$work/conc-home" "$cast_bin" build >"$work/conc1.log" 2>&1) &
+conc_pid1=$!
+(cd "$work/concapp2" && CAST_HOME="$work/conc-home" "$cast_bin" build >"$work/conc2.log" 2>&1) &
+conc_pid2=$!
+conc_ok=1
+wait "$conc_pid1" || conc_ok=0
+wait "$conc_pid2" || conc_ok=0
+if [ "$conc_ok" -eq 1 ]; then
+    pass "concurrent builds share cache safely"
+else
+    cat "$work/conc1.log" "$work/conc2.log" >"$log" 2>/dev/null || true
+    fail "concurrent builds share cache safely"
+fi
+check_output_contains "concurrent consumer runs" "conc=7" sh -c "cd '$work/concapp1' && CAST_HOME='$work/conc-home' '$cast_bin' run"
+
+# Atomic writes leave no temp files behind.
+if find "$work" -name "*.cast-tmp-*" | grep -q .; then
+    fail "no atomic temp files left behind"
+else
+    pass "no atomic temp files left behind"
+fi
+
+# Unicode and long paths.
+mkdir -p "$work/ünïcode-プロジェクト"
+check "unicode path init" sh -c "cd '$work/ünïcode-プロジェクト' && '$cast_bin' init --c"
+check_output_contains "unicode path runs" "Hello, World!" sh -c "cd '$work/ünïcode-プロジェクト' && '$cast_bin' run"
+long_dir="$work"
+i=0
+while [ "$i" -lt 10 ]; do
+    long_dir="$long_dir/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    i=$((i + 1))
+done
+mkdir -p "$long_dir"
+check "long path init" sh -c "cd '$long_dir' && '$cast_bin' init --c"
+check_output_contains "long path runs" "Hello, World!" sh -c "cd '$long_dir' && '$cast_bin' run"
+
+# Ctrl+C during parallel compile: children die, partial objects are
+# removed, exit code is 130. POSIX signal delivery only; the Windows
+# console handler is cross-compiled but needs a real console.
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*|Darwin)
+        skip "ctrl+c interrupts parallel build" "signal delivery needs POSIX shell"
+        ;;
+    *)
+        "$cast_bin" new sigapp --c >"$log" 2>&1
+        for i in 1 2 3 4; do
+            printf 'int sig_%s(void) { return %s; }\n' "$i" "$i" > "$work/sigapp/src/sig$i.c"
+        done
+        printf '#!/bin/sh\nfor a in "$@"; do if [ "$a" = "-c" ]; then sleep 5; fi; done\nexec gcc "$@"\n' > "$work/slow-gcc.sh"
+        chmod +x "$work/slow-gcc.sh"
+        sed -i.bak "s|^compiler = \"auto\"|compiler = \"$work/slow-gcc.sh\"|" "$work/sigapp/Cast.toml" && rm -f "$work/sigapp/Cast.toml.bak"
+        (cd "$work/sigapp" && exec "$cast_bin" build -j2) >"$log" 2>&1 &
+        sig_pid=$!
+        sleep 1
+        kill -INT "$sig_pid" 2>/dev/null || true
+        sig_code=0
+        wait "$sig_pid" || sig_code=$?
+        if [ "$sig_code" -eq 130 ] && grep -qi "interrupted" "$log"; then
+            pass "ctrl+c interrupts parallel build with 130"
+        else
+            echo "exit code $sig_code" >>"$log"
+            fail "ctrl+c interrupts parallel build with 130"
+        fi
+        if find "$work/sigapp/target" -name "*.o" 2>/dev/null | grep -q .; then
+            fail "partial objects removed after interrupt"
+        else
+            pass "partial objects removed after interrupt"
+        fi
+        ;;
+esac
+
 
 echo ""
 echo "matrix: $passed passed, $skipped skipped, $failed failed"
