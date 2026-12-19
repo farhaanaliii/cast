@@ -76,7 +76,12 @@ static bool create_project_files(const char *dir_path, const char *name, bool is
     String gitignore_path = string_create(NULL);
     fs_path_join(dir_path, ".gitignore", &gitignore_path);
     bool gitignore_ok = fs_write_file(gitignore_path.data, "target/\n*.o\n*.a\n*.so\n*.dylib\n*.dll\n*.out\n.DS_Store\n");
-    if (!gitignore_ok) { string_free(&gitignore_path); string_free(&src_dir); string_free(&inc_dir); return false; }
+    if (!gitignore_ok) {
+        string_free(&gitignore_path);
+        string_free(&src_dir);
+        string_free(&inc_dir);
+        return false;
+    }
     string_free(&gitignore_path);
 
     bool is_dylib = cast_is_dylib_target(target_type);
@@ -97,14 +102,14 @@ static bool create_project_files(const char *dir_path, const char *name, bool is
     String src_content = string_create(NULL);
     if (is_lib && is_cpp && is_dylib) {
         string_append_fmt(&hdr_content,
-            "#pragma once\n\n#if defined(_WIN32) || defined(__CYGWIN__)\n  #define EXPORT __declspec(dllexport)\n#else\n  #define EXPORT __attribute__((visibility(\"default\")))\n#endif\n\nnamespace %s {\n    EXPORT void hello();\n}\n",
-            name_safe.data);
+                          "#pragma once\n\n#if defined(_WIN32) || defined(__CYGWIN__)\n  #define EXPORT __declspec(dllexport)\n#else\n  #define EXPORT __attribute__((visibility(\"default\")))\n#endif\n\nnamespace %s {\n    EXPORT void hello();\n}\n",
+                          name_safe.data);
     } else if (is_lib && is_cpp) {
         string_append_fmt(&hdr_content, "#pragma once\n\nnamespace %s {\n    void hello();\n}\n", name_safe.data);
     } else if (is_lib && is_dylib) {
         string_append_fmt(&hdr_content,
-            "#ifndef %s_H\n#define %s_H\n\n#if defined(_WIN32) || defined(__CYGWIN__)\n  #define EXPORT __declspec(dllexport)\n#else\n  #define EXPORT __attribute__((visibility(\"default\")))\n#endif\n\nEXPORT void hello(void);\n\n#endif\n",
-            name_upper.data, name_upper.data);
+                          "#ifndef %s_H\n#define %s_H\n\n#if defined(_WIN32) || defined(__CYGWIN__)\n  #define EXPORT __declspec(dllexport)\n#else\n  #define EXPORT __attribute__((visibility(\"default\")))\n#endif\n\nEXPORT void hello(void);\n\n#endif\n",
+                          name_upper.data, name_upper.data);
     } else if (is_lib) {
         string_append_fmt(&hdr_content, "#ifndef %s_H\n#define %s_H\n\nvoid hello(void);\n\n#endif\n", name_upper.data, name_upper.data);
     } else if (is_cpp) {
@@ -115,20 +120,20 @@ static bool create_project_files(const char *dir_path, const char *name, bool is
     }
     if (is_lib && is_cpp) {
         string_append_fmt(&src_content,
-            "#include <iostream>\n#include \"%s.hpp\"\n\nnamespace %s {\n    void hello() {\n        std::cout << \"Hello from %s library!\" << std::endl;\n    }\n}\n",
-            name, name_safe.data, name);
+                          "#include <iostream>\n#include \"%s.hpp\"\n\nnamespace %s {\n    void hello() {\n        std::cout << \"Hello from %s library!\" << std::endl;\n    }\n}\n",
+                          name, name_safe.data, name);
     } else if (is_lib) {
         string_append_fmt(&src_content,
-            "#include <stdio.h>\n#include \"%s.h\"\n\nvoid hello(void) {\n    printf(\"Hello from %s library!\\n\");\n}\n",
-            name, name);
+                          "#include <stdio.h>\n#include \"%s.h\"\n\nvoid hello(void) {\n    printf(\"Hello from %s library!\\n\");\n}\n",
+                          name, name);
     } else if (is_cpp) {
         string_append_fmt(&src_content,
-            "#include <iostream>\n#include \"%s.hpp\"\n\nint main(int argc, char* argv[]) {\n    (void)argc; (void)argv;\n    std::cout << \"Hello, World!\" << std::endl;\n    return 0;\n}\n",
-            name);
+                          "#include <iostream>\n#include \"%s.hpp\"\n\nint main(int argc, char* argv[]) {\n    (void)argc; (void)argv;\n    std::cout << \"Hello, World!\" << std::endl;\n    return 0;\n}\n",
+                          name);
     } else {
         string_append_fmt(&src_content,
-            "#include <stdio.h>\n#include \"%s.h\"\n\nint main(int argc, char* argv[]) {\n    (void)argc; (void)argv;\n    printf(\"Hello, World!\\n\");\n    return 0;\n}\n",
-            name);
+                          "#include <stdio.h>\n#include \"%s.h\"\n\nint main(int argc, char* argv[]) {\n    (void)argc; (void)argv;\n    printf(\"Hello, World!\\n\");\n    return 0;\n}\n",
+                          name);
     }
     const char *src_name = is_lib ? (is_cpp ? "lib.cpp" : "lib.c") : (is_cpp ? "main.cpp" : "main.c");
     bool ok = write_file_in(inc_dir.data, hdr_name.data, hdr_content.data) &&
@@ -240,4 +245,3 @@ bool cmd_init(bool is_cpp, const char *target_type) {
     string_free(&package_name);
     return true;
 }
-

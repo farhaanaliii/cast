@@ -201,8 +201,8 @@ static bool collect_manifest(const Manifest *manifest, const char *dir, CastColl
 }
 
 static bool registry_collect_locked(const Manifest *root, const char *root_dir, bool offline, RegistryMode mode,
-                      const char *update_name, RegistryResolution *out_resolution,
-                      Array *out_changes, String *out_error) {
+                                    const char *update_name, RegistryResolution *out_resolution,
+                                    Array *out_changes, String *out_error) {
     out_resolution->packages = array_create(4);
     *out_changes = string_array_create();
 

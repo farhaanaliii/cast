@@ -71,7 +71,8 @@ bool recipe_parse_section(const TomlSection *sec, const char *context, Recipe *o
                     goto fail;
                 }
                 if ((strcmp(specs[i].key, "sources") == 0 || strcmp(specs[i].key, "exclude") == 0 ||
-                     strcmp(specs[i].key, "include_dirs") == 0) && !cast_recipe_relative_path(entry)) {
+                     strcmp(specs[i].key, "include_dirs") == 0) &&
+                    !cast_recipe_relative_path(entry)) {
                     string_append_fmt(out_error, "%s: line %d: invalid `%s` entry `%s` in %s: expected a relative path inside the dependency, without `..`", context, pair->line, specs[i].key, entry, where.data);
                     goto fail;
                 }
@@ -125,8 +126,8 @@ bool recipe_parse_section(const TomlSection *sec, const char *context, Recipe *o
         goto fail;
     }
     bool ok = cast_valid_lang_edition_target(out_recipe->lang.data, out_recipe->edition.data, out_recipe->target_type.data,
-                                        context, toml_require_pair(sec, "lang")->line, toml_require_pair(sec, "edition")->line,
-                                        toml_require_pair(sec, "target_type")->line, where.data, out_error);
+                                             context, toml_require_pair(sec, "lang")->line, toml_require_pair(sec, "edition")->line,
+                                             toml_require_pair(sec, "target_type")->line, where.data, out_error);
     if (ok) {
         string_free(&where);
         return true;
@@ -357,4 +358,3 @@ bool recipe_validate_complete(const Recipe *recipe, const char *context, const c
     }
     return true;
 }
-

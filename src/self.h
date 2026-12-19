@@ -11,5 +11,4 @@ bool cmd_self_update(bool check_only);
  * running Cast may still hold the old file. */
 void cast_self_cleanup_old(void);
 
-
 #endif

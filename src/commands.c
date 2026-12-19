@@ -66,8 +66,6 @@ bool cast_cmd_build_project(Manifest *manifest, const char *cwd, bool release, b
     return ok;
 }
 
-
-
 bool cmd_build(bool release, bool verbose, size_t jobs, bool offline) {
     String cwd;
     Manifest manifest;
@@ -132,7 +130,6 @@ bool cmd_run(bool release, bool verbose, size_t jobs, bool offline, const Array 
 
     return success;
 }
-
 
 bool cmd_check(bool release, bool verbose, size_t jobs, bool offline) {
     String cwd;

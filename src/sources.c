@@ -77,8 +77,8 @@ static bool resolve_exact(const Manifest *manifest, const char *project_dir, boo
         }
         String generated = string_create(NULL);
         bool is_generated = manifest->build.generate_file.len > 0 &&
-            normalize_relative(manifest->build.generate_file.data, &generated) &&
-            strcmp(generated.data, rel) == 0;
+                            normalize_relative(manifest->build.generate_file.data, &generated) &&
+                            strcmp(generated.data, rel) == 0;
         string_free(&generated);
         String full = string_create(NULL);
         fs_path_join(project_dir, rel, &full);
@@ -188,8 +188,8 @@ bool sources_resolve(const Manifest *manifest, const char *project_dir, bool rel
     *out_sources = string_array_create();
     Array entries = { .items = NULL, .len = 0, .cap = 0 };
     bool ok = manifest->build.sources.len > 0
-        ? resolve_exact(manifest, project_dir, release, out_sources, out_error)
-        : resolve_discovery(manifest, project_dir, out_sources, out_error);
+                  ? resolve_exact(manifest, project_dir, release, out_sources, out_error)
+                  : resolve_discovery(manifest, project_dir, out_sources, out_error);
     if (!ok) goto fail;
     /* Platform-appended sources join either selection mode. */
     if (!normalize_entries(&manifest->build.extra_sources, "sources", &entries, out_error)) goto fail;

@@ -202,4 +202,3 @@ bool cast_self_version_matches(const char *binary, const char *tag) {
     process_result_free(&result);
     return ok;
 }
-

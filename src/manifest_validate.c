@@ -366,9 +366,9 @@ bool cast_manifest_validate(const TomlDoc *doc, const char *path, String *out_er
         }
     }
     if (!cast_valid_lang_edition_target(toml_require_pair(pkg_sec, "lang")->s_val, toml_require_pair(pkg_sec, "edition")->s_val,
-                                   toml_require_pair(pkg_sec, "target_type")->s_val, context.data,
-                                   toml_require_pair(pkg_sec, "lang")->line, toml_require_pair(pkg_sec, "edition")->line,
-                                   toml_require_pair(pkg_sec, "target_type")->line, "[package]", out_error)) {
+                                        toml_require_pair(pkg_sec, "target_type")->s_val, context.data,
+                                        toml_require_pair(pkg_sec, "lang")->line, toml_require_pair(pkg_sec, "edition")->line,
+                                        toml_require_pair(pkg_sec, "target_type")->line, "[package]", out_error)) {
         string_free(&context);
         return false;
     }
@@ -436,4 +436,3 @@ bool cast_manifest_validate(const TomlDoc *doc, const char *path, String *out_er
     string_free(&context);
     return true;
 }
-

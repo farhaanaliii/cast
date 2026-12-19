@@ -1,0 +1,34 @@
+# Cast C style: four spaces, braces on the same line, statements on
+# one line. Pinned formatter: clang-format 18.1.8 (see CI).
+Language: Cpp
+BasedOnStyle: LLVM
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ColumnLimit: 0
+BreakBeforeBraces: Attach
+PointerAlignment: Right
+ReferenceAlignment: Pointer
+SortIncludes: Never
+IncludeBlocks: Preserve
+AllowShortIfStatementsOnASingleLine: AllIfsAndElse
+AllowShortLoopsOnASingleLine: true
+AllowShortCaseLabelsOnASingleLine: true
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortBlocksOnASingleLine: Always
+IndentCaseLabels: true
+Cpp11BracedListStyle: false
+SpacesInContainerLiterals: true
+SpaceBeforeParens: ControlStatements
+AlignConsecutiveAssignments: false
+AlignConsecutiveDeclarations: false
+AlignTrailingComments: false
+BreakBeforeBinaryOperators: None
+BreakBeforeTernaryOperators: true
+IndentPPDirectives: None
+MaxEmptyLinesToKeep: 1
+ReflowComments: false
+SpaceAfterCStyleCast: false
+SpacesInParens: Never
+AlignEscapedNewlines: DontAlign
+AlignAfterOpenBracket: Align

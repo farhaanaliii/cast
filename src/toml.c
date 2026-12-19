@@ -30,7 +30,7 @@ static bool valid_bare_key(const char *key) {
 static bool valid_section_name(const char *name) {
     if (*name == '\0') return false;
     const char *segment = name;
-    for (const char *p = name; ; p++) {
+    for (const char *p = name;; p++) {
         if (*p == '.' || *p == '\0') {
             if (p == segment) return false;
             for (const char *q = segment; q < p; q++) {

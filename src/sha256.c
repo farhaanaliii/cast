@@ -47,18 +47,34 @@ static void sha256_transform(Sha256 *ctx, const unsigned char *data) {
         uint32_t s0 = rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22);
         uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
         uint32_t t2 = s0 + maj;
-        h = g; g = f; f = e; e = d + t1;
-        d = c; c = b; b = a; a = t1 + t2;
+        h = g;
+        g = f;
+        f = e;
+        e = d + t1;
+        d = c;
+        c = b;
+        b = a;
+        a = t1 + t2;
     }
-    ctx->state[0] += a; ctx->state[1] += b; ctx->state[2] += c; ctx->state[3] += d;
-    ctx->state[4] += e; ctx->state[5] += f; ctx->state[6] += g; ctx->state[7] += h;
+    ctx->state[0] += a;
+    ctx->state[1] += b;
+    ctx->state[2] += c;
+    ctx->state[3] += d;
+    ctx->state[4] += e;
+    ctx->state[5] += f;
+    ctx->state[6] += g;
+    ctx->state[7] += h;
 }
 
 static void sha256_init(Sha256 *ctx) {
-    ctx->state[0] = 0x6a09e667u; ctx->state[1] = 0xbb67ae85u;
-    ctx->state[2] = 0x3c6ef372u; ctx->state[3] = 0xa54ff53au;
-    ctx->state[4] = 0x510e527fu; ctx->state[5] = 0x9b05688cu;
-    ctx->state[6] = 0x1f83d9abu; ctx->state[7] = 0x5be0cd19u;
+    ctx->state[0] = 0x6a09e667u;
+    ctx->state[1] = 0xbb67ae85u;
+    ctx->state[2] = 0x3c6ef372u;
+    ctx->state[3] = 0xa54ff53au;
+    ctx->state[4] = 0x510e527fu;
+    ctx->state[5] = 0x9b05688cu;
+    ctx->state[6] = 0x1f83d9abu;
+    ctx->state[7] = 0x5be0cd19u;
     ctx->bits = 0;
     ctx->block_len = 0;
 }
@@ -130,4 +146,3 @@ bool cast_sha256_file_hex(const char *path, String *out_hex) {
     for (int i = 0; i < 32; i++) string_append_fmt(out_hex, "%02x", digest[i]);
     return true;
 }
-

@@ -187,9 +187,9 @@ String cast_registry_package_display(const char *version, const char *tag, const
 }
 
 PinnedPackage *cast_registry_finish_pinned(CastCollect *collect, const Manifest *declaring, const Dependency *dep, const char *source, const char *version,
-                                    const char *git_url, const char *tag, const char *rev, const char *bare_path,
-                                    const Recipe *index_recipe, bool lock_used, const CastLockEntry *lock_entry,
-                                    const char *report_from, String *out_error) {
+                                           const char *git_url, const char *tag, const char *rev, const char *bare_path,
+                                           const Recipe *index_recipe, bool lock_used, const CastLockEntry *lock_entry,
+                                           const char *report_from, String *out_error) {
     String checkout_dir = string_create(NULL);
     String display = cast_registry_package_display(version, tag, rev);
     bool checkout_ok = cast_ensure_checkout(dep->name.data, display.data, bare_path, rev, &checkout_dir, out_error);

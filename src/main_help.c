@@ -160,4 +160,3 @@ void cast_print_command_help(const char *cmd) {
         print_help_usage("cast help [COMMAND]");
     }
 }
-

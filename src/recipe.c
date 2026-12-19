@@ -22,23 +22,41 @@ const char *recipe_platform_name(int platform) {
 /* The string-array fields of PlatformConfig and Recipe, listed once
  * for init, free, clone, and emptiness instead of four copies. */
 static const size_t platform_array_offsets[] = {
-    offsetof(PlatformConfig, sources), offsetof(PlatformConfig, defines),
-    offsetof(PlatformConfig, public_defines), offsetof(PlatformConfig, libs),
-    offsetof(PlatformConfig, pkg_config), offsetof(PlatformConfig, flags),
-    offsetof(PlatformConfig, ldflags), offsetof(PlatformConfig, include_dirs),
-    offsetof(PlatformConfig, generate_lines), offsetof(PlatformConfig, resources),
-    offsetof(PlatformConfig, profile_debug_flags), offsetof(PlatformConfig, profile_debug_ldflags),
-    offsetof(PlatformConfig, profile_release_flags), offsetof(PlatformConfig, profile_release_ldflags),
+    offsetof(PlatformConfig, sources),
+    offsetof(PlatformConfig, defines),
+    offsetof(PlatformConfig, public_defines),
+    offsetof(PlatformConfig, libs),
+    offsetof(PlatformConfig, pkg_config),
+    offsetof(PlatformConfig, flags),
+    offsetof(PlatformConfig, ldflags),
+    offsetof(PlatformConfig, include_dirs),
+    offsetof(PlatformConfig, generate_lines),
+    offsetof(PlatformConfig, resources),
+    offsetof(PlatformConfig, profile_debug_flags),
+    offsetof(PlatformConfig, profile_debug_ldflags),
+    offsetof(PlatformConfig, profile_release_flags),
+    offsetof(PlatformConfig, profile_release_ldflags),
 };
 static const size_t recipe_array_offsets[] = {
-    offsetof(Recipe, sources), offsetof(Recipe, exclude), offsetof(Recipe, include_dirs),
-    offsetof(Recipe, defines), offsetof(Recipe, flags), offsetof(Recipe, libs),
-    offsetof(Recipe, pkg_config), offsetof(Recipe, depends), offsetof(Recipe, public_defines),
-    offsetof(Recipe, ldflags), offsetof(Recipe, resources), offsetof(Recipe, generate_lines),
+    offsetof(Recipe, sources),
+    offsetof(Recipe, exclude),
+    offsetof(Recipe, include_dirs),
+    offsetof(Recipe, defines),
+    offsetof(Recipe, flags),
+    offsetof(Recipe, libs),
+    offsetof(Recipe, pkg_config),
+    offsetof(Recipe, depends),
+    offsetof(Recipe, public_defines),
+    offsetof(Recipe, ldflags),
+    offsetof(Recipe, resources),
+    offsetof(Recipe, generate_lines),
 };
 static const size_t recipe_string_offsets[] = {
-    offsetof(Recipe, lang), offsetof(Recipe, edition), offsetof(Recipe, target_type),
-    offsetof(Recipe, subsystem), offsetof(Recipe, generate_file),
+    offsetof(Recipe, lang),
+    offsetof(Recipe, edition),
+    offsetof(Recipe, target_type),
+    offsetof(Recipe, subsystem),
+    offsetof(Recipe, generate_file),
 };
 
 static const Array *array_field(const void *base, size_t offset) {
@@ -144,8 +162,8 @@ bool cast_value_in(const char *value, const char *const *options, size_t count) 
 }
 
 bool cast_valid_lang_edition_target(const char *lang, const char *edition, const char *target_type,
-                                      const char *context, int lang_line, int edition_line, int target_line,
-                                      const char *where, String *out_error) {
+                                    const char *context, int lang_line, int edition_line, int target_line,
+                                    const char *where, String *out_error) {
     bool is_c = strcmp(lang, "c") == 0 || strcmp(lang, "C") == 0;
     bool is_cpp = strcmp(lang, "cpp") == 0 || strcmp(lang, "CPP") == 0;
     if (!is_c && !is_cpp) {

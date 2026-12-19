@@ -189,9 +189,7 @@ bool fs_mkdir_p_error(const char *path, String *out_error) {
             string_free(&rooted);
         }
         if (!ok) {
-            mkdir_error(out_error, path, root_complete
-                ? "root directory does not exist or is not a directory"
-                : "incomplete UNC path, expected \\\\server\\share");
+            mkdir_error(out_error, path, root_complete ? "root directory does not exist or is not a directory" : "incomplete UNC path, expected \\\\server\\share");
         }
         free(temp);
         return ok;

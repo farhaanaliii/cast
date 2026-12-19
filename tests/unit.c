@@ -15,13 +15,14 @@
 static int checks = 0;
 static int failures = 0;
 
-#define CHECK(cond, name) do { \
-    checks++; \
-    if (!(cond)) { \
-        failures++; \
-        fprintf(stderr, "FAIL - %s (line %d)\n", name, __LINE__); \
-    } \
-} while (0)
+#define CHECK(cond, name) \
+    do { \
+        checks++; \
+        if (!(cond)) { \
+            failures++; \
+            fprintf(stderr, "FAIL - %s (line %d)\n", name, __LINE__); \
+        } \
+    } while (0)
 
 static bool toml_ok(const char *content) {
     TomlDoc doc;
@@ -210,7 +211,8 @@ static void test_relative_path(void) {
     CHECK(relative_is("/home/u/proj", "/home/u/proj/src/main.c", "src/main.c"), "relative child");
     CHECK(relative_is("/home/u/proj", "/home/u/dep/include", "../dep/include"), "relative sibling dependency");
     CHECK(relative_is("/tmp/ünïcode-プロジェクト", "/tmp/ünïcode-プロジェクト/target/debug/deps/src_main.c-03f7e0a4.o",
-                      "target/debug/deps/src_main.c-03f7e0a4.o"), "relative drops unicode project dir");
+                      "target/debug/deps/src_main.c-03f7e0a4.o"),
+          "relative drops unicode project dir");
     CHECK(relative_is("/home/u/proj", "/home/u/proj", "."), "relative equal is dot");
     CHECK(relative_is("/home/u/proj", "/home/u", ".."), "relative parent");
     CHECK(relative_is("/", "/a/b.c", "a/b.c"), "relative from root");
@@ -307,12 +309,15 @@ static void test_self_update(void) {
         "{\"tag_name\":\"v0.2.0-beta.1\",\"draft\":false,\"prerelease\":true}]";
     String tag = string_create(NULL);
     CHECK(cast_self_select_release(json, "0.1.0-beta.1", &tag) &&
-          strcmp(tag.data, "v0.2.0-beta.1") == 0, "self update beta channel takes newest prerelease");
+              strcmp(tag.data, "v0.2.0-beta.1") == 0,
+          "self update beta channel takes newest prerelease");
     CHECK(cast_self_select_release(json, "0.1.0", &tag) &&
-          strcmp(tag.data, "v0.1.0") == 0, "self update stable channel skips prereleases");
+              strcmp(tag.data, "v0.1.0") == 0,
+          "self update stable channel skips prereleases");
     CHECK(!cast_self_select_release("[]", "0.1.0-beta.1", &tag), "self update empty release list");
     CHECK(!cast_self_select_release("[{\"tag_name\":\"nightly\",\"draft\":false,\"prerelease\":false}]",
-                                    "0.1.0-beta.1", &tag), "self update unparseable tag skipped");
+                                    "0.1.0-beta.1", &tag),
+          "self update unparseable tag skipped");
     string_free(&tag);
 }
 

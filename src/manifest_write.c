@@ -169,4 +169,3 @@ bool manifest_write_to_file(const Manifest *manifest, const char *filepath) {
     string_free(&out);
     return res;
 }
-

@@ -231,4 +231,3 @@ void cast_process_job_terminate(ProcessJob *job, bool force) {
     }
 #endif
 }
-

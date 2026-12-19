@@ -222,7 +222,7 @@ static bool resolve_rev_in_bare(const char *bare_path, const char *spec, String 
  * callers can show the underlying git error instead of a bare
  * not-found message that hides the real cause. */
 bool cast_resolve_rev_with_fetch(const char *dep_name, const char *bare_path, const char *url, const char *spec,
-                                   bool offline, String *out_rev, String *out_fetch_error) {
+                                 bool offline, String *out_rev, String *out_fetch_error) {
     if (resolve_rev_in_bare(bare_path, spec, out_rev)) return true;
     if (offline) return false;
     if (!cast_fetch_bare(dep_name, bare_path, url, out_fetch_error)) return false;
@@ -360,4 +360,3 @@ bool cast_fetch_index(const char *dep_name, const char *registry_name, const cha
     }
     return false;
 }
-

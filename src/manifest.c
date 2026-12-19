@@ -14,25 +14,42 @@ static const struct {
     const char *key;
     size_t offset;
 } build_array_fields[] = {
-    { "flags", offsetof(BuildConfig, flags) }, { "cflags", offsetof(BuildConfig, cflags) },
-    { "cxxflags", offsetof(BuildConfig, cxxflags) }, { "ldflags", offsetof(BuildConfig, ldflags) },
-    { "include_dirs", offsetof(BuildConfig, include_dirs) }, { "libs", offsetof(BuildConfig, libs) },
-    { "pkg_config", offsetof(BuildConfig, pkg_config) }, { "sources", offsetof(BuildConfig, sources) },
-    { "exclude", offsetof(BuildConfig, exclude) }, { NULL, offsetof(BuildConfig, extra_sources) },
-    { NULL, offsetof(BuildConfig, generate_lines) }, { "defines", offsetof(BuildConfig, defines) },
-    { "public_defines", offsetof(BuildConfig, public_defines) }, { "resources", offsetof(BuildConfig, resources) },
+    { "flags", offsetof(BuildConfig, flags) },
+    { "cflags", offsetof(BuildConfig, cflags) },
+    { "cxxflags", offsetof(BuildConfig, cxxflags) },
+    { "ldflags", offsetof(BuildConfig, ldflags) },
+    { "include_dirs", offsetof(BuildConfig, include_dirs) },
+    { "libs", offsetof(BuildConfig, libs) },
+    { "pkg_config", offsetof(BuildConfig, pkg_config) },
+    { "sources", offsetof(BuildConfig, sources) },
+    { "exclude", offsetof(BuildConfig, exclude) },
+    { NULL, offsetof(BuildConfig, extra_sources) },
+    { NULL, offsetof(BuildConfig, generate_lines) },
+    { "defines", offsetof(BuildConfig, defines) },
+    { "public_defines", offsetof(BuildConfig, public_defines) },
+    { "resources", offsetof(BuildConfig, resources) },
 };
 static const size_t build_string_offsets[] = {
-    offsetof(BuildConfig, compiler), offsetof(BuildConfig, src_dir), offsetof(BuildConfig, target_dir),
-    offsetof(BuildConfig, generate_file), offsetof(BuildConfig, subsystem),
+    offsetof(BuildConfig, compiler),
+    offsetof(BuildConfig, src_dir),
+    offsetof(BuildConfig, target_dir),
+    offsetof(BuildConfig, generate_file),
+    offsetof(BuildConfig, subsystem),
 };
 static const size_t package_string_offsets[] = {
-    offsetof(PackageConfig, name), offsetof(PackageConfig, version), offsetof(PackageConfig, lang),
-    offsetof(PackageConfig, edition), offsetof(PackageConfig, target_type),
+    offsetof(PackageConfig, name),
+    offsetof(PackageConfig, version),
+    offsetof(PackageConfig, lang),
+    offsetof(PackageConfig, edition),
+    offsetof(PackageConfig, target_type),
 };
 static const size_t dependency_string_offsets[] = {
-    offsetof(Dependency, name), offsetof(Dependency, path), offsetof(Dependency, git),
-    offsetof(Dependency, tag), offsetof(Dependency, rev), offsetof(Dependency, version),
+    offsetof(Dependency, name),
+    offsetof(Dependency, path),
+    offsetof(Dependency, git),
+    offsetof(Dependency, tag),
+    offsetof(Dependency, rev),
+    offsetof(Dependency, version),
     offsetof(Dependency, registry),
 };
 
@@ -57,8 +74,15 @@ Manifest manifest_create_default(const char *name, bool is_cpp, const char *targ
         *build_array(&m.build, build_array_fields[i].offset) = string_array_create();
     }
     static const char *const default_flags[] = {
-        "-Wall", "-Wextra", "-Wpedantic", "-Wshadow", "-Wconversion",
-        "-Wdouble-promotion", "-Wformat=2", "-Wundef", "-Wuninitialized",
+        "-Wall",
+        "-Wextra",
+        "-Wpedantic",
+        "-Wshadow",
+        "-Wconversion",
+        "-Wdouble-promotion",
+        "-Wformat=2",
+        "-Wundef",
+        "-Wuninitialized",
     };
     push_all(&m.build.flags, default_flags, sizeof(default_flags) / sizeof(default_flags[0]));
     string_array_push(&m.build.cxxflags, "-Wold-style-cast");
@@ -75,7 +99,11 @@ Manifest manifest_create_default(const char *name, bool is_cpp, const char *targ
     m.profile_debug.debug_info = true;
     m.profile_debug.flags = string_array_create();
     static const char *const debug_flags[] = {
-        "-g", "-Og", "-D_GLIBCXX_DEBUG", "-fno-omit-frame-pointer", "-fstack-protector-strong",
+        "-g",
+        "-Og",
+        "-D_GLIBCXX_DEBUG",
+        "-fno-omit-frame-pointer",
+        "-fstack-protector-strong",
     };
     push_all(&m.profile_debug.flags, debug_flags, sizeof(debug_flags) / sizeof(debug_flags[0]));
     m.profile_debug.ldflags = string_array_create();
@@ -186,7 +214,10 @@ bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String
      * platforms stay stored for inspection and writing. */
     {
         const PlatformConfig *append = &m.build.platforms[recipe_current_platform()];
-        static const struct { size_t build_offset; size_t platform_offset; } appends[] = {
+        static const struct {
+            size_t build_offset;
+            size_t platform_offset;
+        } appends[] = {
             { offsetof(BuildConfig, extra_sources), offsetof(PlatformConfig, sources) },
             { offsetof(BuildConfig, defines), offsetof(PlatformConfig, defines) },
             { offsetof(BuildConfig, public_defines), offsetof(PlatformConfig, public_defines) },

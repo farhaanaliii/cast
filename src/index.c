@@ -60,7 +60,8 @@ bool cast_index_load(const char *index_dir, const char *dep_name, CastIndex *out
     for (size_t i = 0; ok && root && i < root->pairs.len; i++) {
         const TomlPair *pair = (const TomlPair *)array_get(&root->pairs, i);
         bool known = false;
-        for (size_t k = 0; k < 3; k++) if (strcmp(pair->key, root_keys[k]) == 0) known = true;
+        for (size_t k = 0; k < 3; k++)
+            if (strcmp(pair->key, root_keys[k]) == 0) known = true;
         if (!known) {
             string_append_fmt(out_error, "%s: line %d: unknown key `%s`", context.data, pair->line, pair->key);
             ok = false;
@@ -205,4 +206,3 @@ const CastIndexEntry *cast_index_find(const CastIndex *index, const char *versio
     }
     return NULL;
 }
-

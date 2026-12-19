@@ -8,7 +8,6 @@
 #include <string.h>
 #include <ctype.h>
 
-
 static bool is_commit_hash(const char *text) {
     size_t len = strlen(text);
     if (len < 7 || len > 64) return false;
@@ -104,7 +103,7 @@ static bool resolve_compiler_command(const char *command, const char *source, bo
     /* Split "ccache gcc" into program plus prefix arguments. */
     Array tokens = string_array_create();
     String token = string_create(NULL);
-    for (const char *p = command; ; p++) {
+    for (const char *p = command;; p++) {
         if (*p == '\0' || isspace((unsigned char)*p)) {
             if (token.len > 0) {
                 string_array_push(&tokens, token.data);

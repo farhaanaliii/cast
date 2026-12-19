@@ -270,7 +270,6 @@ static int cast_main(int argc, char **argv) {
         return ok ? 0 : 1;
     }
 
-
     if (strcmp(cmd, "update") == 0) {
         bool offline = false;
         const char *name = NULL;

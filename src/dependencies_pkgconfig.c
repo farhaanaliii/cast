@@ -131,4 +131,3 @@ done:
     string_array_free(&hints);
     return ok;
 }
-

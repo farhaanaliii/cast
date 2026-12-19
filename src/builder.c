@@ -146,7 +146,6 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
     string_free(&stored_fingerprint);
     bool force_recompile = !fingerprint_matches;
 
-
     typedef struct {
         String src;
         String obj;

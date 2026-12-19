@@ -85,8 +85,10 @@ static int compare_prerelease(const char *a, const char *b) {
         size_t lb = eb ? (size_t)(eb - pb) : strlen(pb);
         bool na = la > 0;
         bool nb = lb > 0;
-        for (size_t i = 0; i < la; i++) if (!isdigit((unsigned char)pa[i])) na = false;
-        for (size_t i = 0; i < lb; i++) if (!isdigit((unsigned char)pb[i])) nb = false;
+        for (size_t i = 0; i < la; i++)
+            if (!isdigit((unsigned char)pa[i])) na = false;
+        for (size_t i = 0; i < lb; i++)
+            if (!isdigit((unsigned char)pb[i])) nb = false;
         if (na && nb) {
             /* Compare as big integers: strip leading zeros, longer
              * wins, then lexicographic. strtol would saturate. */
@@ -94,8 +96,14 @@ static int compare_prerelease(const char *a, const char *b) {
             const char *sb = pb;
             size_t na_len = la;
             size_t nb_len = lb;
-            while (na_len > 1 && *sa == '0') { sa++; na_len--; }
-            while (nb_len > 1 && *sb == '0') { sb++; nb_len--; }
+            while (na_len > 1 && *sa == '0') {
+                sa++;
+                na_len--;
+            }
+            while (nb_len > 1 && *sb == '0') {
+                sb++;
+                nb_len--;
+            }
             if (na_len != nb_len) return na_len < nb_len ? -1 : 1;
             int cmp = strncmp(sa, sb, na_len);
             if (cmp != 0) return cmp < 0 ? -1 : 1;
@@ -161,4 +169,3 @@ bool cast_tag_version_parts(const char *tag, String *out_prefix, String *out_ver
     string_append_str(out_version, p);
     return cast_version_parseable(out_version->data);
 }
-
