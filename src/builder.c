@@ -108,53 +108,34 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
         return false;
     }
 
+    bool ok = false;
     String target_dir = string_create(NULL);
-    fs_path_join(b->project_dir, target, &target_dir);
-
     String out_dir = string_create(NULL);
-    fs_path_join(target_dir.data, mode_str, &out_dir);
-
     String deps_dir = string_create(NULL);
+    String fingerprint = string_create(NULL);
+    String fingerprint_path = string_create(NULL);
+    String bin_path = string_create(NULL);
+    Array sources = { .items = NULL, .len = 0, .cap = 0 };
+    Array objects = string_array_create();
+    Array resource_objects = string_array_create();
+    size_t compiled_count = 0;
+
+    fs_path_join(b->project_dir, target, &target_dir);
+    fs_path_join(target_dir.data, mode_str, &out_dir);
     fs_path_join(out_dir.data, "deps", &deps_dir);
 
     String reason = string_create(NULL);
     if (!fs_mkdir_p_error(deps_dir.data, &reason)) {
         string_append_fmt(out_error, "failed to create build dir %s", reason.data);
         string_free(&reason);
-        string_free(&target_dir);
-        string_free(&out_dir);
-        string_free(&deps_dir);
-        return false;
+        goto done;
     }
     string_free(&reason);
 
-    if (!cast_builder_write_generated(b, out_error)) {
-        string_free(&target_dir);
-        string_free(&out_dir);
-        string_free(&deps_dir);
-        return false;
-    }
+    if (!cast_builder_write_generated(b, out_error)) goto done;
+    if (!sources_resolve(b->manifest, b->project_dir, b->release, &sources, out_error)) goto done;
+    if (!cast_builder_compute_fingerprint(b, &sources, &fingerprint, out_error)) goto done;
 
-    Array sources;
-    if (!sources_resolve(b->manifest, b->project_dir, b->release, &sources, out_error)) {
-        string_array_free(&sources);
-        string_free(&target_dir);
-        string_free(&out_dir);
-        string_free(&deps_dir);
-        return false;
-    }
-
-    String fingerprint = string_create(NULL);
-    if (!cast_builder_compute_fingerprint(b, &sources, &fingerprint, out_error)) {
-        string_free(&fingerprint);
-        string_free(&target_dir);
-        string_free(&out_dir);
-        string_free(&deps_dir);
-        string_array_free(&sources);
-        return false;
-    }
-
-    String fingerprint_path = string_create(NULL);
     fs_path_join(out_dir.data, ".cast-fingerprint", &fingerprint_path);
     String stored_fingerprint = string_create(NULL);
     bool fingerprint_matches = false;
@@ -165,8 +146,6 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
     string_free(&stored_fingerprint);
     bool force_recompile = !fingerprint_matches;
 
-    Array objects = string_array_create();
-    size_t compiled_count = 0;
 
     typedef struct {
         String src;
@@ -259,39 +238,19 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
         free(jobs);
         free(tasks);
 
-        if (compile_failed) {
-            string_array_free(&objects);
-            string_array_free(&sources);
-                string_free(&target_dir);
-            string_free(&out_dir);
-            string_free(&deps_dir);
-            string_free(&fingerprint);
-            string_free(&fingerprint_path);
-            return false;
-        }
+        if (compile_failed) goto done;
     } else {
         free(tasks);
     }
 
     String bin_name = get_output_name(b->manifest);
-    String bin_path = string_create(NULL);
     fs_path_join(out_dir.data, bin_name.data, &bin_path);
     string_free(&bin_name);
 
-    Array resource_objects = string_array_create();
     bool resources_recompiled = false;
     if (strcmp(b->manifest->package.target_type.data, "bin") == 0 &&
         !cast_builder_compile_resources(b, deps_dir.data, &resource_objects, &resources_recompiled, out_error)) {
-        string_array_free(&resource_objects);
-        string_free(&bin_path);
-        string_array_free(&objects);
-        string_array_free(&sources);
-        string_free(&target_dir);
-        string_free(&out_dir);
-        string_free(&deps_dir);
-        string_free(&fingerprint);
-        string_free(&fingerprint_path);
-        return false;
+        goto done;
     }
 
     bool bin_relink = (compiled_count > 0 || resources_recompiled || !fs_exists(bin_path.data));
@@ -348,21 +307,10 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
             }
             string_append_fmt(out_error, "linking target `%s` failed", bin_path.data);
             process_result_free(&res);
-            string_array_free(&resource_objects);
-            string_free(&bin_path);
-            string_array_free(&objects);
-            string_array_free(&sources);
-                string_free(&target_dir);
-            string_free(&out_dir);
-            string_free(&deps_dir);
-            string_free(&fingerprint);
-            string_free(&fingerprint_path);
-            return false;
+            goto done;
         }
         process_result_free(&res);
     }
-
-    string_array_free(&resource_objects);
 
     /* Shared libraries from dependencies sit next to the executable:
      * Windows searches the executable directory, and $ORIGIN rpath
@@ -387,36 +335,20 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
             if (!fresh && strcmp(artifact, dest.data) != 0 && !fs_copy_file(artifact, dest.data)) {
                 string_append_fmt(out_error, "could not copy shared library `%s` next to the executable", artifact);
                 string_free(&dest);
-                string_free(&bin_path);
-                string_array_free(&objects);
-                string_array_free(&sources);
-                string_free(&target_dir);
-                string_free(&out_dir);
-                string_free(&deps_dir);
-                string_free(&fingerprint);
-                string_free(&fingerprint_path);
-                return false;
+                goto done;
             }
             string_free(&dest);
         }
     }
 
-    String fingerprint_content = string_create(fingerprint.data);
-    string_append_char(&fingerprint_content, '\n');
-    if (!fs_write_file(fingerprint_path.data, fingerprint_content.data)) {
-        string_append_fmt(out_error, "failed to write build fingerprint `%s`", fingerprint_path.data);
-        string_free(&fingerprint_content);
-        string_free(&bin_path);
-        string_array_free(&objects);
-        string_array_free(&sources);
-        string_free(&target_dir);
-        string_free(&out_dir);
-        string_free(&deps_dir);
-        string_free(&fingerprint);
-        string_free(&fingerprint_path);
-        return false;
-    }
+    String fingerprint_content = string_create(NULL);
+    string_append_line(&fingerprint_content, fingerprint.data);
+    bool fingerprint_written = fs_write_file(fingerprint_path.data, fingerprint_content.data);
     string_free(&fingerprint_content);
+    if (!fingerprint_written) {
+        string_append_fmt(out_error, "failed to write build fingerprint `%s`", fingerprint_path.data);
+        goto done;
+    }
 
     double elapsed = b->elapsed_before + cast_monotonic_seconds() - start_time;
     if (b->report_finished) {
@@ -424,9 +356,14 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
     }
 
     out_res->target_path = bin_path;
+    bin_path = (String){ .data = NULL, .len = 0, .cap = 0 };
     out_res->compiled_count = compiled_count;
     out_res->total_count = sources.len;
+    ok = true;
 
+done:
+    string_array_free(&resource_objects);
+    string_free(&bin_path);
     string_array_free(&objects);
     string_array_free(&sources);
     string_free(&target_dir);
@@ -434,8 +371,7 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
     string_free(&deps_dir);
     string_free(&fingerprint);
     string_free(&fingerprint_path);
-
-    return true;
+    return ok;
 }
 
 bool builder_check(const Builder *b, String *out_error) {
