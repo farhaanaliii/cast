@@ -445,6 +445,9 @@ ProcessResult compiler_link_binary(const Compiler *compiler, const Manifest *man
     for (size_t i = 0; i < profile->flags.len; i++) {
         string_array_push(&args, (const char *)array_get(&profile->flags, i));
     }
+    for (size_t i = 0; i < profile->ldflags.len; i++) {
+        push_maybe_relative_flag(&args, (const char *)array_get(&profile->ldflags, i), out_bin);
+    }
 
     if (verbose) {
         String formatted = process_format_cmd(compiler->path.data, &args);
@@ -472,6 +475,9 @@ ProcessResult compiler_link_executable(const Compiler *compiler, const Manifest 
     const ProfileConfig *profile = release ? &manifest->profile_release : &manifest->profile_debug;
     for (size_t i = 0; i < profile->flags.len; i++) {
         string_array_push(&args, (const char *)array_get(&profile->flags, i));
+    }
+    for (size_t i = 0; i < profile->ldflags.len; i++) {
+        push_maybe_relative_flag(&args, (const char *)array_get(&profile->ldflags, i), out_bin);
     }
 
     if (verbose) {

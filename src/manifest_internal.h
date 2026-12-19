@@ -9,6 +9,7 @@ void cast_platform_init(PlatformConfig *platform);
 void cast_platform_free(PlatformConfig *platform);
 bool cast_platform_is_empty(const PlatformConfig *platform);
 bool cast_parse_platform_section(const TomlSection *sec, const char *context, bool allow_generate_lines, PlatformConfig *out_platform, String *out_error);
+bool cast_parse_platform_profile_section(const TomlSection *sec, const char *context, Array *out_flags, Array *out_ldflags, String *out_error);
 bool cast_value_in(const char *value, const char *const *options, size_t count);
 const char *cast_toml_type_name(TomlType type);
 bool cast_valid_lang_edition_target(const char *lang, const char *edition, const char *target_type,

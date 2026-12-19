@@ -156,6 +156,7 @@ static bool compute_fingerprint(const Builder *b, const Array *sources, String *
     hash = fingerprint_hash(hash, profile_text.data);
     string_free(&profile_text);
     hash = fingerprint_hash_array(hash, &profile->flags);
+    hash = fingerprint_hash_array(hash, &profile->ldflags);
     hash = fingerprint_hash_array(hash, &m->build.pkg_config);
     if (b->dependencies) {
         hash = fingerprint_hash(hash, b->dependencies->fingerprint_input.data);

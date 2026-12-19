@@ -28,6 +28,10 @@ typedef struct {
     Array generate_lines;
     Array resources;
     String subsystem;
+    Array profile_debug_flags;
+    Array profile_debug_ldflags;
+    Array profile_release_flags;
+    Array profile_release_ldflags;
 } PlatformConfig;
 
 typedef struct {
@@ -57,6 +61,7 @@ typedef struct {
     int opt_level;
     bool debug_info;
     Array flags;
+    Array ldflags;
 } ProfileConfig;
 
 /* A recipe describes how to build an upstream tree as-is, without a

@@ -81,6 +81,18 @@ static String recipe_hash_of(const Recipe *recipe) {
             string_clear(&key);
             string_append_fmt(&key, "platforms.%s.generate_lines", recipe_platform_name(platform));
             hash_array_field(&canonical, key.data, &append->generate_lines);
+            string_clear(&key);
+            string_append_fmt(&key, "platforms.%s.profile.debug.flags", recipe_platform_name(platform));
+            hash_array_field(&canonical, key.data, &append->profile_debug_flags);
+            string_clear(&key);
+            string_append_fmt(&key, "platforms.%s.profile.debug.ldflags", recipe_platform_name(platform));
+            hash_array_field(&canonical, key.data, &append->profile_debug_ldflags);
+            string_clear(&key);
+            string_append_fmt(&key, "platforms.%s.profile.release.flags", recipe_platform_name(platform));
+            hash_array_field(&canonical, key.data, &append->profile_release_flags);
+            string_clear(&key);
+            string_append_fmt(&key, "platforms.%s.profile.release.ldflags", recipe_platform_name(platform));
+            hash_array_field(&canonical, key.data, &append->profile_release_ldflags);
             string_free(&key);
         }
     }
@@ -197,6 +209,10 @@ static Manifest synthesize_manifest(const char *name, const char *version, const
     m.build.generate_file = string_clone(&recipe->generate_file);
     for (size_t i = 0; i < recipe->generate_lines.len; i++) string_array_push(&m.build.generate_lines, (const char *)array_get(&recipe->generate_lines, i));
     for (size_t i = 0; i < append->generate_lines.len; i++) string_array_push(&m.build.generate_lines, (const char *)array_get(&append->generate_lines, i));
+    for (size_t i = 0; i < append->profile_debug_flags.len; i++) string_array_push(&m.profile_debug.flags, (const char *)array_get(&append->profile_debug_flags, i));
+    for (size_t i = 0; i < append->profile_debug_ldflags.len; i++) string_array_push(&m.profile_debug.ldflags, (const char *)array_get(&append->profile_debug_ldflags, i));
+    for (size_t i = 0; i < append->profile_release_flags.len; i++) string_array_push(&m.profile_release.flags, (const char *)array_get(&append->profile_release_flags, i));
+    for (size_t i = 0; i < append->profile_release_ldflags.len; i++) string_array_push(&m.profile_release.ldflags, (const char *)array_get(&append->profile_release_ldflags, i));
     if (declaring) {
         for (size_t i = 0; i < declaring->registries.len; i++) {
             const Registry *source = (const Registry *)array_get(&declaring->registries, i);

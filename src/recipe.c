@@ -33,6 +33,10 @@ void cast_platform_init(PlatformConfig *platform) {
     platform->generate_lines = string_array_create();
     platform->resources = string_array_create();
     platform->subsystem = string_create(NULL);
+    platform->profile_debug_flags = string_array_create();
+    platform->profile_debug_ldflags = string_array_create();
+    platform->profile_release_flags = string_array_create();
+    platform->profile_release_ldflags = string_array_create();
 }
 
 void cast_platform_free(PlatformConfig *platform) {
@@ -47,13 +51,19 @@ void cast_platform_free(PlatformConfig *platform) {
     string_array_free(&platform->generate_lines);
     string_array_free(&platform->resources);
     string_free(&platform->subsystem);
+    string_array_free(&platform->profile_debug_flags);
+    string_array_free(&platform->profile_debug_ldflags);
+    string_array_free(&platform->profile_release_flags);
+    string_array_free(&platform->profile_release_ldflags);
 }
 
 bool cast_platform_is_empty(const PlatformConfig *platform) {
     return platform->sources.len == 0 && platform->defines.len == 0 && platform->public_defines.len == 0 &&
            platform->libs.len == 0 && platform->pkg_config.len == 0 && platform->flags.len == 0 &&
            platform->ldflags.len == 0 && platform->include_dirs.len == 0 && platform->generate_lines.len == 0 &&
-           platform->resources.len == 0 && platform->subsystem.len == 0;
+           platform->resources.len == 0 && platform->subsystem.len == 0 &&
+           platform->profile_debug_flags.len == 0 && platform->profile_debug_ldflags.len == 0 &&
+           platform->profile_release_flags.len == 0 && platform->profile_release_ldflags.len == 0;
 }
 
 void recipe_init(Recipe *recipe) {
@@ -118,6 +128,10 @@ static void platform_clone(const PlatformConfig *src, PlatformConfig *dst) {
     clone_string_array(&src->generate_lines, &dst->generate_lines);
     clone_string_array(&src->resources, &dst->resources);
     dst->subsystem = string_clone(&src->subsystem);
+    clone_string_array(&src->profile_debug_flags, &dst->profile_debug_flags);
+    clone_string_array(&src->profile_debug_ldflags, &dst->profile_debug_ldflags);
+    clone_string_array(&src->profile_release_flags, &dst->profile_release_flags);
+    clone_string_array(&src->profile_release_ldflags, &dst->profile_release_ldflags);
 }
 
 void recipe_clone(const Recipe *src, Recipe *dst) {
@@ -467,6 +481,25 @@ bool cast_parse_platform_section(const TomlSection *sec, const char *context, bo
     return true;
 }
 
+bool cast_parse_platform_profile_section(const TomlSection *sec, const char *context, Array *out_flags, Array *out_ldflags, String *out_error) {
+    if (sec->pairs.len == 0) {
+        string_append_fmt(out_error, "%s: line %d: [%s] must not be empty", context, sec->line, sec->name);
+        return false;
+    }
+    for (size_t i = 0; i < sec->pairs.len; i++) {
+        const TomlPair *pair = (const TomlPair *)array_get(&sec->pairs, i);
+        Array *dst = NULL;
+        if (strcmp(pair->key, "flags") == 0) dst = out_flags;
+        else if (strcmp(pair->key, "ldflags") == 0) dst = out_ldflags;
+        else {
+            string_append_fmt(out_error, "%s: line %d: unknown key `%s` in [%s], platform profile sections only append flags or ldflags", context, pair->line, pair->key, sec->name);
+            return false;
+        }
+        if (!parse_append_array(sec, pair, context, dst, false, false, out_error)) return false;
+    }
+    return true;
+}
+
 bool recipe_parse_subsection(const TomlSection *sec, const char *prefix, const char *context, Recipe *recipe, String *out_error) {
     size_t prefix_len = strlen(prefix);
     if (strncmp(sec->name, prefix, prefix_len) != 0 || sec->name[prefix_len] != '.') {
@@ -506,26 +539,49 @@ bool recipe_parse_subsection(const TomlSection *sec, const char *prefix, const c
         return true;
     }
     if (strncmp(rest, "platforms.", 10) == 0) {
-        const char *platform_name = rest + 10;
+        const char *platform_rest = rest + 10;
         int platform = -1;
+        size_t platform_len = 0;
         for (int i = 0; i < 3; i++) {
-            if (strcmp(platform_name, recipe_platform_name(i)) == 0) platform = i;
+            const char *name = recipe_platform_name(i);
+            size_t len = strlen(name);
+            if (strncmp(platform_rest, name, len) == 0 && (platform_rest[len] == '\0' || platform_rest[len] == '.')) {
+                platform = i;
+                platform_len = len;
+            }
         }
         if (platform < 0) {
-            string_append_fmt(out_error, "%s: line %d: unknown platform `%s` in [%s], expected windows, linux, or macos", context, sec->line, platform_name, sec->name);
+            string_append_fmt(out_error, "%s: line %d: unknown platform in [%s], expected windows, linux, or macos", context, sec->line, sec->name);
             return false;
         }
-        if (!cast_platform_is_empty(&recipe->platforms[platform])) {
-            string_append_fmt(out_error, "%s: line %d: duplicate [%s] section for one recipe", context, sec->line, sec->name);
-            return false;
+        const char *suffix = platform_rest + platform_len;
+        PlatformConfig *target = &recipe->platforms[platform];
+        if (suffix[0] == '\0') {
+            PlatformConfig parsed;
+            if (!cast_parse_platform_section(sec, context, true, &parsed, out_error)) return false;
+            /* Profile subsections may have been parsed first; keep them. */
+            parsed.profile_debug_flags = target->profile_debug_flags;
+            parsed.profile_debug_ldflags = target->profile_debug_ldflags;
+            parsed.profile_release_flags = target->profile_release_flags;
+            parsed.profile_release_ldflags = target->profile_release_ldflags;
+            target->profile_debug_flags = string_array_create();
+            target->profile_debug_ldflags = string_array_create();
+            target->profile_release_flags = string_array_create();
+            target->profile_release_ldflags = string_array_create();
+            cast_platform_free(target);
+            *target = parsed;
+            return true;
         }
-        PlatformConfig parsed;
-        if (!cast_parse_platform_section(sec, context, true, &parsed, out_error)) return false;
-        cast_platform_free(&recipe->platforms[platform]);
-        recipe->platforms[platform] = parsed;
-        return true;
+        if (strcmp(suffix, ".profile.debug") == 0) {
+            return cast_parse_platform_profile_section(sec, context, &target->profile_debug_flags, &target->profile_debug_ldflags, out_error);
+        }
+        if (strcmp(suffix, ".profile.release") == 0) {
+            return cast_parse_platform_profile_section(sec, context, &target->profile_release_flags, &target->profile_release_ldflags, out_error);
+        }
+        string_append_fmt(out_error, "%s: line %d: unknown section [%s], expected [%s.platforms.windows|linux|macos] or a .profile.debug/.profile.release subsection", context, sec->line, sec->name, prefix);
+        return false;
     }
-    string_append_fmt(out_error, "%s: line %d: unknown section [%s], expected [%s.generate] or [%s.platforms.windows|linux|macos]", context, sec->line, sec->name, prefix, prefix);
+    string_append_fmt(out_error, "%s: line %d: unknown section [%s], expected [%s.generate], [%s.platforms.windows|linux|macos], or a platform profile subsection", context, sec->line, sec->name, prefix, prefix);
     return false;
 }
 

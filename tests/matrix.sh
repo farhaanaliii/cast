@@ -1222,6 +1222,41 @@ check_fails "native non-rc resource rejected" sh -c "cd '$work/nativestrict' && 
 native_strict '[platforms.linux]
 generate_lines = ["#define X 1"]'
 check_fails "native generate_lines rejected" sh -c "cd '$work/nativestrict' && '$cast_bin' build"
+native_strict '[platforms.linux.profile.debug]
+bogus = ["-lm"]'
+check_fails "native platform profile unknown key rejected" sh -c "cd '$work/nativestrict' && '$cast_bin' build"
+"$cast_bin" new profplat --c >"$log" 2>&1
+printf '#include <stdio.h>\nint main(void) { printf("prof=%%d\\n", PROFILE_VALUE); return 0; }\n' > "$work/profplat/src/main.c"
+cat >> "$work/profplat/Cast.toml" <<'EOF'
+
+[platforms.windows.profile.debug]
+flags = ["-DPROFILE_VALUE=1"]
+ldflags = ["-Wl,--stack,8388608"]
+
+[platforms.linux.profile.debug]
+flags = ["-DPROFILE_VALUE=2"]
+ldflags = ["-lm"]
+
+[platforms.macos.profile.debug]
+flags = ["-DPROFILE_VALUE=3"]
+ldflags = ["-lm"]
+
+[platforms.windows.profile.release]
+flags = ["-DPROFILE_VALUE=11"]
+
+[platforms.linux.profile.release]
+flags = ["-DPROFILE_VALUE=12"]
+
+[platforms.macos.profile.release]
+flags = ["-DPROFILE_VALUE=13"]
+EOF
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) prof_debug=1; prof_release=11 ;;
+    Darwin) prof_debug=3; prof_release=13 ;;
+    *) prof_debug=2; prof_release=12 ;;
+esac
+check_output_contains "platform profile debug flags build and run" "prof=$prof_debug" sh -c "cd '$work/profplat' && '$cast_bin' run"
+check_output_contains "platform profile release flags build and run" "prof=$prof_release" sh -c "cd '$work/profplat' && '$cast_bin' run --release"
 
 # pkg_config install hint shown when package is missing
 "$cast_bin" new pkghint --c >"$log" 2>&1

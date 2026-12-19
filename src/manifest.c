@@ -63,6 +63,7 @@ Manifest manifest_create_default(const char *name, bool is_cpp, const char *targ
     string_array_push(&m.profile_debug.flags, "-D_GLIBCXX_DEBUG");
     string_array_push(&m.profile_debug.flags, "-fno-omit-frame-pointer");
     string_array_push(&m.profile_debug.flags, "-fstack-protector-strong");
+    m.profile_debug.ldflags = string_array_create();
 
     m.profile_release.opt_level = 3;
     m.profile_release.debug_info = false;
@@ -70,6 +71,7 @@ Manifest manifest_create_default(const char *name, bool is_cpp, const char *targ
     string_array_push(&m.profile_release.flags, "-O3");
     string_array_push(&m.profile_release.flags, "-DNDEBUG");
     string_array_push(&m.profile_release.flags, "-fstack-protector-strong");
+    m.profile_release.ldflags = string_array_create();
 
     return m;
 }
@@ -165,9 +167,11 @@ static const KeySpec key_specs[] = {
     { "profile.debug", "opt_level", TOML_NUMBER },
     { "profile.debug", "debug_info", TOML_BOOL },
     { "profile.debug", "flags", TOML_ARRAY },
+    { "profile.debug", "ldflags", TOML_ARRAY },
     { "profile.release", "opt_level", TOML_NUMBER },
     { "profile.release", "debug_info", TOML_BOOL },
     { "profile.release", "flags", TOML_ARRAY },
+    { "profile.release", "ldflags", TOML_ARRAY },
 };
 
 
@@ -304,22 +308,45 @@ static bool validate_manifest(const TomlDoc *doc, const char *path, String *out_
             return false;
         }
         if (strncmp(sec->name, "platforms.", 10) == 0) {
-            const char *platform_name = sec->name + 10;
+            const char *platform_rest = sec->name + 10;
             bool known_platform = false;
+            size_t platform_len = 0;
             for (int p = 0; p < 3; p++) {
-                if (strcmp(platform_name, recipe_platform_name(p)) == 0) known_platform = true;
+                const char *name = recipe_platform_name(p);
+                size_t len = strlen(name);
+                if (strncmp(platform_rest, name, len) == 0 && (platform_rest[len] == '\0' || platform_rest[len] == '.')) {
+                    known_platform = true;
+                    platform_len = len;
+                }
             }
             if (!known_platform) {
-                string_append_fmt(out_error, "%s: line %d: unknown platform `%s` in [%s], expected windows, linux, or macos", context.data, sec->line, platform_name, sec->name);
+                string_append_fmt(out_error, "%s: line %d: unknown platform in [%s], expected windows, linux, or macos", context.data, sec->line, sec->name);
                 string_free(&context);
                 return false;
             }
-            PlatformConfig parsed;
-            if (!cast_parse_platform_section(sec, context.data, false, &parsed, out_error)) {
+            const char *suffix = platform_rest + platform_len;
+            if (suffix[0] == '\0') {
+                PlatformConfig parsed;
+                if (!cast_parse_platform_section(sec, context.data, false, &parsed, out_error)) {
+                    string_free(&context);
+                    return false;
+                }
+                cast_platform_free(&parsed);
+            } else if (strcmp(suffix, ".profile.debug") == 0 || strcmp(suffix, ".profile.release") == 0) {
+                Array flags = string_array_create();
+                Array ldflags = string_array_create();
+                bool ok = cast_parse_platform_profile_section(sec, context.data, &flags, &ldflags, out_error);
+                string_array_free(&flags);
+                string_array_free(&ldflags);
+                if (!ok) {
+                    string_free(&context);
+                    return false;
+                }
+            } else {
+                string_append_fmt(out_error, "%s: line %d: unknown section [%s], expected [platforms.windows|linux|macos] or a .profile.debug/.profile.release subsection", context.data, sec->line, sec->name);
                 string_free(&context);
                 return false;
             }
-            cast_platform_free(&parsed);
             continue;
         }
         bool is_dep_section = dependency_section_name(sec) != NULL;
@@ -572,6 +599,19 @@ bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String
             }
             string_free(&platform_error);
         }
+        static const char *const profile_names[] = { "debug", "release" };
+        for (int profile = 0; profile < 2; profile++) {
+            String profile_section = string_create(NULL);
+            string_append_fmt(&profile_section, "platforms.%s.profile.%s", recipe_platform_name(i), profile_names[profile]);
+            const TomlSection *profile_sec = toml_get_section(&doc, profile_section.data);
+            string_free(&profile_section);
+            if (!profile_sec) continue;
+            String profile_error = string_create(NULL);
+            Array *flags = profile == 0 ? &m.build.platforms[i].profile_debug_flags : &m.build.platforms[i].profile_release_flags;
+            Array *ldflags = profile == 0 ? &m.build.platforms[i].profile_debug_ldflags : &m.build.platforms[i].profile_release_ldflags;
+            cast_parse_platform_profile_section(profile_sec, "invalid manifest", flags, ldflags, &profile_error);
+            string_free(&profile_error);
+        }
     }
     /* Apply the current platform appends to the effective build
      * config, the same shape recipe synthesis produces. Other
@@ -598,10 +638,19 @@ bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String
     m.profile_debug.opt_level = (int)toml_get_number(dbg_sec, "opt_level", 0);
     m.profile_debug.debug_info = toml_get_bool(dbg_sec, "debug_info", true);
     m.profile_debug.flags = toml_get_string_array(dbg_sec, "flags");
+    m.profile_debug.ldflags = toml_get_string_array(dbg_sec, "ldflags");
 
     m.profile_release.opt_level = (int)toml_get_number(rel_sec, "opt_level", 3);
     m.profile_release.debug_info = toml_get_bool(rel_sec, "debug_info", false);
     m.profile_release.flags = toml_get_string_array(rel_sec, "flags");
+    m.profile_release.ldflags = toml_get_string_array(rel_sec, "ldflags");
+    {
+        const PlatformConfig *append = &m.build.platforms[recipe_current_platform()];
+        for (size_t i = 0; i < append->profile_debug_flags.len; i++) string_array_push(&m.profile_debug.flags, (const char *)array_get(&append->profile_debug_flags, i));
+        for (size_t i = 0; i < append->profile_debug_ldflags.len; i++) string_array_push(&m.profile_debug.ldflags, (const char *)array_get(&append->profile_debug_ldflags, i));
+        for (size_t i = 0; i < append->profile_release_flags.len; i++) string_array_push(&m.profile_release.flags, (const char *)array_get(&append->profile_release_flags, i));
+        for (size_t i = 0; i < append->profile_release_ldflags.len; i++) string_array_push(&m.profile_release.ldflags, (const char *)array_get(&append->profile_release_ldflags, i));
+    }
 
     const TomlSection *registries_sec = toml_get_section(&doc, "registries");
     if (registries_sec) {
@@ -687,7 +736,11 @@ static void append_escaped_array_toml(String *out, const char *key, const Array 
 
 static void append_platform_toml(String *out, const char *section, const PlatformConfig *platform) {
     if (cast_platform_is_empty(platform)) return;
-    string_append_fmt(out, "\n[%s]\n", section);
+    bool has_base = platform->sources.len > 0 || platform->defines.len > 0 || platform->public_defines.len > 0 ||
+                    platform->libs.len > 0 || platform->pkg_config.len > 0 || platform->flags.len > 0 ||
+                    platform->ldflags.len > 0 || platform->include_dirs.len > 0 || platform->resources.len > 0 ||
+                    platform->subsystem.len > 0 || platform->generate_lines.len > 0;
+    if (has_base) string_append_fmt(out, "\n[%s]\n", section);
     if (platform->sources.len > 0) append_array_toml(out, "sources", &platform->sources);
     if (platform->defines.len > 0) append_array_toml(out, "defines", &platform->defines);
     if (platform->public_defines.len > 0) append_array_toml(out, "public_defines", &platform->public_defines);
@@ -699,6 +752,16 @@ static void append_platform_toml(String *out, const char *section, const Platfor
     if (platform->resources.len > 0) append_array_toml(out, "resources", &platform->resources);
     if (platform->subsystem.len > 0) string_append_fmt(out, "subsystem = \"%s\"\n", platform->subsystem.data);
     if (platform->generate_lines.len > 0) append_escaped_array_toml(out, "generate_lines", &platform->generate_lines);
+    if (platform->profile_debug_flags.len > 0 || platform->profile_debug_ldflags.len > 0) {
+        string_append_fmt(out, "\n[%s.profile.debug]\n", section);
+        if (platform->profile_debug_flags.len > 0) append_array_toml(out, "flags", &platform->profile_debug_flags);
+        if (platform->profile_debug_ldflags.len > 0) append_array_toml(out, "ldflags", &platform->profile_debug_ldflags);
+    }
+    if (platform->profile_release_flags.len > 0 || platform->profile_release_ldflags.len > 0) {
+        string_append_fmt(out, "\n[%s.profile.release]\n", section);
+        if (platform->profile_release_flags.len > 0) append_array_toml(out, "flags", &platform->profile_release_flags);
+        if (platform->profile_release_ldflags.len > 0) append_array_toml(out, "ldflags", &platform->profile_release_ldflags);
+    }
 }
 
 bool manifest_write_to_file(const Manifest *manifest, const char *filepath) {
@@ -740,12 +803,14 @@ bool manifest_write_to_file(const Manifest *manifest, const char *filepath) {
     string_append_fmt(&out, "opt_level = %d\n", manifest->profile_debug.opt_level);
     string_append_fmt(&out, "debug_info = %s\n", manifest->profile_debug.debug_info ? "true" : "false");
     append_array_toml(&out, "flags", &manifest->profile_debug.flags);
+    if (manifest->profile_debug.ldflags.len > 0) append_array_toml(&out, "ldflags", &manifest->profile_debug.ldflags);
     string_append_str(&out, "\n");
 
     string_append_str(&out, "[profile.release]\n");
     string_append_fmt(&out, "opt_level = %d\n", manifest->profile_release.opt_level);
     string_append_fmt(&out, "debug_info = %s\n", manifest->profile_release.debug_info ? "true" : "false");
     append_array_toml(&out, "flags", &manifest->profile_release.flags);
+    if (manifest->profile_release.ldflags.len > 0) append_array_toml(&out, "ldflags", &manifest->profile_release.ldflags);
 
     if (manifest->registries.len > 0) {
         string_append_str(&out, "\n[registries]\n");
@@ -864,5 +929,7 @@ void manifest_free(Manifest *manifest) {
     array_free(&manifest->registries);
 
     string_array_free(&manifest->profile_debug.flags);
+    string_array_free(&manifest->profile_debug.ldflags);
     string_array_free(&manifest->profile_release.flags);
+    string_array_free(&manifest->profile_release.ldflags);
 }
