@@ -1357,9 +1357,12 @@ fi
 mkdir -p "$work/ünïcode-プロジェクト"
 check "unicode path init" sh -c "cd '$work/ünïcode-プロジェクト' && '$cast_bin' init --c"
 check_output_contains "unicode path runs" "Hello, World!" sh -c "cd '$work/ünïcode-プロジェクト' && '$cast_bin' run"
-touch "$work/ünïcode-プロジェクト/src/main.c"
+# Force a real compile for the verbose capture. Touching the source
+# is not enough on Windows, where same-second timestamps can make
+# the build a no-op with no Running lines to assert on.
+(cd "$work/ünïcode-プロジェクト" && "$cast_bin" clean) >"$log" 2>&1
 if (cd "$work/ünïcode-プロジェクト" && "$cast_bin" build -v) >"$log" 2>&1 \
-    && grep -q "src/main.c" "$log" && ! grep "Running" "$log" | grep -q "ünïcode"; then
+    && grep "Running" "$log" | grep -q "src/main.c" && ! grep "Running" "$log" | grep -q "ünïcode"; then
     pass "unicode path compiler args relative"
 else
     fail "unicode path compiler args relative"
@@ -1384,13 +1387,17 @@ case "$(uname -s)" in
         # the shell's, before Cast runs. Launch through PowerShell
         # instead, which sets a real Win32 working directory, so
         # Cast's longPathAware manifest is what gets proven. The
-        # encoded command avoids MSYS argument quoting entirely.
-        win_long_dir="$(cygpath -w "$long_dir")"
-        win_cast_bin="$(cygpath -w "$cast_bin")"
+        # launcher is a script file in the short work directory:
+        # an encoded command would need iconv to build UTF-16LE
+        # base64, and MSYS2 CI images do not ship iconv. The UTF-8
+        # BOM makes Windows PowerShell read the script as UTF-8.
+        win_long_dir="$(cygpath -w "$long_dir" | sed "s/'/''/g")"
+        win_cast_bin="$(cygpath -w "$cast_bin" | sed "s/'/''/g")"
         long_ps() {
-            ps_script="\$ErrorActionPreference = 'Stop'; Set-Location -LiteralPath '$win_long_dir'; & '$win_cast_bin' $1; exit \$LASTEXITCODE"
-            ps_encoded="$(printf %s "$ps_script" | iconv -f UTF-8 -t UTF-16LE | base64 -w0)"
-            powershell.exe -NoProfile -NonInteractive -EncodedCommand "$ps_encoded"
+            printf '\357\273\277$ErrorActionPreference = %s; Set-Location -LiteralPath %s; & %s %s; exit $LASTEXITCODE\n' \
+                "'Stop'" "'$win_long_dir'" "'$win_cast_bin'" "$1" >"$work/long-path.ps1"
+            powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass \
+                -File "$(cygpath -w "$work/long-path.ps1")"
         }
         if long_ps "init --c" >"$log" 2>&1; then
             pass "long path init"
