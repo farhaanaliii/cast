@@ -84,8 +84,8 @@ C++.
   per-output-directory builds, atomic writes for `Cast.lock`, fingerprints,
   generated files, and manifests, and Ctrl+C handling that terminates
   parallel compilers and removes partial objects.
-- Unicode and long paths on Windows through an embedded UTF-8 code page and
-  long-path manifest.
+- Unicode and long paths on Windows through an embedded UTF-8 code page,
+  long-path manifest, and compiler arguments relative to the project root.
 - Unit tests for the TOML, depfile, and version parsers and Windows argument
   quoting, plus deterministic parser fuzzing in CI.
 

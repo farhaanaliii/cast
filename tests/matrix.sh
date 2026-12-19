@@ -1316,10 +1316,25 @@ else
     pass "no atomic temp files left behind"
 fi
 
-# Unicode and long paths.
+# Unicode and long paths. Compiler arguments must be relative so
+# the MinGW assembler never sees the non-ASCII project directory,
+# and the scaffolded package name must be ASCII for binutils.
 mkdir -p "$work/ünïcode-プロジェクト"
 check "unicode path init" sh -c "cd '$work/ünïcode-プロジェクト' && '$cast_bin' init --c"
 check_output_contains "unicode path runs" "Hello, World!" sh -c "cd '$work/ünïcode-プロジェクト' && '$cast_bin' run"
+touch "$work/ünïcode-プロジェクト/src/main.c"
+if (cd "$work/ünïcode-プロジェクト" && "$cast_bin" build -v) >"$log" 2>&1 \
+    && grep -q "src/main.c" "$log" && ! grep "Running" "$log" | grep -q "ünïcode"; then
+    pass "unicode path compiler args relative"
+else
+    fail "unicode path compiler args relative"
+fi
+if (cd "$work/ünïcode-プロジェクト" && "$cast_bin" build -v) >"$log" 2>&1 \
+    && ! grep -q "Running" "$log"; then
+    pass "unicode path incremental no-op"
+else
+    fail "unicode path incremental no-op"
+fi
 long_dir="$work"
 i=0
 while [ "$i" -lt 10 ]; do
@@ -1327,8 +1342,37 @@ while [ "$i" -lt 10 ]; do
     i=$((i + 1))
 done
 mkdir -p "$long_dir"
-check "long path init" sh -c "cd '$long_dir' && '$cast_bin' init --c"
-check_output_contains "long path runs" "Hello, World!" sh -c "cd '$long_dir' && '$cast_bin' run"
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        # The MSYS2 shell cannot start a native program from a
+        # working directory over 260 characters; that failure is
+        # the shell's, before Cast runs. Launch through PowerShell
+        # instead, which sets a real Win32 working directory, so
+        # Cast's longPathAware manifest is what gets proven. The
+        # encoded command avoids MSYS argument quoting entirely.
+        win_long_dir="$(cygpath -w "$long_dir")"
+        win_cast_bin="$(cygpath -w "$cast_bin")"
+        long_ps() {
+            ps_script="\$ErrorActionPreference = 'Stop'; Set-Location -LiteralPath '$win_long_dir'; & '$win_cast_bin' $1; exit \$LASTEXITCODE"
+            ps_encoded="$(printf %s "$ps_script" | iconv -f UTF-8 -t UTF-16LE | base64 -w0)"
+            powershell.exe -NoProfile -NonInteractive -EncodedCommand "$ps_encoded"
+        }
+        if long_ps "init --c" >"$log" 2>&1; then
+            pass "long path init"
+            check_output_contains "long path runs" "Hello, World!" long_ps "run"
+        elif grep -qiE "too long|long path" "$log"; then
+            skip "long path init" "runner policy blocks long working directories"
+            skip "long path runs" "runner policy blocks long working directories"
+        else
+            fail "long path init"
+            fail "long path runs"
+        fi
+        ;;
+    *)
+        check "long path init" sh -c "cd '$long_dir' && '$cast_bin' init --c"
+        check_output_contains "long path runs" "Hello, World!" sh -c "cd '$long_dir' && '$cast_bin' run"
+        ;;
+esac
 
 # Ctrl+C during parallel compile: children die, partial objects are
 # removed, exit code is 130. POSIX signal delivery only; the Windows

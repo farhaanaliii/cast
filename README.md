@@ -515,7 +515,8 @@ Windows import library (`lib<name>.dll.a`) is generated next to the DLL, and
 a consumer executable gets an rpath to dependency artifact directories plus
 a copy of each shared library next to itself, so it runs without loader
 path setup. The Windows binary embeds a UTF-8 code page and long-path
-manifest, so unicode project paths and paths past `MAX_PATH` work where the
+manifest, and compiler arguments are passed relative to the project
+root, so unicode project paths and paths past `MAX_PATH` work where the
 system allows long paths.
 
 ## Advanced recipes
