@@ -244,10 +244,11 @@ path_dep() {
 
 # git_recipe_dep APP DEP URL PIN-LINE SOURCE [EXTRA-TOML]
 # Append a standard C99 staticlib git recipe dependency; PIN-LINE
-# is a tag or rev line, EXTRA-TOML any further recipe sections.
+# is a tag or rev line, EXTRA-TOML any further recipe sections as
+# printf-escaped text (%b expands its \n sequences).
 git_recipe_dep() {
     app="$1"; dep="$2"; url="$3"; pin="$4"; source="$5"; extra="${6:-}"
-    addf "$work/$app/Cast.toml" '\n[dependencies.%s]\ngit = "%s"\n%s\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["%s"]\ninclude_dirs = ["."]\n%s' \
+    addf "$work/$app/Cast.toml" '\n[dependencies.%s]\ngit = "%s"\n%s\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["%s"]\ninclude_dirs = ["."]\n%b' \
         "$dep" "$url" "$pin" "$source" "$extra"
 }
 
