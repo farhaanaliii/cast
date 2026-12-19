@@ -2,6 +2,7 @@
 #include "manifest_internal.h"
 #include <string.h>
 #include <ctype.h>
+#include <stddef.h>
 
 int recipe_current_platform(void) {
 #if defined(_WIN32)
@@ -18,91 +19,84 @@ const char *recipe_platform_name(int platform) {
     return names[platform];
 }
 
+/* The string-array fields of PlatformConfig and Recipe, listed once
+ * for init, free, clone, and emptiness instead of four copies. */
+static const size_t platform_array_offsets[] = {
+    offsetof(PlatformConfig, sources), offsetof(PlatformConfig, defines),
+    offsetof(PlatformConfig, public_defines), offsetof(PlatformConfig, libs),
+    offsetof(PlatformConfig, pkg_config), offsetof(PlatformConfig, flags),
+    offsetof(PlatformConfig, ldflags), offsetof(PlatformConfig, include_dirs),
+    offsetof(PlatformConfig, generate_lines), offsetof(PlatformConfig, resources),
+    offsetof(PlatformConfig, profile_debug_flags), offsetof(PlatformConfig, profile_debug_ldflags),
+    offsetof(PlatformConfig, profile_release_flags), offsetof(PlatformConfig, profile_release_ldflags),
+};
+static const size_t recipe_array_offsets[] = {
+    offsetof(Recipe, sources), offsetof(Recipe, exclude), offsetof(Recipe, include_dirs),
+    offsetof(Recipe, defines), offsetof(Recipe, flags), offsetof(Recipe, libs),
+    offsetof(Recipe, pkg_config), offsetof(Recipe, depends), offsetof(Recipe, public_defines),
+    offsetof(Recipe, ldflags), offsetof(Recipe, resources), offsetof(Recipe, generate_lines),
+};
+static const size_t recipe_string_offsets[] = {
+    offsetof(Recipe, lang), offsetof(Recipe, edition), offsetof(Recipe, target_type),
+    offsetof(Recipe, subsystem), offsetof(Recipe, generate_file),
+};
+
+static const Array *array_field(const void *base, size_t offset) {
+    return (const Array *)((const char *)base + offset);
+}
+
+static Array *array_field_mut(void *base, size_t offset) {
+    return (Array *)((char *)base + offset);
+}
+
+static const String *string_field(const void *base, size_t offset) {
+    return (const String *)((const char *)base + offset);
+}
+
+static String *string_field_mut(void *base, size_t offset) {
+    return (String *)((char *)base + offset);
+}
+
 void cast_platform_init(PlatformConfig *platform) {
-    platform->sources = string_array_create();
-    platform->defines = string_array_create();
-    platform->public_defines = string_array_create();
-    platform->libs = string_array_create();
-    platform->pkg_config = string_array_create();
-    platform->flags = string_array_create();
-    platform->ldflags = string_array_create();
-    platform->include_dirs = string_array_create();
-    platform->generate_lines = string_array_create();
-    platform->resources = string_array_create();
+    for (size_t i = 0; i < sizeof(platform_array_offsets) / sizeof(platform_array_offsets[0]); i++) {
+        *array_field_mut(platform, platform_array_offsets[i]) = string_array_create();
+    }
     platform->subsystem = string_create(NULL);
-    platform->profile_debug_flags = string_array_create();
-    platform->profile_debug_ldflags = string_array_create();
-    platform->profile_release_flags = string_array_create();
-    platform->profile_release_ldflags = string_array_create();
 }
 
 void cast_platform_free(PlatformConfig *platform) {
-    string_array_free(&platform->sources);
-    string_array_free(&platform->defines);
-    string_array_free(&platform->public_defines);
-    string_array_free(&platform->libs);
-    string_array_free(&platform->pkg_config);
-    string_array_free(&platform->flags);
-    string_array_free(&platform->ldflags);
-    string_array_free(&platform->include_dirs);
-    string_array_free(&platform->generate_lines);
-    string_array_free(&platform->resources);
+    for (size_t i = 0; i < sizeof(platform_array_offsets) / sizeof(platform_array_offsets[0]); i++) {
+        string_array_free(array_field_mut(platform, platform_array_offsets[i]));
+    }
     string_free(&platform->subsystem);
-    string_array_free(&platform->profile_debug_flags);
-    string_array_free(&platform->profile_debug_ldflags);
-    string_array_free(&platform->profile_release_flags);
-    string_array_free(&platform->profile_release_ldflags);
 }
 
 bool cast_platform_is_empty(const PlatformConfig *platform) {
-    return platform->sources.len == 0 && platform->defines.len == 0 && platform->public_defines.len == 0 &&
-           platform->libs.len == 0 && platform->pkg_config.len == 0 && platform->flags.len == 0 &&
-           platform->ldflags.len == 0 && platform->include_dirs.len == 0 && platform->generate_lines.len == 0 &&
-           platform->resources.len == 0 && platform->subsystem.len == 0 &&
-           platform->profile_debug_flags.len == 0 && platform->profile_debug_ldflags.len == 0 &&
-           platform->profile_release_flags.len == 0 && platform->profile_release_ldflags.len == 0;
+    if (platform->subsystem.len != 0) return false;
+    for (size_t i = 0; i < sizeof(platform_array_offsets) / sizeof(platform_array_offsets[0]); i++) {
+        if (array_field(platform, platform_array_offsets[i])->len != 0) return false;
+    }
+    return true;
 }
 
 void recipe_init(Recipe *recipe) {
     recipe->present = false;
-    recipe->lang = string_create(NULL);
-    recipe->edition = string_create(NULL);
-    recipe->target_type = string_create(NULL);
-    recipe->sources = string_array_create();
-    recipe->exclude = string_array_create();
-    recipe->include_dirs = string_array_create();
-    recipe->defines = string_array_create();
-    recipe->flags = string_array_create();
-    recipe->libs = string_array_create();
-    recipe->pkg_config = string_array_create();
-    recipe->depends = string_array_create();
-    recipe->public_defines = string_array_create();
-    recipe->ldflags = string_array_create();
-    recipe->subsystem = string_create(NULL);
-    recipe->resources = string_array_create();
-    recipe->generate_file = string_create(NULL);
-    recipe->generate_lines = string_array_create();
+    for (size_t i = 0; i < sizeof(recipe_string_offsets) / sizeof(recipe_string_offsets[0]); i++) {
+        *string_field_mut(recipe, recipe_string_offsets[i]) = string_create(NULL);
+    }
+    for (size_t i = 0; i < sizeof(recipe_array_offsets) / sizeof(recipe_array_offsets[0]); i++) {
+        *array_field_mut(recipe, recipe_array_offsets[i]) = string_array_create();
+    }
     for (int i = 0; i < 3; i++) cast_platform_init(&recipe->platforms[i]);
 }
 
 void recipe_free(Recipe *recipe) {
-    string_free(&recipe->lang);
-    string_free(&recipe->edition);
-    string_free(&recipe->target_type);
-    string_array_free(&recipe->sources);
-    string_array_free(&recipe->exclude);
-    string_array_free(&recipe->include_dirs);
-    string_array_free(&recipe->defines);
-    string_array_free(&recipe->flags);
-    string_array_free(&recipe->libs);
-    string_array_free(&recipe->pkg_config);
-    string_array_free(&recipe->depends);
-    string_array_free(&recipe->public_defines);
-    string_array_free(&recipe->ldflags);
-    string_free(&recipe->subsystem);
-    string_array_free(&recipe->resources);
-    string_free(&recipe->generate_file);
-    string_array_free(&recipe->generate_lines);
+    for (size_t i = 0; i < sizeof(recipe_string_offsets) / sizeof(recipe_string_offsets[0]); i++) {
+        string_free(string_field_mut(recipe, recipe_string_offsets[i]));
+    }
+    for (size_t i = 0; i < sizeof(recipe_array_offsets) / sizeof(recipe_array_offsets[0]); i++) {
+        string_array_free(array_field_mut(recipe, recipe_array_offsets[i]));
+    }
     for (int i = 0; i < 3; i++) cast_platform_free(&recipe->platforms[i]);
 }
 
@@ -112,45 +106,25 @@ static void clone_string_array(const Array *src, Array *dst) {
 }
 
 static void platform_clone(const PlatformConfig *src, PlatformConfig *dst) {
-    clone_string_array(&src->sources, &dst->sources);
-    clone_string_array(&src->defines, &dst->defines);
-    clone_string_array(&src->public_defines, &dst->public_defines);
-    clone_string_array(&src->libs, &dst->libs);
-    clone_string_array(&src->pkg_config, &dst->pkg_config);
-    clone_string_array(&src->flags, &dst->flags);
-    clone_string_array(&src->ldflags, &dst->ldflags);
-    clone_string_array(&src->include_dirs, &dst->include_dirs);
-    clone_string_array(&src->generate_lines, &dst->generate_lines);
-    clone_string_array(&src->resources, &dst->resources);
+    for (size_t i = 0; i < sizeof(platform_array_offsets) / sizeof(platform_array_offsets[0]); i++) {
+        clone_string_array(array_field(src, platform_array_offsets[i]),
+                           array_field_mut(dst, platform_array_offsets[i]));
+    }
     dst->subsystem = string_clone(&src->subsystem);
-    clone_string_array(&src->profile_debug_flags, &dst->profile_debug_flags);
-    clone_string_array(&src->profile_debug_ldflags, &dst->profile_debug_ldflags);
-    clone_string_array(&src->profile_release_flags, &dst->profile_release_flags);
-    clone_string_array(&src->profile_release_ldflags, &dst->profile_release_ldflags);
 }
 
 void recipe_clone(const Recipe *src, Recipe *dst) {
     dst->present = src->present;
-    dst->lang = string_clone(&src->lang);
-    dst->edition = string_clone(&src->edition);
-    dst->target_type = string_clone(&src->target_type);
-    clone_string_array(&src->sources, &dst->sources);
-    clone_string_array(&src->exclude, &dst->exclude);
-    clone_string_array(&src->include_dirs, &dst->include_dirs);
-    clone_string_array(&src->defines, &dst->defines);
-    clone_string_array(&src->flags, &dst->flags);
-    clone_string_array(&src->libs, &dst->libs);
-    clone_string_array(&src->pkg_config, &dst->pkg_config);
-    clone_string_array(&src->depends, &dst->depends);
-    clone_string_array(&src->public_defines, &dst->public_defines);
-    clone_string_array(&src->ldflags, &dst->ldflags);
-    dst->subsystem = string_clone(&src->subsystem);
-    clone_string_array(&src->resources, &dst->resources);
-    dst->generate_file = string_clone(&src->generate_file);
-    clone_string_array(&src->generate_lines, &dst->generate_lines);
+    for (size_t i = 0; i < sizeof(recipe_string_offsets) / sizeof(recipe_string_offsets[0]); i++) {
+        *string_field_mut(dst, recipe_string_offsets[i]) =
+            string_clone(string_field(src, recipe_string_offsets[i]));
+    }
+    for (size_t i = 0; i < sizeof(recipe_array_offsets) / sizeof(recipe_array_offsets[0]); i++) {
+        clone_string_array(array_field(src, recipe_array_offsets[i]),
+                           array_field_mut(dst, recipe_array_offsets[i]));
+    }
     for (int i = 0; i < 3; i++) platform_clone(&src->platforms[i], &dst->platforms[i]);
 }
-
 
 const char *cast_toml_type_name(TomlType type) {
     switch (type) {

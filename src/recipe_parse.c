@@ -40,16 +40,12 @@ bool recipe_parse_section(const TomlSection *sec, const char *context, Recipe *o
         any = true;
         if (pair->type != specs[i].type) {
             string_append_fmt(out_error, "%s: line %d: key `%s` in %s must be %s", context, pair->line, specs[i].key, where.data, cast_toml_type_name(specs[i].type));
-            string_free(&where);
-            recipe_free(out_recipe);
-            return false;
+            goto fail;
         }
         if (specs[i].type == TOML_STRING) {
             if (pair->s_val[0] == '\0') {
                 string_append_fmt(out_error, "%s: line %d: key `%s` in %s must not be empty", context, pair->line, specs[i].key, where.data);
-                string_free(&where);
-                recipe_free(out_recipe);
-                return false;
+                goto fail;
             }
             char *field = (char *)out_recipe + specs[i].offset;
             String *dst;
@@ -64,34 +60,24 @@ bool recipe_parse_section(const TomlSection *sec, const char *context, Recipe *o
                 const char *entry = (const char *)array_get(&pair->a_val, j);
                 if (entry[0] == '\0') {
                     string_append_fmt(out_error, "%s: line %d: key `%s` in %s must not contain empty entries", context, pair->line, specs[i].key, where.data);
-                    string_free(&where);
-                    recipe_free(out_recipe);
-                    return false;
+                    goto fail;
                 }
                 if (strcmp(specs[i].key, "resources") == 0 && !cast_valid_resource_path(entry)) {
                     string_append_fmt(out_error, "%s: line %d: invalid `resources` entry `%s` in %s: expected a relative .rc path inside the dependency, without `..`", context, pair->line, entry, where.data);
-                    string_free(&where);
-                    recipe_free(out_recipe);
-                    return false;
+                    goto fail;
                 }
                 if (strcmp(specs[i].key, "pkg_config") == 0 && !cast_valid_pkg_config_entry(entry)) {
                     string_append_fmt(out_error, "%s: line %d: invalid `pkg_config` entry `%s` in %s: expected a package name, optionally followed by `|<install hint>`", context, pair->line, entry, where.data);
-                    string_free(&where);
-                    recipe_free(out_recipe);
-                    return false;
+                    goto fail;
                 }
                 if ((strcmp(specs[i].key, "sources") == 0 || strcmp(specs[i].key, "exclude") == 0 ||
                      strcmp(specs[i].key, "include_dirs") == 0) && !cast_recipe_relative_path(entry)) {
                     string_append_fmt(out_error, "%s: line %d: invalid `%s` entry `%s` in %s: expected a relative path inside the dependency, without `..`", context, pair->line, specs[i].key, entry, where.data);
-                    string_free(&where);
-                    recipe_free(out_recipe);
-                    return false;
+                    goto fail;
                 }
                 if ((strcmp(specs[i].key, "defines") == 0 || strcmp(specs[i].key, "public_defines") == 0) && entry[0] == '-') {
                     string_append_fmt(out_error, "%s: line %d: invalid `defines` entry `%s` in %s: write the macro without `-D`", context, pair->line, entry, where.data);
-                    string_free(&where);
-                    recipe_free(out_recipe);
-                    return false;
+                    goto fail;
                 }
                 if (strcmp(specs[i].key, "depends") == 0) {
                     bool valid_name = true;
@@ -100,9 +86,7 @@ bool recipe_parse_section(const TomlSection *sec, const char *context, Recipe *o
                     }
                     if (!valid_name || string_array_contains(dst, entry)) {
                         string_append_fmt(out_error, "%s: line %d: invalid `depends` entry `%s` in %s: expected a unique package name", context, pair->line, entry, where.data);
-                        string_free(&where);
-                        recipe_free(out_recipe);
-                        return false;
+                        goto fail;
                     }
                 }
                 string_array_push(dst, entry);
@@ -118,42 +102,39 @@ bool recipe_parse_section(const TomlSection *sec, const char *context, Recipe *o
     for (size_t i = 0; i < sizeof(required) / sizeof(required[0]); i++) {
         if (!toml_find_pair(sec, required[i])) {
             string_append_fmt(out_error, "%s: line %d: partial recipe in %s: key `%s` is required when any recipe field is present", context, sec->line, where.data, required[i]);
-            string_free(&where);
-            recipe_free(out_recipe);
-            return false;
+            goto fail;
         }
     }
     const TomlPair *sources_pair = toml_find_pair(sec, "sources");
     const TomlPair *exclude_pair = toml_find_pair(sec, "exclude");
     if (sources_pair && exclude_pair) {
         string_append_fmt(out_error, "%s: line %d: `sources` and `exclude` in %s cannot be used together, an exact source list needs no exclude", context, exclude_pair->line, where.data);
-        string_free(&where);
-        recipe_free(out_recipe);
-        return false;
+        goto fail;
     }
     static const char *const nonempty[] = { "sources", "exclude", "depends" };
     for (size_t i = 0; i < sizeof(nonempty) / sizeof(nonempty[0]); i++) {
         const TomlPair *pair = toml_find_pair(sec, nonempty[i]);
         if (pair && pair->a_val.len == 0) {
             string_append_fmt(out_error, "%s: line %d: `%s` in %s must not be empty", context, pair->line, nonempty[i], where.data);
-            string_free(&where);
-            recipe_free(out_recipe);
-            return false;
+            goto fail;
         }
     }
     const TomlPair *subsystem_pair = toml_find_pair(sec, "subsystem");
     if (subsystem_pair && !cast_valid_subsystem(subsystem_pair->s_val)) {
         string_append_fmt(out_error, "%s: line %d: key `subsystem` in %s must be \"gui\" or \"console\", got \"%s\"", context, subsystem_pair->line, where.data, subsystem_pair->s_val);
-        string_free(&where);
-        recipe_free(out_recipe);
-        return false;
+        goto fail;
     }
     bool ok = cast_valid_lang_edition_target(out_recipe->lang.data, out_recipe->edition.data, out_recipe->target_type.data,
                                         context, toml_require_pair(sec, "lang")->line, toml_require_pair(sec, "edition")->line,
                                         toml_require_pair(sec, "target_type")->line, where.data, out_error);
+    if (ok) {
+        string_free(&where);
+        return true;
+    }
+fail:
     string_free(&where);
-    if (!ok) recipe_free(out_recipe);
-    return ok;
+    recipe_free(out_recipe);
+    return false;
 }
 
 static bool parse_append_array(const TomlSection *sec, const TomlPair *pair, const char *context, Array *dst, bool relative_paths, bool defines, String *out_error) {
