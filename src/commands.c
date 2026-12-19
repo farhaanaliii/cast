@@ -500,7 +500,7 @@ bool cmd_fmt(bool check_only) {
 
     Array files;
     String err = string_create(NULL);
-    if (!sources_resolve(&manifest, cwd.data, &files, &err)) {
+    if (!sources_resolve(&manifest, cwd.data, false, &files, &err)) {
         fprintf(stderr, "error: %s\n", err.data);
         string_free(&err);
         string_array_free(&files);
@@ -597,7 +597,7 @@ bool cmd_info(bool json) {
     fs_path_join(cwd.data, manifest.build.src_dir.data, &src_dir);
 
     Array source_files;
-    if (!sources_resolve(&manifest, cwd.data, &source_files, &err)) {
+    if (!sources_resolve(&manifest, cwd.data, false, &source_files, &err)) {
         fprintf(stderr, "error: %s\n", err.data);
         string_array_free(&source_files);
         compiler_free(&compiler);

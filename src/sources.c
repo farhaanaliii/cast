@@ -64,7 +64,7 @@ static bool normalize_entries(const Array *entries, const char *key, Array *out,
     return true;
 }
 
-static bool resolve_exact(const Manifest *manifest, const char *project_dir, Array *out_sources, String *out_error) {
+static bool resolve_exact(const Manifest *manifest, const char *project_dir, bool release, Array *out_sources, String *out_error) {
     Array entries = string_array_create();
     if (!normalize_entries(&manifest->build.sources, "sources", &entries, out_error)) {
         string_array_free(&entries);
@@ -77,9 +77,33 @@ static bool resolve_exact(const Manifest *manifest, const char *project_dir, Arr
             string_array_free(&entries);
             return false;
         }
+        String generated = string_create(NULL);
+        bool is_generated = manifest->build.generate_file.len > 0 &&
+            normalize_relative(manifest->build.generate_file.data, &generated) &&
+            strcmp(generated.data, rel) == 0;
+        string_free(&generated);
         String full = string_create(NULL);
         fs_path_join(project_dir, rel, &full);
-        if (!fs_is_file(full.data)) {
+        if (is_generated && fs_is_file(full.data)) {
+            string_append_fmt(out_error, "generated source `%s` listed in [build] `sources` also exists in the tree, refusing to shadow it", rel);
+            string_free(&full);
+            string_array_free(&entries);
+            return false;
+        }
+        if (is_generated) {
+            String generated_dir = string_create(NULL);
+            fs_path_join(project_dir, manifest->build.target_dir.data, &generated_dir);
+            String profile_dir = string_create(NULL);
+            fs_path_join(generated_dir.data, release ? "release" : "debug", &profile_dir);
+            String generated_root = string_create(NULL);
+            fs_path_join(profile_dir.data, "generated", &generated_root);
+            string_free(&full);
+            full = string_create(NULL);
+            fs_path_join(generated_root.data, rel, &full);
+            string_free(&generated_dir);
+            string_free(&profile_dir);
+            string_free(&generated_root);
+        } else if (!fs_is_file(full.data)) {
             string_append_fmt(out_error, "source file `%s` listed in [build] `sources` does not exist", rel);
             string_free(&full);
             string_array_free(&entries);
@@ -168,10 +192,10 @@ static bool resolve_discovery(const Manifest *manifest, const char *project_dir,
     return true;
 }
 
-bool sources_resolve(const Manifest *manifest, const char *project_dir, Array *out_sources, String *out_error) {
+bool sources_resolve(const Manifest *manifest, const char *project_dir, bool release, Array *out_sources, String *out_error) {
     *out_sources = string_array_create();
     bool ok = manifest->build.sources.len > 0
-        ? resolve_exact(manifest, project_dir, out_sources, out_error)
+        ? resolve_exact(manifest, project_dir, release, out_sources, out_error)
         : resolve_discovery(manifest, project_dir, out_sources, out_error);
     if (!ok) {
         string_array_free(out_sources);

@@ -554,6 +554,30 @@ generate_lines = ["#define HAVE_WINSOCK2_H 1"]
 The file name must be a safe relative path. Platform `generate_lines` append
 after the base lines and need a generate section.
 
+A generated file that is itself a C or C++ source compiles when `sources`
+names it. That is the single-header shape: the recipe generates the one
+implementation translation unit, and consumers only include the header.
+
+```toml
+[dependencies.stb]
+git = "https://github.com/nothings/stb"
+rev = "<full commit hash>"
+lang = "c"
+edition = "c99"
+target_type = "staticlib"
+sources = ["stb.c"]
+include_dirs = ["."]
+libs = ["m"]
+
+[dependencies.stb.generate]
+file = "stb.c"
+lines = ["#define STB_IMAGE_IMPLEMENTATION", "#include \"stb_image.h\""]
+```
+
+The generated source resolves under `target/<profile>/generated/`, never in
+the checkout. If the checkout also contains a file at that path, the build
+fails plain instead of shadowing it.
+
 </details>
 
 <details>

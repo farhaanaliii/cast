@@ -1043,6 +1043,31 @@ else
     fail "unchanged generated file does not force recompile"
 fi
 
+# Single-header recipe: the generated file is the implementation source
+mkdir -p "$work/singlelib-src"
+printf '#pragma once\nint single_value(void);\n#ifdef SINGLE_IMPLEMENTATION\nint single_value(void) { return 7; }\n#endif\n' > "$work/singlelib-src/single.h"
+git init -q "$work/singlelib-src"
+git_fixture_commit "$work/singlelib-src" "single v1"
+git -C "$work/singlelib-src" tag v1.0.0
+git clone -q --bare "$work/singlelib-src" "$work/singlelib.git"
+"$cast_bin" new singleapp --c >"$log" 2>&1
+printf '#include <stdio.h>\n#include "single.h"\nint main(void) { printf("single=%%d\\n", single_value()); return 0; }\n' > "$work/singleapp/src/main.c"
+printf '\n[dependencies.singlelib]\ngit = "%s"\ntag = "v1.0.0"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["single.c"]\ninclude_dirs = ["."]\n\n[dependencies.singlelib.generate]\nfile = "single.c"\nlines = ["#define SINGLE_IMPLEMENTATION", "#include \\"single.h\\""]\n' "$(winpath "$work/singlelib.git")" >> "$work/singleapp/Cast.toml"
+check_output_contains "single-header generated source builds and runs" "single=7" sh -c "cd '$work/singleapp' && CAST_HOME='$reg_home' '$cast_bin' run"
+check_output_contains "single-header generated source checks" "checked" sh -c "cd '$work/singleapp' && CAST_HOME='$reg_home' '$cast_bin' check"
+printf 'int shadowed(void) { return 0; }\n' > "$work/singlelib-src/single.c"
+git_fixture_commit "$work/singlelib-src" "shadow"
+git -C "$work/singlelib-src" tag v1.1.0
+git -C "$work/singlelib-src" push -q "$work/singlelib.git" HEAD v1.1.0
+sed -i.bak 's/tag = "v1.0.0"/tag = "v1.1.0"/' "$work/singleapp/Cast.toml" && rm -f "$work/singleapp/Cast.toml.bak" "$work/singleapp/Cast.lock"
+if (cd "$work/singleapp" && CAST_HOME="$reg_home" "$cast_bin" build) >"$log" 2>&1; then
+    fail "generated source shadowing a tree file rejected (expected failure, got success)"
+elif grep -q "refusing to shadow" "$log"; then
+    pass "generated source shadowing a tree file rejected"
+else
+    fail "generated source shadowing a tree file rejected"
+fi
+
 # Strict recipe subsection rules
 depstrict_manifest '[dependencies.foo]
 git = "https://example.invalid/foo"

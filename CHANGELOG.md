@@ -9,6 +9,12 @@ and Cast follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- A recipe generated file that is a C or C++ source compiles when `sources`
+  names it, which gives single-header libraries their implementation
+  translation unit inside the recipe. The generated source lives under
+  `target/<profile>/generated/` and a checkout file at the same path fails
+  plain instead of being shadowed.
+
 - Registry index entries set `tag`, `rev`, or both. A rev-only entry pins a
   full commit hash and resolves with no tag upstream, locking the rev with
   no tag line. A tag-only entry locks the rev its tag resolves to. Both

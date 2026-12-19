@@ -475,18 +475,11 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
                  b->manifest->package.version.data,
                  b->project_dir);
 
-    Array sources;
-    if (!sources_resolve(b->manifest, b->project_dir, &sources, out_error)) {
-        string_array_free(&sources);
-        return false;
-    }
-
     const char *target = b->manifest->build.target_dir.data;
     if (!target || *target == '\0' || strcmp(target, ".") == 0 ||
         strcmp(target, "/") == 0 || strstr(target, "..") != NULL ||
         target[0] == '/' || target[0] == '\\') {
         string_append_fmt(out_error, "invalid or unsafe target directory `%s`", target ? target : "");
-        string_array_free(&sources);
         return false;
     }
 
@@ -504,7 +497,6 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
         string_free(&target_dir);
         string_free(&out_dir);
         string_free(&deps_dir);
-        string_array_free(&sources);
         return false;
     }
 
@@ -512,7 +504,15 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
         string_free(&target_dir);
         string_free(&out_dir);
         string_free(&deps_dir);
+        return false;
+    }
+
+    Array sources;
+    if (!sources_resolve(b->manifest, b->project_dir, b->release, &sources, out_error)) {
         string_array_free(&sources);
+        string_free(&target_dir);
+        string_free(&out_dir);
+        string_free(&deps_dir);
         return false;
     }
 
@@ -757,13 +757,10 @@ bool builder_check(const Builder *b, String *out_error) {
                  b->manifest->package.version.data,
                  b->project_dir);
 
-    Array sources;
-    if (!sources_resolve(b->manifest, b->project_dir, &sources, out_error)) {
-        string_array_free(&sources);
-        return false;
-    }
+    if (!write_generated_file(b, out_error)) return false;
 
-    if (!write_generated_file(b, out_error)) {
+    Array sources;
+    if (!sources_resolve(b->manifest, b->project_dir, b->release, &sources, out_error)) {
         string_array_free(&sources);
         return false;
     }
