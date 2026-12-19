@@ -220,6 +220,71 @@ static void test_relative_path(void) {
     CHECK(relative_is("//server/share/proj", "//server/other/proj/src/main.c", "//server/other/proj/src/main.c"), "relative unc other share unchanged");
 }
 
+static void test_mkdir_p(void) {
+    /* Root prefixes mkdir -p must never create. The first case is
+     * the reported bug: "C:\Users\ifarh/.cast" truncated at the
+     * first separator tried to create "C:" itself. */
+    CHECK(fs_path_root_prefix_len("C:\\Users\\ifarh/.cast") == 3, "mkdir prefix drive backslash mixed");
+    CHECK(fs_path_root_prefix_len("C:/Users/ifarh/.cast") == 3, "mkdir prefix drive slash");
+    CHECK(fs_path_root_prefix_len("C:foo\\bar") == 2, "mkdir prefix drive relative");
+    CHECK(fs_path_root_prefix_len("C:") == 2, "mkdir prefix drive only");
+    CHECK(fs_path_root_prefix_len("\\foo\\bar") == 1, "mkdir prefix rooted backslash");
+    CHECK(fs_path_root_prefix_len("/foo/bar") == 1, "mkdir prefix rooted slash");
+    CHECK(fs_path_root_prefix_len("\\\\server\\share\\dir") == 14, "mkdir prefix unc");
+    CHECK(fs_path_root_prefix_len("//server/share/dir") == 14, "mkdir prefix unc slashes");
+    CHECK(fs_path_root_prefix_len("\\\\?\\C:\\dir") == 7, "mkdir prefix extended drive");
+    CHECK(fs_path_root_prefix_len("\\\\?\\UNC\\server\\share\\dir") == 20, "mkdir prefix extended unc");
+    CHECK(fs_path_root_prefix_len("\\\\?\\Volume{1234}\\dir") == 16, "mkdir prefix extended volume");
+    CHECK(fs_path_root_prefix_len("a/b") == 0, "mkdir prefix relative");
+    CHECK(fs_path_root_prefix_len("./a") == 0, "mkdir prefix dot relative");
+    CHECK(fs_path_root_prefix_len("\\\\server") == strlen("\\\\server"), "mkdir prefix incomplete unc is whole path");
+
+    const char *tree = "cast-unit-mkdir";
+    fs_remove_all(tree);
+    String err = string_create(NULL);
+    CHECK(fs_mkdir_p_error("cast-unit-mkdir/a/b/", &err), "mkdir nested trailing slash");
+    CHECK(fs_is_dir("cast-unit-mkdir/a/b"), "mkdir nested exists");
+    CHECK(fs_mkdir_p("cast-unit-mkdir/a/b"), "mkdir idempotent");
+    CHECK(fs_mkdir_p("/"), "mkdir root slash ok");
+    string_clear(&err);
+    CHECK(!fs_mkdir_p_error("\\\\server", &err), "mkdir incomplete unc rejected");
+    CHECK(strstr(err.data, "incomplete UNC") != NULL, "mkdir incomplete unc reason");
+    CHECK(fs_write_file("cast-unit-mkdir/file", "x\n"), "mkdir file fixture");
+    string_clear(&err);
+    CHECK(!fs_mkdir_p_error("cast-unit-mkdir/file/sub", &err), "mkdir under file rejected");
+    CHECK(strstr(err.data, "not a directory") != NULL, "mkdir under file reason");
+    string_free(&err);
+    fs_remove_all(tree);
+
+    /* Lock directory creation creates missing parents. */
+    fs_remove_all("cast-unit-lock");
+    FsLock lock;
+    String lock_err = string_create(NULL);
+    bool locked = fs_lock_acquire("cast-unit-lock/a/b/.cast.lock", &lock, &lock_err);
+    CHECK(locked, "lock creates parent directories");
+    if (locked) fs_lock_release(&lock);
+    string_free(&lock_err);
+    fs_remove_all("cast-unit-lock");
+
+#ifdef _WIN32
+    /* Exact reported shape: USERPROFILE with backslashes joined to
+     * ".cast" with a forward slash. */
+    const char *profile = getenv("USERPROFILE");
+    if (profile && profile[0]) {
+        String home = string_create(NULL);
+        fs_path_join(profile, ".cast-unit-test", &home);
+        String win_err = string_create(NULL);
+        bool ok = fs_mkdir_p_error(home.data, &win_err);
+        if (!ok) fprintf(stderr, "  mkdir %s: %s\n", home.data, win_err.data);
+        CHECK(ok, "mkdir windows profile mixed slash");
+        CHECK(fs_is_dir(home.data), "mkdir windows profile exists");
+        fs_remove_all(home.data);
+        string_free(&win_err);
+        string_free(&home);
+    }
+#endif
+}
+
 int main(void) {
     test_toml();
     test_depfile();
@@ -229,6 +294,7 @@ int main(void) {
     test_compiler_env();
     test_atomic_write();
     test_relative_path();
+    test_mkdir_p();
     printf("unit: %d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

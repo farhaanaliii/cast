@@ -31,6 +31,13 @@ and Cast follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   an entry with neither, a short rev, or a tag or rev missing upstream
   fails plain.
 
+### Fixed
+
+- Directory creation on Windows no longer tries to create the drive,
+  UNC share, or extended-length root of a path, so a mixed-separator
+  cache path like `C:\Users\<user>/.cast` creates correctly. Create
+  failures now name the component and the OS reason.
+
 ## [0.1.0-beta.1] - 2026-12-19
 
 The first public beta release of Cast, a Cargo-inspired build tool for C and

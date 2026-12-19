@@ -155,11 +155,14 @@ static bool ensure_parent(const char *path, String *out_error) {
     if (cut && cut != parent.data) {
         *cut = 0;
         parent.len = strlen(parent.data);
-        if (!fs_mkdir_p(parent.data)) {
-            string_append_fmt(out_error, "could not create cache directory `%s`", parent.data);
+        String reason = string_create(NULL);
+        if (!fs_mkdir_p_error(parent.data, &reason)) {
+            string_append_fmt(out_error, "could not create cache directory %s", reason.data);
+            string_free(&reason);
             string_free(&parent);
             return false;
         }
+        string_free(&reason);
     }
     string_free(&parent);
     return true;

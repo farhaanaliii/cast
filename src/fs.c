@@ -47,50 +47,184 @@ bool fs_is_file(const char *path) {
 #endif
 #endif
 
-bool fs_mkdir_p(const char *path) {
-    if (!path || *path == '\0') return true;
-    if (fs_exists(path)) return fs_is_dir(path);
+static bool path_is_sep(char c) {
+    return c == '/' || c == '\\';
+}
 
-    char *temp = strdup(path);
-    if (!temp) return false;
-    size_t len = strlen(temp);
+static size_t path_component_end(const char *path, size_t start) {
+    size_t i = start;
+    while (path[i] && !path_is_sep(path[i])) i++;
+    return i;
+}
 
-    if (len > 0 && (temp[len - 1] == '/' || temp[len - 1] == '\\')) {
-        temp[len - 1] = '\0';
+static bool path_starts_unc_keyword(const char *path, size_t start) {
+    if (strlen(path) < start + 4) return false;
+    return (path[start] == 'U' || path[start] == 'u') &&
+           (path[start + 1] == 'N' || path[start + 1] == 'n') &&
+           (path[start + 2] == 'C' || path[start + 2] == 'c') &&
+           path_is_sep(path[start + 3]);
+}
+
+/* Length of the root prefix mkdir -p must never try to create:
+ * "/", "C:" / "C:\", "\\server\share", and the extended-length
+ * forms "\\?\C:\" and "\\?\UNC\server\share". An incomplete UNC
+ * path (no share) returns its whole length. */
+static size_t root_prefix_len(const char *path, bool *out_complete) {
+    *out_complete = true;
+    if (!path || path[0] == '\0') return 0;
+    size_t len = strlen(path);
+
+    if (path_is_sep(path[0]) && path_is_sep(path[1])) {
+        size_t start = 2;
+        if ((path[2] == '?' || path[2] == '.') && path_is_sep(path[3])) {
+            /* Extended-length or device namespace: the root is
+             * whatever follows the "\\?\" / "\\.\" prefix. */
+            start = 4;
+            if (path_starts_unc_keyword(path, start)) {
+                start += 4;
+            } else if (start + 1 < len && isalpha((unsigned char)path[start]) && path[start + 1] == ':') {
+                size_t root = start + 2;
+                if (path_is_sep(path[root])) root++;
+                return root;
+            } else {
+                /* e.g. "\\?\Volume{...}\dir": the volume component
+                 * is the root. */
+                size_t root = path_component_end(path, start);
+                if (root == start) *out_complete = false;
+                return root == start ? len : root;
+            }
+        }
+        /* UNC: server and share together form the root. */
+        size_t server_end = path_component_end(path, start);
+        if (server_end == start || server_end >= len) {
+            *out_complete = false;
+            return len;
+        }
+        size_t share_end = path_component_end(path, server_end + 1);
+        if (share_end == server_end + 1) {
+            *out_complete = false;
+            return len;
+        }
+        return share_end;
     }
 
-    for (char *p = temp + 1; *p; p++) {
-        if (*p == '/' || *p == '\\') {
-            char sep = *p;
-            *p = '\0';
-            if (!fs_exists(temp)) {
+    if (isalpha((unsigned char)path[0]) && path[1] == ':') {
+        /* "C:dir" is drive-relative, "C:\dir" drive-absolute;
+         * neither may create the drive itself. */
+        return path_is_sep(path[2]) ? 3 : 2;
+    }
+    if (path_is_sep(path[0])) return 1;
+    return 0;
+}
+
+size_t fs_path_root_prefix_len(const char *path) {
+    bool complete = false;
+    return root_prefix_len(path, &complete);
+}
+
+static void mkdir_error(String *out_error, const char *path, const char *reason) {
+    if (out_error) string_append_fmt(out_error, "`%s`: %s", path, reason);
+}
+
+static bool mkdir_one(const char *path, String *out_error) {
+    if (fs_is_dir(path)) return true;
+    if (fs_exists(path)) {
+        mkdir_error(out_error, path, "exists but is not a directory");
+        return false;
+    }
 #ifdef _WIN32
-                if (mkdir(temp) != 0 && errno != EEXIST) {
-                    free(temp);
-                    return false;
-                }
+    if (CreateDirectoryA(path, NULL)) return true;
+    DWORD code = GetLastError();
+    if (code == ERROR_ALREADY_EXISTS && fs_is_dir(path)) return true;
+    char *message = NULL;
+    DWORD written = FormatMessageA(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM |
+                                       FORMAT_MESSAGE_IGNORE_INSERTS,
+                                   NULL, code, 0, (LPSTR)&message, 0, NULL);
+    if (written > 0 && message) {
+        while (written > 0 && (message[written - 1] == '\r' || message[written - 1] == '\n' ||
+                               message[written - 1] == ' ' || message[written - 1] == '.')) {
+            message[--written] = '\0';
+        }
+        if (out_error) string_append_fmt(out_error, "`%s`: %s (error %lu)", path, message, (unsigned long)code);
+        LocalFree(message);
+    } else if (out_error) {
+        string_append_fmt(out_error, "`%s`: Windows error %lu", path, (unsigned long)code);
+    }
+    return false;
 #else
-                if (mkdir(temp, 0755) != 0 && errno != EEXIST) {
-                    free(temp);
-                    return false;
-                }
+    if (mkdir(path, 0755) == 0) return true;
+    int code = errno;
+    if (code == EEXIST && fs_is_dir(path)) return true;
+    if (out_error) string_append_fmt(out_error, "`%s`: %s", path, strerror(code));
+    return false;
 #endif
-            }
-            *p = sep;
+}
+
+bool fs_mkdir_p_error(const char *path, String *out_error) {
+    if (!path || path[0] == '\0') return true;
+
+    char *temp = strdup(path);
+    if (!temp) {
+        mkdir_error(out_error, path, "out of memory");
+        return false;
+    }
+#ifdef _WIN32
+    /* Extended-length paths reject forward slashes, and mixed
+     * separators like "C:\Users\ifarh/.cast" must reach
+     * CreateDirectoryA in one form. */
+    for (char *p = temp; *p; p++) {
+        if (*p == '/') *p = '\\';
+    }
+#endif
+    size_t len = strlen(temp);
+    bool root_complete = false;
+    size_t prefix = root_prefix_len(temp, &root_complete);
+    while (len > prefix && path_is_sep(temp[len - 1])) {
+        temp[--len] = '\0';
+    }
+
+    if (len <= prefix) {
+        /* Root only (drive, share, "/"): it either is a directory
+         * already or cannot be created. "C:" and "\\?\C:" only
+         * stat as directories with a trailing separator. */
+        bool ok = root_complete && fs_is_dir(temp);
+        if (!ok && root_complete) {
+            String rooted = string_create(temp);
+            string_append_char(&rooted, '\\');
+            ok = fs_is_dir(rooted.data);
+            string_free(&rooted);
+        }
+        if (!ok) {
+            mkdir_error(out_error, path, root_complete
+                ? "root directory does not exist or is not a directory"
+                : "incomplete UNC path, expected \\\\server\\share");
+        }
+        free(temp);
+        return ok;
+    }
+
+    for (size_t i = prefix; i < len; i++) {
+        if (!path_is_sep(temp[i])) continue;
+        size_t end = i;
+        while (end > prefix && path_is_sep(temp[end - 1])) end--;
+        if (end <= prefix) continue;
+        char sep = temp[end];
+        temp[end] = '\0';
+        bool ok = mkdir_one(temp, out_error);
+        temp[end] = sep;
+        if (!ok) {
+            free(temp);
+            return false;
         }
     }
 
-    bool res = true;
-    if (!fs_exists(temp)) {
-#ifdef _WIN32
-        if (mkdir(temp) != 0 && errno != EEXIST) res = false;
-#else
-        if (mkdir(temp, 0755) != 0 && errno != EEXIST) res = false;
-#endif
-    }
-
+    bool ok = mkdir_one(temp, out_error);
     free(temp);
-    return res;
+    return ok;
+}
+
+bool fs_mkdir_p(const char *path) {
+    return fs_mkdir_p_error(path, NULL);
 }
 
 bool fs_remove_all(const char *path) {
@@ -298,12 +432,15 @@ bool fs_lock_acquire(const char *lock_path, FsLock *out_lock, String *out_error)
     if (cut && cut != parent.data) {
         *cut = '\0';
         parent.len = strlen(parent.data);
-        if (!fs_mkdir_p(parent.data)) {
-            string_append_fmt(out_error, "could not create lock directory `%s`", parent.data);
+        String reason = string_create(NULL);
+        if (!fs_mkdir_p_error(parent.data, &reason)) {
+            string_append_fmt(out_error, "could not create lock directory %s", reason.data);
+            string_free(&reason);
             string_free(&parent);
             string_free(&out_lock->path);
             return false;
         }
+        string_free(&reason);
     }
     string_free(&parent);
 #ifdef _WIN32

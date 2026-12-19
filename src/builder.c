@@ -245,7 +245,11 @@ static bool write_generated_file(const Builder *b, String *out_error) {
     char *backslash = strrchr(parent.data, '\\');
     if (backslash && (!slash || backslash > slash)) slash = backslash;
     if (slash) *slash = '\0';
-    bool ok = fs_mkdir_p(parent.data);
+    String reason = string_create(NULL);
+    bool dir_ok = fs_mkdir_p_error(parent.data, &reason);
+    bool ok = dir_ok;
+    if (!ok) string_append_fmt(out_error, "could not create generated directory %s", reason.data);
+    string_free(&reason);
     if (ok) {
         String content = string_create(NULL);
         for (size_t i = 0; i < b->manifest->build.generate_lines.len; i++) {
@@ -260,7 +264,7 @@ static bool write_generated_file(const Builder *b, String *out_error) {
         ok = same || fs_write_file(path.data, content.data);
         string_free(&content);
     }
-    if (!ok) {
+    if (!ok && dir_ok) {
         string_append_fmt(out_error, "could not write generated file `%s`", path.data);
     }
     string_free(&dir);
@@ -442,13 +446,16 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
     String deps_dir = string_create(NULL);
     fs_path_join(out_dir.data, "deps", &deps_dir);
 
-    if (!fs_mkdir_p(deps_dir.data)) {
-        string_append_fmt(out_error, "failed to create build dir `%s`", deps_dir.data);
+    String reason = string_create(NULL);
+    if (!fs_mkdir_p_error(deps_dir.data, &reason)) {
+        string_append_fmt(out_error, "failed to create build dir %s", reason.data);
+        string_free(&reason);
         string_free(&target_dir);
         string_free(&out_dir);
         string_free(&deps_dir);
         return false;
     }
+    string_free(&reason);
 
     if (!write_generated_file(b, out_error)) {
         string_free(&target_dir);
@@ -831,11 +838,14 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
     String out_dir = string_create(NULL);
     fs_path_join(target_dir.data, b->release ? "release" : "debug", &out_dir);
     string_free(&target_dir);
-    if (!fs_mkdir_p(out_dir.data)) {
-        string_append_fmt(out_error, "failed to create build dir `%s`", out_dir.data);
+    String reason = string_create(NULL);
+    if (!fs_mkdir_p_error(out_dir.data, &reason)) {
+        string_append_fmt(out_error, "failed to create build dir %s", reason.data);
+        string_free(&reason);
         string_free(&out_dir);
         return false;
     }
+    string_free(&reason);
     String lock_path = string_create(NULL);
     fs_path_join(out_dir.data, ".cast-build.lock", &lock_path);
     string_free(&out_dir);

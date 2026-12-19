@@ -11,6 +11,10 @@ bool fs_exists(const char *path);
 bool fs_is_dir(const char *path);
 bool fs_is_file(const char *path);
 bool fs_mkdir_p(const char *path);
+/* mkdir -p that never creates a root prefix (drive, UNC share, or
+ * extended-length root) and appends the OS reason to out_error. */
+bool fs_mkdir_p_error(const char *path, String *out_error);
+size_t fs_path_root_prefix_len(const char *path);
 bool fs_remove_all(const char *path);
 bool fs_read_file(const char *path, String *out_content);
 /* Atomic write: content lands in a temp file in the same directory,
