@@ -31,7 +31,7 @@ and Cast follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   an entry with neither, a short rev, or a tag or rev missing upstream
   fails plain.
 
-## [0.1.0-beta.1]
+## [0.1.0-beta.1] - 2026-12-19
 
 The first public beta release of Cast, a Cargo-inspired build tool for C and
 C++.
