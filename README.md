@@ -219,7 +219,7 @@ mylib = "../mylib"
 
 | Key | Type | Default when omitted | Meaning |
 | --- | --- | --- | --- |
-| `compiler` | string | `"auto"` | Compiler to use, or `"auto"` to detect `g++` / `clang++` / `gcc` / `clang`. |
+| `compiler` | string | `"auto"` | Compiler to use. `"auto"` falls back to the `CC` / `CXX` environment variable, then detects `g++` / `clang++` / `c++` or `gcc` / `clang` / `cc`. Prefix commands such as `ccache gcc` work. MSVC `cl.exe` is not supported: Cast needs a GCC or Clang style compiler, such as MinGW gcc or clang on Windows. `AR` selects the archiver for static libraries. |
 | `flags` | array of strings | empty | Compile flags for every source. The scaffold writes a strict warning set. |
 | `cflags` | array of strings | empty | Extra flags for C sources only. |
 | `cxxflags` | array of strings | empty | Extra flags for C++ sources only. The scaffold writes `-Wold-style-cast`. |
@@ -500,7 +500,23 @@ header recompiles only its dependents. A build fingerprint covers the manifest,
 effective flags, compiler, profile, dependency data, and the resolved source
 list, so configuration changes recompile and relink instead of going stale.
 Object names are collision-free, and parallel jobs capture per-job output and
-report failures in source order.
+report failures in source order. Ctrl+C stops launching new jobs, terminates
+running compilers, removes partial objects, and exits with code 130.
+
+Concurrent Cast runs are safe: an OS lock serializes dependency cache
+mutation and builds of the same output directory, so two builds sharing one
+cache or one dependency checkout wait instead of corrupting each other.
+`Cast.lock`, the build fingerprint, generated files, and manifests are
+written atomically (temp file, flush, rename), so a crash never leaves a
+torn file.
+
+Shared libraries carry a soname on Linux and an install name on macOS, a
+Windows import library (`lib<name>.dll.a`) is generated next to the DLL, and
+a consumer executable gets an rpath to dependency artifact directories plus
+a copy of each shared library next to itself, so it runs without loader
+path setup. The Windows binary embeds a UTF-8 code page and long-path
+manifest, so unicode project paths and paths past `MAX_PATH` work where the
+system allows long paths.
 
 ## Advanced recipes
 

@@ -73,6 +73,21 @@ C++.
   with `uv run` or plain Python.
 - CI on Linux and Windows running a smoke test and a full black-box
   test matrix covering every command and feature, plus a release workflow.
+- Compiler selection through the manifest, `CC` / `CXX` (including prefix
+  commands such as `ccache gcc`), then auto-detection; `AR` for static
+  libraries. MSVC `cl.exe` is rejected with a plain message pointing at
+  MinGW gcc or clang.
+- Shared library linking: soname or install name, Windows import library,
+  rpath to dependency artifacts, and shared libraries copied next to the
+  consumer executable.
+- Concurrency and crash safety: OS locks around the dependency cache and
+  per-output-directory builds, atomic writes for `Cast.lock`, fingerprints,
+  generated files, and manifests, and Ctrl+C handling that terminates
+  parallel compilers and removes partial objects.
+- Unicode and long paths on Windows through an embedded UTF-8 code page and
+  long-path manifest.
+- Unit tests for the TOML, depfile, and version parsers and Windows argument
+  quoting, plus deterministic parser fuzzing in CI.
 
 [Unreleased]: https://github.com/farhaanaliii/cast/compare/v0.1.0-beta.1...HEAD
 [0.1.0-beta.1]: https://github.com/farhaanaliii/cast/releases/tag/v0.1.0-beta.1
