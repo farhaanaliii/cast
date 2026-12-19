@@ -1401,11 +1401,42 @@ case "$(uname -s)" in
         # first, then the plain form, and only skip when both are
         # refused by policy. The probe creates nothing, so the
         # init below runs exactly once, in whichever form worked.
-        win_long_dir="$(cygpath -w "$long_dir" | sed "s/'/''/g")"
-        case "$win_long_dir" in
-            \\\\*) win_long_ext="\\\\?\\UNC\\${win_long_dir#\\\\}" ;;
-            *) win_long_ext="\\\\?\\$win_long_dir" ;;
-        esac
+        # cygpath -w on a path over MAX_PATH already returns the
+        # extended-length form (\\?\D:\...), so strip any existing
+        # extended prefix before classifying: drive paths take
+        # \\?\D:\..., true UNC paths take \\?\UNC\server\share.
+        # The plain form is the stripped path. Both forms come
+        # back single-quote escaped for the PowerShell script.
+        win_long_paths() {
+            case "$1" in
+                '\\?\UNC\'*)
+                    win_plain="\\\\${1#'\\?\UNC\'}"
+                    win_ext="$1"
+                    ;;
+                '\\?\'*)
+                    win_plain="${1#'\\?\'}"
+                    win_ext="$1"
+                    ;;
+                '\\'*)
+                    win_plain="$1"
+                    win_ext="\\\\?\\UNC\\${1#'\\'}"
+                    ;;
+                [A-Za-z]:\\*)
+                    win_plain="$1"
+                    win_ext="\\\\?\\$1"
+                    ;;
+                *)
+                    win_plain="$1"
+                    win_ext="$1"
+                    ;;
+            esac
+            printf '%s\n%s\n' \
+                "$(printf '%s' "$win_plain" | sed "s/'/''/g")" \
+                "$(printf '%s' "$win_ext" | sed "s/'/''/g")"
+        }
+        win_long_raw="$(cygpath -w "$long_dir")"
+        win_long_dir="$(win_long_paths "$win_long_raw" | sed -n '1p')"
+        win_long_ext="$(win_long_paths "$win_long_raw" | sed -n '2p')"
         win_cast_bin="$(cygpath -w "$cast_bin" | sed "s/'/''/g")"
         long_ps_mode=ext
         long_ps() {
