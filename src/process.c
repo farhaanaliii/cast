@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include <signal.h>
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -16,6 +17,30 @@
 #include <poll.h>
 #include <errno.h>
 #include <time.h>
+#endif
+
+static volatile sig_atomic_t interrupted_signal = 0;
+
+bool process_interrupted(void) {
+    return interrupted_signal != 0;
+}
+
+int process_interrupt_exit_code(void) {
+    return interrupted_signal != 0 ? 128 + (int)interrupted_signal : 0;
+}
+
+#ifdef _WIN32
+static BOOL WINAPI console_ctrl_handler(DWORD ctrl_type) {
+    if (ctrl_type == CTRL_C_EVENT || ctrl_type == CTRL_BREAK_EVENT) {
+        interrupted_signal = SIGINT;
+        return TRUE;
+    }
+    return FALSE;
+}
+#else
+static void signal_handler(int sig) {
+    interrupted_signal = sig;
+}
 #endif
 
 ProcessJob process_job_create(const char *cmd_prog, const Array *args) {
@@ -146,6 +171,8 @@ static bool job_start(ProcessJob *job) {
     }
 
     if (pid == 0) {
+        signal(SIGINT, SIG_DFL);
+        signal(SIGTERM, SIG_DFL);
         close(stdout_pipe[0]);
         close(stderr_pipe[0]);
         dup2(stdout_pipe[1], STDOUT_FILENO);
@@ -269,6 +296,20 @@ static bool job_check_finished(ProcessJob *job) {
     return true;
 }
 
+static void job_terminate(ProcessJob *job, bool force) {
+    if (!job->started || job->finished) return;
+#ifdef _WIN32
+    (void)force;
+    if (job->process_handle) {
+        TerminateProcess((HANDLE)job->process_handle, 130);
+    }
+#else
+    if (job->pid > 0) {
+        kill((pid_t)job->pid, force ? SIGKILL : SIGTERM);
+    }
+#endif
+}
+
 bool process_run_jobs(ProcessJob *jobs, size_t count, size_t max_parallel) {
     if (count == 0) return true;
     if (max_parallel == 0) max_parallel = 1;
@@ -277,8 +318,49 @@ bool process_run_jobs(ProcessJob *jobs, size_t count, size_t max_parallel) {
     size_t running = 0;
     size_t finished = 0;
     bool failed = false;
+    bool terminate_sent = false;
+    bool kill_sent = false;
+    long terminate_at_ms = 0;
+#ifdef _WIN32
+    SetConsoleCtrlHandler(console_ctrl_handler, TRUE);
+#else
+    struct sigaction action;
+    struct sigaction old_int;
+    struct sigaction old_term;
+    memset(&action, 0, sizeof(action));
+    action.sa_handler = signal_handler;
+    sigemptyset(&action.sa_mask);
+    sigaction(SIGINT, &action, &old_int);
+    sigaction(SIGTERM, &action, &old_term);
+#endif
 
     while (finished < count) {
+        if (process_interrupted() && !terminate_sent) {
+            failed = true;
+            terminate_sent = true;
+#ifdef _WIN32
+            terminate_at_ms = (long)GetTickCount64();
+#else
+            struct timespec now;
+            clock_gettime(CLOCK_MONOTONIC, &now);
+            terminate_at_ms = (long)now.tv_sec * 1000L + now.tv_nsec / 1000000L;
+#endif
+            for (size_t i = 0; i < count; i++) job_terminate(&jobs[i], false);
+        }
+        if (terminate_sent && !kill_sent && running > 0) {
+            long now_ms;
+#ifdef _WIN32
+            now_ms = (long)GetTickCount64();
+#else
+            struct timespec now;
+            clock_gettime(CLOCK_MONOTONIC, &now);
+            now_ms = (long)now.tv_sec * 1000L + now.tv_nsec / 1000000L;
+#endif
+            if (now_ms - terminate_at_ms > 2000) {
+                kill_sent = true;
+                for (size_t i = 0; i < count; i++) job_terminate(&jobs[i], true);
+            }
+        }
         while (!failed && next < count && running < max_parallel) {
             ProcessJob *job = &jobs[next];
             next++;
@@ -318,6 +400,18 @@ bool process_run_jobs(ProcessJob *jobs, size_t count, size_t max_parallel) {
         }
     }
 
+    for (size_t i = 0; i < count; i++) {
+        if (!jobs[i].started && !jobs[i].finished) {
+            jobs[i].finished = true;
+            jobs[i].result.exit_code = process_interrupted() ? process_interrupt_exit_code() : -1;
+        }
+    }
+#ifdef _WIN32
+    SetConsoleCtrlHandler(console_ctrl_handler, FALSE);
+#else
+    sigaction(SIGINT, &old_int, NULL);
+    sigaction(SIGTERM, &old_term, NULL);
+#endif
     return !failed && finished == count;
 }
 
@@ -357,6 +451,8 @@ int process_spawn_interactive(const char *cmd_prog, const Array *args) {
     if (pid < 0) return -1;
 
     if (pid == 0) {
+        signal(SIGINT, SIG_DFL);
+        signal(SIGTERM, SIG_DFL);
         size_t num_args = (args ? args->len : 0);
         char **argv = (char **)malloc((num_args + 2) * sizeof(char *));
         if (!argv) _exit(127);
@@ -371,8 +467,11 @@ int process_spawn_interactive(const char *cmd_prog, const Array *args) {
         _exit(127);
     }
 
+    void (*old_int)(int) = signal(SIGINT, SIG_IGN);
     int status = 0;
-    waitpid(pid, &status, 0);
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    }
+    signal(SIGINT, old_int);
 
     if (WIFEXITED(status)) return WEXITSTATUS(status);
     if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);

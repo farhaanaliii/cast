@@ -38,6 +38,11 @@ String process_format_cmd(const char *cmd_prog, const Array *args);
 ProcessJob process_job_create(const char *cmd_prog, const Array *args);
 void process_job_free(ProcessJob *job);
 bool process_run_jobs(ProcessJob *jobs, size_t count, size_t max_parallel);
+/* True after SIGINT/SIGTERM (or console Ctrl+C) interrupted a job
+ * pool. The pool stops launching, terminates running children, and
+ * reports their jobs as failed with exit code 130. */
+bool process_interrupted(void);
+int process_interrupt_exit_code(void);
 size_t process_default_jobs(void);
 
 #endif

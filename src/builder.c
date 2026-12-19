@@ -536,7 +536,19 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
         }
 
         bool compile_failed = first_failed_src != NULL || first_missing_depfile != NULL;
-        if (first_failed_src) {
+        if (compile_failed) {
+            /* Remove partial objects and depfiles from failed or
+             * interrupted jobs so the next build cannot trust them. */
+            for (size_t i = 0; i < task_count; i++) {
+                if (!jobs[i].finished || jobs[i].result.exit_code != 0) {
+                    fs_remove_file(tasks[i].obj.data);
+                    fs_remove_file(tasks[i].depfile.data);
+                }
+            }
+        }
+        if (process_interrupted()) {
+            string_append_str(out_error, "interrupted");
+        } else if (first_failed_src) {
             string_append_fmt(out_error, "could not compile `%s`", first_failed_src);
         } else if (first_missing_depfile) {
             string_append_fmt(out_error, "compiler did not write depfile `%s`", first_missing_depfile);
@@ -767,6 +779,11 @@ bool builder_check(const Builder *b, String *out_error) {
     }
     free(jobs);
 
+    if (process_interrupted()) {
+        string_append_str(out_error, "interrupted");
+        string_array_free(&sources);
+        return false;
+    }
     if (first_failed_src) {
         string_append_fmt(out_error, "checking `%s` failed", first_failed_src);
         string_array_free(&sources);

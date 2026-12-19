@@ -1,5 +1,6 @@
 #include "commands.h"
 #include "array.h"
+#include "process.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -257,7 +258,7 @@ static int parse_build_options(const char *cmd, int argc, char **argv, int start
     return 0;
 }
 
-int main(int argc, char **argv) {
+static int cast_main(int argc, char **argv) {
     if (argc < 2) {
         print_main_help();
         return 1;
@@ -452,4 +453,12 @@ int main(int argc, char **argv) {
 
     (void)fprintf(stderr, "error: unrecognized subcommand `%s`\n", cmd);
     return 1;
+}
+
+int main(int argc, char **argv) {
+    int code = cast_main(argc, argv);
+    if (code != 0 && process_interrupted()) {
+        return process_interrupt_exit_code();
+    }
+    return code;
 }
