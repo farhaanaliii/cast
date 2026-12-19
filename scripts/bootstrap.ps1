@@ -35,7 +35,7 @@ if ($Release) {
         "-fvisibility=hidden", "-flto",
         "-fno-strict-aliasing"
     )
-    $LinkFlags = @("-flto")
+    $LinkFlags = @("-flto=auto")
     $Out = "cast.exe"
 } else {
     $ProfileFlags = @(

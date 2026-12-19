@@ -76,12 +76,12 @@ if(CMAKE_BUILD_TYPE STREQUAL "Release")
             -Wl,-z,relro
             -Wl,-z,now
             -Wl,-z,noexecstack
-            -flto
+            -flto=auto
         )
     elseif(WIN32)
-        target_link_options(cast PRIVATE -flto -static -static-libgcc)
+        target_link_options(cast PRIVATE -flto=auto -static -static-libgcc)
     else()
-        target_link_options(cast PRIVATE -flto)
+        target_link_options(cast PRIVATE -flto=auto)
     endif()
 else()
     target_compile_options(cast PRIVATE

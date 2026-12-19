@@ -56,7 +56,7 @@ if [ "$RELEASE" -eq 1 ]; then
             -fvisibility=hidden -flto
             -fno-strict-aliasing
         )
-        LINK_FLAGS=(-flto)
+        LINK_FLAGS=(-flto=auto)
     else
         PROFILE_FLAGS=(
             -O2 -DNDEBUG
@@ -65,7 +65,7 @@ if [ "$RELEASE" -eq 1 ]; then
             -fPIE -fvisibility=hidden -flto
             -fno-strict-aliasing
         )
-        LINK_FLAGS=(-pie -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack -flto)
+        LINK_FLAGS=(-pie -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack -flto=auto)
     fi
     OUT=cast
 else
