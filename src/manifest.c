@@ -80,10 +80,10 @@ const Registry *manifest_find_registry(const Manifest *manifest, const char *nam
     return NULL;
 }
 
-static void append_string_array(Array *dst, const Array *src) {
-    for (size_t i = 0; i < src->len; i++) {
-        string_array_push(dst, (const char *)array_get(src, i));
-    }
+bool cast_is_library_target(const char *target_type) {
+    return strcmp(target_type, "staticlib") == 0 || strcmp(target_type, "dylib") == 0 ||
+           strcmp(target_type, "sharedlib") == 0 || strcmp(target_type, "cdylib") == 0 ||
+           strcmp(target_type, "dll") == 0;
 }
 
 bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String *out_path, String *out_error) {
@@ -186,15 +186,15 @@ bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String
      * platforms stay stored for inspection and writing. */
     {
         const PlatformConfig *append = &m.build.platforms[recipe_current_platform()];
-        append_string_array(&m.build.extra_sources, &append->sources);
-        append_string_array(&m.build.defines, &append->defines);
-        append_string_array(&m.build.public_defines, &append->public_defines);
-        append_string_array(&m.build.libs, &append->libs);
-        append_string_array(&m.build.pkg_config, &append->pkg_config);
-        append_string_array(&m.build.flags, &append->flags);
-        append_string_array(&m.build.ldflags, &append->ldflags);
-        append_string_array(&m.build.include_dirs, &append->include_dirs);
-        append_string_array(&m.build.resources, &append->resources);
+        string_array_append_all(&m.build.extra_sources, &append->sources);
+        string_array_append_all(&m.build.defines, &append->defines);
+        string_array_append_all(&m.build.public_defines, &append->public_defines);
+        string_array_append_all(&m.build.libs, &append->libs);
+        string_array_append_all(&m.build.pkg_config, &append->pkg_config);
+        string_array_append_all(&m.build.flags, &append->flags);
+        string_array_append_all(&m.build.ldflags, &append->ldflags);
+        string_array_append_all(&m.build.include_dirs, &append->include_dirs);
+        string_array_append_all(&m.build.resources, &append->resources);
         if (append->subsystem.len > 0) {
             string_free(&m.build.subsystem);
             m.build.subsystem = string_clone(&append->subsystem);
@@ -214,10 +214,10 @@ bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String
     m.profile_release.ldflags = toml_get_string_array(rel_sec, "ldflags");
     {
         const PlatformConfig *append = &m.build.platforms[recipe_current_platform()];
-        append_string_array(&m.profile_debug.flags, &append->profile_debug_flags);
-        append_string_array(&m.profile_debug.ldflags, &append->profile_debug_ldflags);
-        append_string_array(&m.profile_release.flags, &append->profile_release_flags);
-        append_string_array(&m.profile_release.ldflags, &append->profile_release_ldflags);
+        string_array_append_all(&m.profile_debug.flags, &append->profile_debug_flags);
+        string_array_append_all(&m.profile_debug.ldflags, &append->profile_debug_ldflags);
+        string_array_append_all(&m.profile_release.flags, &append->profile_release_flags);
+        string_array_append_all(&m.profile_release.ldflags, &append->profile_release_ldflags);
     }
 
     const TomlSection *registries_sec = toml_get_section(&doc, "registries");

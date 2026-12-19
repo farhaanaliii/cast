@@ -3,8 +3,22 @@
 
 #include "registry.h"
 
-/* Shared between registry.c (graph collection) and the version,
- * git cache, index, and lockfile modules split out of it. */
+/* Shared between registry.c (graph collection), the package and
+ * resolution modules split out of it, and the version, git cache,
+ * index, and lockfile modules. */
+
+typedef struct {
+    const char *root_dir;
+    bool offline;
+    RegistryMode mode;
+    const char *update_name;
+    Array lock_entries;
+    bool lock_exists;
+    Array *packages;
+    Array seen;
+    Array stack_names;
+    bool update_found;
+} CastCollect;
 
 String cast_hash_hex(const char *text);
 
@@ -51,6 +65,21 @@ typedef struct {
     String rev;
     String recipe_hash;
 } CastLockEntry;
+
+void cast_registry_lock_mismatch(String *out_error, const char *dep_name, const char *detail);
+void cast_registry_lock_mismatch_fmt(String *out_error, const char *dep_name, const char *fmt, ...)
+    __attribute__((format(CAST_PRINTF_ARCHETYPE, 3, 4)));
+String cast_registry_package_display(const char *version, const char *tag, const char *rev);
+PinnedPackage *cast_registry_finish_pinned(CastCollect *collect, const Manifest *declaring, const Dependency *dep,
+                                           const char *source, const char *version, const char *git_url,
+                                           const char *tag, const char *rev, const char *bare_path,
+                                           const Recipe *index_recipe, bool lock_used,
+                                           const CastLockEntry *lock_entry, const char *report_from,
+                                           String *out_error);
+PinnedPackage *cast_registry_resolve_registry(CastCollect *collect, const Manifest *declaring, const Dependency *dep,
+                                              const CastLockEntry *lock_entry, bool selected, String *out_error);
+PinnedPackage *cast_registry_resolve_git(CastCollect *collect, const Dependency *dep,
+                                         const CastLockEntry *lock_entry, bool selected, String *out_error);
 
 void cast_lock_entry_free(CastLockEntry *entry);
 bool cast_lock_load(const char *root_dir, Array *out_entries, bool *out_exists, String *out_error);

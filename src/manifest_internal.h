@@ -6,6 +6,7 @@
 /* Shared between manifest.c (native Cast.toml load), its
  * validation and writing modules, and recipe.c (consumer/index
  * recipes and platform sections). */
+bool cast_is_library_target(const char *target_type);
 bool cast_manifest_validate(const TomlDoc *doc, const char *path, String *out_error);
 const char *cast_manifest_dependency_section_name(const TomlSection *sec);
 void cast_platform_init(PlatformConfig *platform);

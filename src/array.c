@@ -94,6 +94,17 @@ void string_array_push(Array *arr, const char *str) {
     array_push(arr, copy);
 }
 
+void string_array_append_all(Array *dst, const Array *src) {
+    for (size_t i = 0; i < src->len; i++) {
+        string_array_push(dst, (const char *)array_get(src, i));
+    }
+}
+
+void string_array_pop(Array *arr) {
+    free(array_get(arr, arr->len - 1));
+    arr->len--;
+}
+
 void string_array_free(Array *arr) {
     array_free_elements(arr, free);
 }

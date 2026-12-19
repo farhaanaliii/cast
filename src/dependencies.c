@@ -3,6 +3,7 @@
 #include "fs.h"
 #include "process.h"
 #include "registry.h"
+#include "manifest_internal.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,12 +38,6 @@ static void merge_unique(Array *dst, const Array *src) {
     }
 }
 
-static void merge_all(Array *dst, const Array *src) {
-    for (size_t i = 0; i < src->len; i++) {
-        string_array_push(dst, (const char *)array_get(src, i));
-    }
-}
-
 /* Duplicate -l flags keep their last position: a later position
  * still satisfies every earlier dependent on the link line. */
 static void dedup_link_args(Array *args) {
@@ -65,9 +60,9 @@ static void dedup_link_args(Array *args) {
 
 static void merge_resolved(ResolvedDependencies *dst, const ResolvedDependencies *src) {
     merge_unique(&dst->include_dirs, &src->include_dirs);
-    merge_all(&dst->link_artifacts, &src->link_artifacts);
+    string_array_append_all(&dst->link_artifacts, &src->link_artifacts);
     merge_unique(&dst->compile_flags, &src->compile_flags);
-    merge_all(&dst->link_args, &src->link_args);
+    string_array_append_all(&dst->link_args, &src->link_args);
     dedup_link_args(&dst->link_args);
     if (src->subsystem.len > 0 && (dst->subsystem.len == 0 || strcmp(src->subsystem.data, "gui") == 0)) {
         string_free(&dst->subsystem);
@@ -238,12 +233,6 @@ typedef struct {
 
 static bool resolve_project(const Manifest *manifest, const char *project_dir, Resolver *resolver, ResolvedDependencies *out, String *out_error);
 
-static bool is_library_target(const char *target_type) {
-    return strcmp(target_type, "staticlib") == 0 || strcmp(target_type, "dylib") == 0 ||
-           strcmp(target_type, "sharedlib") == 0 || strcmp(target_type, "cdylib") == 0 ||
-           strcmp(target_type, "dll") == 0;
-}
-
 static bool resolve_dependency_tree(const char *name, const char *canonical_dir, Manifest *dep_manifest,
                                     bool own_manifest, const char *manifest_path, const char *fingerprint_extra,
                                     bool show_path, Resolver *resolver, ResolvedDependencies *out, String *out_error) {
@@ -273,7 +262,7 @@ static bool resolve_dependency_tree(const char *name, const char *canonical_dir,
             goto done;
         }
     }
-    if (!is_library_target(dep_manifest->package.target_type.data)) {
+    if (!cast_is_library_target(dep_manifest->package.target_type.data)) {
         string_append_fmt(out_error, "dependency `%s` has target_type `%s`, expected a library target (staticlib or dylib)",
                           name, dep_manifest->package.target_type.data);
         goto done;
@@ -380,7 +369,7 @@ static bool resolve_dependency_tree(const char *name, const char *canonical_dir,
         string_free(&dep_result.target_path);
     }
 
-    merge_all(&exposed.link_artifacts, &dep_resolved.link_artifacts);
+    string_array_append_all(&exposed.link_artifacts, &dep_resolved.link_artifacts);
     for (size_t i = 0; i < dep_manifest->build.libs.len; i++) {
         const char *lib = (const char *)array_get(&dep_manifest->build.libs, i);
         if (lib[0] == '-') {
@@ -395,7 +384,7 @@ static bool resolve_dependency_tree(const char *name, const char *canonical_dir,
     for (size_t i = 0; i < dep_manifest->build.ldflags.len; i++) {
         string_array_push(&exposed.link_args, (const char *)array_get(&dep_manifest->build.ldflags, i));
     }
-    merge_all(&exposed.link_args, &dep_resolved.link_args);
+    string_array_append_all(&exposed.link_args, &dep_resolved.link_args);
     dedup_link_args(&exposed.link_args);
     if (dep_manifest->build.subsystem.len > 0) {
         string_free(&exposed.subsystem);
@@ -433,10 +422,8 @@ static bool resolve_dependency_tree(const char *name, const char *canonical_dir,
 
 done:
     if (pushed) {
-        free(array_get(&resolver->stack_dirs, resolver->stack_dirs.len - 1));
-        resolver->stack_dirs.len--;
-        free(array_get(&resolver->stack_names, resolver->stack_names.len - 1));
-        resolver->stack_names.len--;
+        string_array_pop(&resolver->stack_dirs);
+        string_array_pop(&resolver->stack_names);
     }
     dependencies_free(&exposed);
     dependencies_free(&dep_resolved);
