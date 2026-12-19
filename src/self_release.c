@@ -107,18 +107,12 @@ bool cast_self_download(const char *url, const char *dst, bool github_api, Strin
         return false;
     }
     Array args = string_array_create();
-    string_array_push(&args, "-LsSf");
-    string_array_push(&args, "--retry");
-    string_array_push(&args, "2");
-    string_array_push(&args, "-A");
-    string_array_push(&args, "cast/" CAST_VERSION);
+    string_array_push_many(&args, "-LsSf", "--retry", "2", "-A", "cast/" CAST_VERSION, NULL);
     if (github_api) {
         string_array_push(&args, "-H");
         string_array_push(&args, "Accept: application/vnd.github+json");
     }
-    string_array_push(&args, "-o");
-    string_array_push(&args, dst);
-    string_array_push(&args, url);
+    string_array_push_many(&args, "-o", dst, url, NULL);
     ProcessResult result = process_run(curl.data, &args);
     string_array_free(&args);
     string_free(&curl);
@@ -178,10 +172,7 @@ bool cast_self_extract(const char *archive, const char *dir, String *out_error) 
         return false;
     }
     Array args = string_array_create();
-    string_array_push(&args, "-xf");
-    string_array_push(&args, archive);
-    string_array_push(&args, "-C");
-    string_array_push(&args, dir);
+    string_array_push_many(&args, "-xf", archive, "-C", dir, NULL);
     ProcessResult result = process_run(tar.data, &args);
     string_array_free(&args);
     string_free(&tar);

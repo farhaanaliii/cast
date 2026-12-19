@@ -4,6 +4,45 @@
 #include "fs.h"
 #include <stdlib.h>
 #include <string.h>
+#include <stddef.h>
+
+/* Build string-array fields with their [build] keys, listed once
+ * for default creation, loading, and freeing. A NULL key means the
+ * field is not read from [build] (extra_sources and generate_lines
+ * come from platform appends and recipes). */
+static const struct {
+    const char *key;
+    size_t offset;
+} build_array_fields[] = {
+    { "flags", offsetof(BuildConfig, flags) }, { "cflags", offsetof(BuildConfig, cflags) },
+    { "cxxflags", offsetof(BuildConfig, cxxflags) }, { "ldflags", offsetof(BuildConfig, ldflags) },
+    { "include_dirs", offsetof(BuildConfig, include_dirs) }, { "libs", offsetof(BuildConfig, libs) },
+    { "pkg_config", offsetof(BuildConfig, pkg_config) }, { "sources", offsetof(BuildConfig, sources) },
+    { "exclude", offsetof(BuildConfig, exclude) }, { NULL, offsetof(BuildConfig, extra_sources) },
+    { NULL, offsetof(BuildConfig, generate_lines) }, { "defines", offsetof(BuildConfig, defines) },
+    { "public_defines", offsetof(BuildConfig, public_defines) }, { "resources", offsetof(BuildConfig, resources) },
+};
+static const size_t build_string_offsets[] = {
+    offsetof(BuildConfig, compiler), offsetof(BuildConfig, src_dir), offsetof(BuildConfig, target_dir),
+    offsetof(BuildConfig, generate_file), offsetof(BuildConfig, subsystem),
+};
+static const size_t package_string_offsets[] = {
+    offsetof(PackageConfig, name), offsetof(PackageConfig, version), offsetof(PackageConfig, lang),
+    offsetof(PackageConfig, edition), offsetof(PackageConfig, target_type),
+};
+static const size_t dependency_string_offsets[] = {
+    offsetof(Dependency, name), offsetof(Dependency, path), offsetof(Dependency, git),
+    offsetof(Dependency, tag), offsetof(Dependency, rev), offsetof(Dependency, version),
+    offsetof(Dependency, registry),
+};
+
+static Array *build_array(BuildConfig *build, size_t offset) {
+    return (Array *)((char *)build + offset);
+}
+
+static void push_all(Array *arr, const char *const *values, size_t count) {
+    for (size_t i = 0; i < count; i++) string_array_push(arr, values[i]);
+}
 
 Manifest manifest_create_default(const char *name, bool is_cpp, const char *target_type) {
     Manifest m;
@@ -14,39 +53,20 @@ Manifest manifest_create_default(const char *name, bool is_cpp, const char *targ
     m.package.target_type = string_create(target_type ? target_type : "bin");
 
     m.build.compiler = string_create("auto");
-    m.build.flags = string_array_create();
-    string_array_push(&m.build.flags, "-Wall");
-    string_array_push(&m.build.flags, "-Wextra");
-    string_array_push(&m.build.flags, "-Wpedantic");
-    string_array_push(&m.build.flags, "-Wshadow");
-    string_array_push(&m.build.flags, "-Wconversion");
-    string_array_push(&m.build.flags, "-Wdouble-promotion");
-    string_array_push(&m.build.flags, "-Wformat=2");
-    string_array_push(&m.build.flags, "-Wundef");
-    string_array_push(&m.build.flags, "-Wuninitialized");
-
-    m.build.cflags = string_array_create();
-
-    m.build.cxxflags = string_array_create();
+    for (size_t i = 0; i < sizeof(build_array_fields) / sizeof(build_array_fields[0]); i++) {
+        *build_array(&m.build, build_array_fields[i].offset) = string_array_create();
+    }
+    static const char *const default_flags[] = {
+        "-Wall", "-Wextra", "-Wpedantic", "-Wshadow", "-Wconversion",
+        "-Wdouble-promotion", "-Wformat=2", "-Wundef", "-Wuninitialized",
+    };
+    push_all(&m.build.flags, default_flags, sizeof(default_flags) / sizeof(default_flags[0]));
     string_array_push(&m.build.cxxflags, "-Wold-style-cast");
-
-    m.build.ldflags = string_array_create();
-    m.build.include_dirs = string_array_create();
     string_array_push(&m.build.include_dirs, "include");
-
     m.build.src_dir = string_create("src");
     m.build.target_dir = string_create("target");
-    m.build.libs = string_array_create();
-    m.build.pkg_config = string_array_create();
-    m.build.sources = string_array_create();
-    m.build.exclude = string_array_create();
-    m.build.extra_sources = string_array_create();
     m.build.generate_file = string_create(NULL);
-    m.build.generate_lines = string_array_create();
-    m.build.defines = string_array_create();
-    m.build.public_defines = string_array_create();
     m.build.subsystem = string_create(NULL);
-    m.build.resources = string_array_create();
     for (int i = 0; i < 3; i++) cast_platform_init(&m.build.platforms[i]);
     m.dependencies = array_create(4);
     m.registries = array_create(2);
@@ -54,19 +74,17 @@ Manifest manifest_create_default(const char *name, bool is_cpp, const char *targ
     m.profile_debug.opt_level = 0;
     m.profile_debug.debug_info = true;
     m.profile_debug.flags = string_array_create();
-    string_array_push(&m.profile_debug.flags, "-g");
-    string_array_push(&m.profile_debug.flags, "-Og");
-    string_array_push(&m.profile_debug.flags, "-D_GLIBCXX_DEBUG");
-    string_array_push(&m.profile_debug.flags, "-fno-omit-frame-pointer");
-    string_array_push(&m.profile_debug.flags, "-fstack-protector-strong");
+    static const char *const debug_flags[] = {
+        "-g", "-Og", "-D_GLIBCXX_DEBUG", "-fno-omit-frame-pointer", "-fstack-protector-strong",
+    };
+    push_all(&m.profile_debug.flags, debug_flags, sizeof(debug_flags) / sizeof(debug_flags[0]));
     m.profile_debug.ldflags = string_array_create();
 
     m.profile_release.opt_level = 3;
     m.profile_release.debug_info = false;
     m.profile_release.flags = string_array_create();
-    string_array_push(&m.profile_release.flags, "-O3");
-    string_array_push(&m.profile_release.flags, "-DNDEBUG");
-    string_array_push(&m.profile_release.flags, "-fstack-protector-strong");
+    static const char *const release_flags[] = { "-O3", "-DNDEBUG", "-fstack-protector-strong" };
+    push_all(&m.profile_release.flags, release_flags, sizeof(release_flags) / sizeof(release_flags[0]));
     m.profile_release.ldflags = string_array_create();
 
     return m;
@@ -132,29 +150,16 @@ bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String
     m.package.target_type = string_create(toml_require_pair(pkg_sec, "target_type")->s_val);
 
     m.build.compiler = string_create(toml_get_string(bld_sec, "compiler", "auto"));
-    m.build.flags = toml_get_string_array(bld_sec, "flags");
-    m.build.cflags = toml_get_string_array(bld_sec, "cflags");
-    m.build.cxxflags = toml_get_string_array(bld_sec, "cxxflags");
-    m.build.ldflags = toml_get_string_array(bld_sec, "ldflags");
-
-    m.build.include_dirs = toml_get_string_array(bld_sec, "include_dirs");
-    if (m.build.include_dirs.len == 0) {
-        string_array_push(&m.build.include_dirs, "include");
+    for (size_t i = 0; i < sizeof(build_array_fields) / sizeof(build_array_fields[0]); i++) {
+        const char *key = build_array_fields[i].key;
+        *build_array(&m.build, build_array_fields[i].offset) =
+            key ? toml_get_string_array(bld_sec, key) : string_array_create();
     }
-
+    if (m.build.include_dirs.len == 0) string_array_push(&m.build.include_dirs, "include");
     m.build.src_dir = string_create(toml_get_string(bld_sec, "src_dir", "src"));
     m.build.target_dir = string_create(toml_get_string(bld_sec, "target_dir", "target"));
-    m.build.libs = toml_get_string_array(bld_sec, "libs");
-    m.build.pkg_config = toml_get_string_array(bld_sec, "pkg_config");
-    m.build.sources = toml_get_string_array(bld_sec, "sources");
-    m.build.exclude = toml_get_string_array(bld_sec, "exclude");
-    m.build.extra_sources = string_array_create();
     m.build.generate_file = string_create(NULL);
-    m.build.generate_lines = string_array_create();
-    m.build.defines = toml_get_string_array(bld_sec, "defines");
-    m.build.public_defines = toml_get_string_array(bld_sec, "public_defines");
     m.build.subsystem = string_create(toml_get_string(bld_sec, "subsystem", ""));
-    m.build.resources = toml_get_string_array(bld_sec, "resources");
     for (int i = 0; i < 3; i++) {
         cast_platform_init(&m.build.platforms[i]);
         String section_name = string_create(NULL);
@@ -189,15 +194,21 @@ bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String
      * platforms stay stored for inspection and writing. */
     {
         const PlatformConfig *append = &m.build.platforms[recipe_current_platform()];
-        string_array_append_all(&m.build.extra_sources, &append->sources);
-        string_array_append_all(&m.build.defines, &append->defines);
-        string_array_append_all(&m.build.public_defines, &append->public_defines);
-        string_array_append_all(&m.build.libs, &append->libs);
-        string_array_append_all(&m.build.pkg_config, &append->pkg_config);
-        string_array_append_all(&m.build.flags, &append->flags);
-        string_array_append_all(&m.build.ldflags, &append->ldflags);
-        string_array_append_all(&m.build.include_dirs, &append->include_dirs);
-        string_array_append_all(&m.build.resources, &append->resources);
+        static const struct { size_t build_offset; size_t platform_offset; } appends[] = {
+            { offsetof(BuildConfig, extra_sources), offsetof(PlatformConfig, sources) },
+            { offsetof(BuildConfig, defines), offsetof(PlatformConfig, defines) },
+            { offsetof(BuildConfig, public_defines), offsetof(PlatformConfig, public_defines) },
+            { offsetof(BuildConfig, libs), offsetof(PlatformConfig, libs) },
+            { offsetof(BuildConfig, pkg_config), offsetof(PlatformConfig, pkg_config) },
+            { offsetof(BuildConfig, flags), offsetof(PlatformConfig, flags) },
+            { offsetof(BuildConfig, ldflags), offsetof(PlatformConfig, ldflags) },
+            { offsetof(BuildConfig, include_dirs), offsetof(PlatformConfig, include_dirs) },
+            { offsetof(BuildConfig, resources), offsetof(PlatformConfig, resources) },
+        };
+        for (size_t i = 0; i < sizeof(appends) / sizeof(appends[0]); i++) {
+            string_array_append_all(build_array(&m.build, appends[i].build_offset),
+                                    (const Array *)((const char *)append + appends[i].platform_offset));
+        }
         if (append->subsystem.len > 0) {
             string_free(&m.build.subsystem);
             m.build.subsystem = string_clone(&append->subsystem);
@@ -206,21 +217,27 @@ bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String
     m.dependencies = array_create(4);
     m.registries = array_create(2);
 
-    m.profile_debug.opt_level = (int)toml_get_number(dbg_sec, "opt_level", 0);
-    m.profile_debug.debug_info = toml_get_bool(dbg_sec, "debug_info", true);
-    m.profile_debug.flags = toml_get_string_array(dbg_sec, "flags");
-    m.profile_debug.ldflags = toml_get_string_array(dbg_sec, "ldflags");
-
-    m.profile_release.opt_level = (int)toml_get_number(rel_sec, "opt_level", 3);
-    m.profile_release.debug_info = toml_get_bool(rel_sec, "debug_info", false);
-    m.profile_release.flags = toml_get_string_array(rel_sec, "flags");
-    m.profile_release.ldflags = toml_get_string_array(rel_sec, "ldflags");
     {
         const PlatformConfig *append = &m.build.platforms[recipe_current_platform()];
-        string_array_append_all(&m.profile_debug.flags, &append->profile_debug_flags);
-        string_array_append_all(&m.profile_debug.ldflags, &append->profile_debug_ldflags);
-        string_array_append_all(&m.profile_release.flags, &append->profile_release_flags);
-        string_array_append_all(&m.profile_release.ldflags, &append->profile_release_ldflags);
+        struct {
+            const TomlSection *sec;
+            ProfileConfig *profile;
+            int opt_level;
+            bool debug_info;
+            const Array *append_flags;
+            const Array *append_ldflags;
+        } profiles[] = {
+            { dbg_sec, &m.profile_debug, 0, true, &append->profile_debug_flags, &append->profile_debug_ldflags },
+            { rel_sec, &m.profile_release, 3, false, &append->profile_release_flags, &append->profile_release_ldflags },
+        };
+        for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+            profiles[i].profile->opt_level = (int)toml_get_number(profiles[i].sec, "opt_level", profiles[i].opt_level);
+            profiles[i].profile->debug_info = toml_get_bool(profiles[i].sec, "debug_info", profiles[i].debug_info);
+            profiles[i].profile->flags = toml_get_string_array(profiles[i].sec, "flags");
+            profiles[i].profile->ldflags = toml_get_string_array(profiles[i].sec, "ldflags");
+            string_array_append_all(&profiles[i].profile->flags, profiles[i].append_flags);
+            string_array_append_all(&profiles[i].profile->ldflags, profiles[i].append_ldflags);
+        }
     }
 
     const TomlSection *registries_sec = toml_get_section(&doc, "registries");
@@ -239,14 +256,14 @@ bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String
         for (size_t i = 0; i < deps_sec->pairs.len; i++) {
             const TomlPair *pair = (const TomlPair *)array_get(&deps_sec->pairs, i);
             Dependency *dependency = malloc(sizeof(Dependency));
-            dependency->name = string_create(pair->key);
             dependency->kind = DEP_PATH;
+            for (size_t j = 0; j < sizeof(dependency_string_offsets) / sizeof(dependency_string_offsets[0]); j++) {
+                *(String *)((char *)dependency + dependency_string_offsets[j]) = string_create(NULL);
+            }
+            string_free(&dependency->name);
+            dependency->name = string_create(pair->key);
+            string_free(&dependency->path);
             dependency->path = string_create(pair->s_val);
-            dependency->git = string_create(NULL);
-            dependency->tag = string_create(NULL);
-            dependency->rev = string_create(NULL);
-            dependency->version = string_create(NULL);
-            dependency->registry = string_create(NULL);
             recipe_init(&dependency->recipe);
             array_push(&m.dependencies, dependency);
         }
@@ -283,42 +300,22 @@ bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String
 }
 
 void manifest_free(Manifest *manifest) {
-    string_free(&manifest->package.name);
-    string_free(&manifest->package.version);
-    string_free(&manifest->package.lang);
-    string_free(&manifest->package.edition);
-    string_free(&manifest->package.target_type);
-
-    string_free(&manifest->build.compiler);
-    string_array_free(&manifest->build.flags);
-    string_array_free(&manifest->build.cflags);
-    string_array_free(&manifest->build.cxxflags);
-    string_array_free(&manifest->build.ldflags);
-    string_array_free(&manifest->build.include_dirs);
-    string_free(&manifest->build.src_dir);
-    string_free(&manifest->build.target_dir);
-    string_array_free(&manifest->build.libs);
-    string_array_free(&manifest->build.pkg_config);
-    string_array_free(&manifest->build.sources);
-    string_array_free(&manifest->build.exclude);
-    string_array_free(&manifest->build.extra_sources);
-    string_free(&manifest->build.generate_file);
-    string_array_free(&manifest->build.generate_lines);
-    string_array_free(&manifest->build.defines);
-    string_array_free(&manifest->build.public_defines);
-    string_free(&manifest->build.subsystem);
-    string_array_free(&manifest->build.resources);
+    for (size_t i = 0; i < sizeof(package_string_offsets) / sizeof(package_string_offsets[0]); i++) {
+        string_free((String *)((char *)&manifest->package + package_string_offsets[i]));
+    }
+    for (size_t i = 0; i < sizeof(build_string_offsets) / sizeof(build_string_offsets[0]); i++) {
+        string_free((String *)((char *)&manifest->build + build_string_offsets[i]));
+    }
+    for (size_t i = 0; i < sizeof(build_array_fields) / sizeof(build_array_fields[0]); i++) {
+        string_array_free(build_array(&manifest->build, build_array_fields[i].offset));
+    }
     for (int i = 0; i < 3; i++) cast_platform_free(&manifest->build.platforms[i]);
 
     for (size_t i = 0; i < manifest->dependencies.len; i++) {
         Dependency *dependency = (Dependency *)array_get(&manifest->dependencies, i);
-        string_free(&dependency->name);
-        string_free(&dependency->path);
-        string_free(&dependency->git);
-        string_free(&dependency->tag);
-        string_free(&dependency->rev);
-        string_free(&dependency->version);
-        string_free(&dependency->registry);
+        for (size_t j = 0; j < sizeof(dependency_string_offsets) / sizeof(dependency_string_offsets[0]); j++) {
+            string_free((String *)((char *)dependency + dependency_string_offsets[j]));
+        }
         recipe_free(&dependency->recipe);
         free(dependency);
     }

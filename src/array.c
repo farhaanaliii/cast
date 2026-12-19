@@ -3,6 +3,7 @@
 #include "colors.h"
 #include <stdlib.h>
 #include <string.h>
+#include <stdarg.h>
 #include <stdio.h>
 
 Array array_create(size_t initial_cap) {
@@ -93,6 +94,14 @@ void string_array_push(Array *arr, const char *str) {
         exit(1);
     }
     array_push(arr, copy);
+}
+
+void string_array_push_many(Array *arr, ...) {
+    va_list args;
+    va_start(args, arr);
+    const char *value;
+    while ((value = va_arg(args, const char *)) != NULL) string_array_push(arr, value);
+    va_end(args);
 }
 
 void string_array_append_all(Array *dst, const Array *src) {

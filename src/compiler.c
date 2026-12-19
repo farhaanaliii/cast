@@ -29,10 +29,7 @@ void compiler_build_commit(const char *project_dir, String *out_commit) {
     String git_path = string_create(NULL);
     if (project_dir && fs_which("git", &git_path)) {
         Array args = string_array_create();
-        string_array_push(&args, "-C");
-        string_array_push(&args, project_dir);
-        string_array_push(&args, "rev-parse");
-        string_array_push(&args, "HEAD");
+        string_array_push_many(&args, "-C", project_dir, "rev-parse", "HEAD", NULL);
         ProcessResult res = process_run(git_path.data, &args);
         string_array_free(&args);
         if (res.exit_code == 0) {
@@ -350,9 +347,7 @@ Array cast_compiler_args_with_prefix(const Compiler *compiler) {
 Array compiler_compile_args(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, const char *out_obj, const char *depfile, bool release, const Array *extra_include_dirs, const Array *extra_flags) {
     Array args = cast_compiler_args_with_prefix(compiler);
     if (depfile) {
-        string_array_push(&args, "-MMD");
-        string_array_push(&args, "-MP");
-        string_array_push(&args, "-MF");
+        string_array_push_many(&args, "-MMD", "-MP", "-MF", NULL);
         cast_compiler_push_path_arg(&args, depfile);
     }
     string_array_push(&args, "-c");

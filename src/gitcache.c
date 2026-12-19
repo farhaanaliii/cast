@@ -141,10 +141,7 @@ static void git_failure(String *out_error, const char *dep_name, const char *act
 
 static bool git_is_repo(const char *path) {
     Array args = string_array_create();
-    string_array_push(&args, "-C");
-    string_array_push(&args, path);
-    string_array_push(&args, "rev-parse");
-    string_array_push(&args, "--git-dir");
+    string_array_push_many(&args, "-C", path, "rev-parse", "--git-dir", NULL);
     ProcessResult result;
     String error = string_create(NULL);
     bool ran = run_git(&args, &result, &error);
@@ -170,11 +167,7 @@ bool cast_ensure_bare(const char *dep_name, const char *url, bool offline, Strin
     if (!fs_ensure_parent_dir(out_path->data, "cache", out_error)) return false;
     print_downloading_once();
     Array args = string_array_create();
-    string_array_push(&args, "clone");
-    string_array_push(&args, "--bare");
-    string_array_push(&args, "--quiet");
-    string_array_push(&args, url);
-    string_array_push(&args, out_path->data);
+    string_array_push_many(&args, "clone", "--bare", "--quiet", url, out_path->data, NULL);
     ProcessResult result;
     bool ran = run_git(&args, &result, out_error);
     string_array_free(&args);
@@ -192,13 +185,7 @@ bool cast_ensure_bare(const char *dep_name, const char *url, bool offline, Strin
 bool cast_fetch_bare(const char *dep_name, const char *bare_path, const char *url, String *out_error) {
     print_downloading_once();
     Array args = string_array_create();
-    string_array_push(&args, "-C");
-    string_array_push(&args, bare_path);
-    string_array_push(&args, "fetch");
-    string_array_push(&args, "--force");
-    string_array_push(&args, "--tags");
-    string_array_push(&args, "--quiet");
-    string_array_push(&args, "origin");
+    string_array_push_many(&args, "-C", bare_path, "fetch", "--force", "--tags", "--quiet", "origin", NULL);
     ProcessResult result;
     bool ran = run_git(&args, &result, out_error);
     string_array_free(&args);
@@ -217,12 +204,7 @@ static bool resolve_rev_in_bare(const char *bare_path, const char *spec, String 
     String full_spec = string_create(NULL);
     string_append_fmt(&full_spec, "%s^{commit}", spec);
     Array args = string_array_create();
-    string_array_push(&args, "-C");
-    string_array_push(&args, bare_path);
-    string_array_push(&args, "rev-parse");
-    string_array_push(&args, "--verify");
-    string_array_push(&args, "--quiet");
-    string_array_push(&args, full_spec.data);
+    string_array_push_many(&args, "-C", bare_path, "rev-parse", "--verify", "--quiet", full_spec.data, NULL);
     ProcessResult result;
     String error = string_create(NULL);
     bool ran = run_git(&args, &result, &error);
@@ -255,10 +237,7 @@ bool cast_resolve_rev_with_fetch(const char *dep_name, const char *bare_path, co
 bool cast_list_tags(const char *bare_path, Array *out_tags) {
     *out_tags = (Array){ 0 };
     Array args = string_array_create();
-    string_array_push(&args, "-C");
-    string_array_push(&args, bare_path);
-    string_array_push(&args, "tag");
-    string_array_push(&args, "--list");
+    string_array_push_many(&args, "-C", bare_path, "tag", "--list", NULL);
     ProcessResult result;
     String error = string_create(NULL);
     bool ran = run_git(&args, &result, &error);
@@ -341,11 +320,7 @@ bool cast_ensure_checkout(const char *dep_name, const char *display_version, con
     if (!fs_ensure_parent_dir(out_path->data, "cache", out_error)) return false;
     print_downloading_once();
     Array args = string_array_create();
-    string_array_push(&args, "clone");
-    string_array_push(&args, "--no-checkout");
-    string_array_push(&args, "--quiet");
-    string_array_push(&args, bare_path);
-    string_array_push(&args, out_path->data);
+    string_array_push_many(&args, "clone", "--no-checkout", "--quiet", bare_path, out_path->data, NULL);
     ProcessResult result;
     bool ran = run_git(&args, &result, out_error);
     string_array_free(&args);
@@ -394,10 +369,7 @@ bool cast_ensure_index(const char *dep_name, const char *registry_name, const ch
     if (!fs_ensure_parent_dir(out_path->data, "cache", out_error)) return false;
     print_status("Updating", COLOR_BOLD_CYAN, "`%s` index", registry_name);
     Array args = string_array_create();
-    string_array_push(&args, "clone");
-    string_array_push(&args, "--quiet");
-    string_array_push(&args, url);
-    string_array_push(&args, out_path->data);
+    string_array_push_many(&args, "clone", "--quiet", url, out_path->data, NULL);
     ProcessResult result;
     bool ran = run_git(&args, &result, out_error);
     string_array_free(&args);
@@ -415,11 +387,7 @@ bool cast_ensure_index(const char *dep_name, const char *registry_name, const ch
 bool cast_fetch_index(const char *dep_name, const char *registry_name, const char *index_path, const char *url, String *out_error) {
     print_status("Updating", COLOR_BOLD_CYAN, "`%s` index", registry_name);
     Array args = string_array_create();
-    string_array_push(&args, "-C");
-    string_array_push(&args, index_path);
-    string_array_push(&args, "fetch");
-    string_array_push(&args, "--quiet");
-    string_array_push(&args, "origin");
+    string_array_push_many(&args, "-C", index_path, "fetch", "--quiet", "origin", NULL);
     ProcessResult result;
     bool ran = run_git(&args, &result, out_error);
     string_array_free(&args);
