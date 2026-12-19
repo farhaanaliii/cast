@@ -67,96 +67,67 @@ void cast_print_main_help(void) {
     printf("  -V, --version  Print version\n");
 }
 
-static void print_verbose_help_options(void) {
-    printf("  -v, --verbose Use verbose output\n");
-    printf("  -h, --help    Print help\n");
-}
+/* Command help, in the order the commands have always been listed.
+ * options holds the command-specific option lines; the shared
+ * -v/-h lines are appended after them, and a NULL options means the
+ * command has no Options section. block_heading/block_line are the
+ * Arguments or Commands block between usage and options, or NULL. */
+static const char scaffold_help_options[] =
+    "      --c       Create a C project\n"
+    "      --cpp     Create a C++ project (default)\n"
+    "      --cxx     Alias for --cpp\n"
+    "      --lib     Create a static library project\n"
+    "      --dylib   Create a dynamic library project\n"
+    "      --shared  Alias for --dylib\n";
+static const char build_help_options[] =
+    "  -r, --release Build in release mode\n"
+    "  -j, --jobs <N> Compile with N parallel jobs (default: CPU count)\n"
+    "      --offline Use only the dependency cache, no fetching\n";
+static const char check_help_options[] =
+    "  -r, --release Check in release mode\n"
+    "  -j, --jobs <N> Check with N parallel jobs (default: CPU count)\n"
+    "      --offline Use only the dependency cache, no fetching\n";
 
-static void print_scaffold_options(void) {
-    print_help_heading("Options:");
-    printf("      --c       Create a C project\n");
-    printf("      --cpp     Create a C++ project (default)\n");
-    printf("      --cxx     Alias for --cpp\n");
-    printf("      --lib     Create a static library project\n");
-    printf("      --dylib   Create a dynamic library project\n");
-    printf("      --shared  Alias for --dylib\n");
-    print_verbose_help_options();
-}
+typedef struct {
+    const char *cmd;
+    const char *description;
+    const char *usage;
+    const char *block_heading;
+    const char *block_line;
+    const char *options;
+} CommandHelp;
 
-static void print_build_options(const char *release_text, const char *jobs_text) {
-    print_help_heading("Options:");
-    printf("  -r, --release %s\n", release_text);
-    printf("  -j, --jobs <N> %s\n", jobs_text);
-    printf("      --offline Use only the dependency cache, no fetching\n");
-    print_verbose_help_options();
-}
+static const CommandHelp command_help[] = {
+    { "new", "Create a new C or C++ project directory.", "cast new [OPTIONS] <PATH>", "Arguments:", "  <PATH>  Directory to create the project in", scaffold_help_options },
+    { "init", "Create a new C or C++ project in the current working directory.", "cast init [OPTIONS]", NULL, NULL, scaffold_help_options },
+    { "build", "Compile the C/C++ project package.", "cast build [OPTIONS]", NULL, NULL, build_help_options },
+    { "run", "Build and execute the binary target.", "cast run [OPTIONS] [-- <ARGS>...]", "Arguments:", "  <ARGS>...  Arguments passed to the program, after `--`", build_help_options },
+    { "test", "Discover, build, and execute unit tests under `tests/`.", "cast test [OPTIONS]", NULL, NULL, build_help_options },
+    { "check", "Check project code for compilation and syntax errors without linking.", "cast check [OPTIONS]", NULL, NULL, check_help_options },
+    { "update", "Update git and registry dependencies in Cast.lock.", "cast update [OPTIONS] [NAME]", "Arguments:", "  [NAME]  Update only this dependency", "      --offline Use only the dependency cache, no fetching\n" },
+    { "clean", "Remove the target build directory, the global dependency cache, or both.", "cast clean [OPTIONS]", NULL, NULL, "      --cache   Remove only the global dependency cache (CAST_HOME/cache)\n      --all     Remove the target build directory and the global cache\n" },
+    { "fmt", "Format source code files using `clang-format`.", "cast fmt [OPTIONS]", NULL, NULL, "      --check   Check formatting without changing files\n" },
+    { "info", "Inspect project package metadata and toolchain configuration.", "cast info [OPTIONS]", NULL, NULL, "      --json    Print machine-readable JSON\n" },
+    { "self", "Manage the cast binary itself.", "cast self update [OPTIONS]", "Commands:", "  update  Update cast to the newest release on its channel", "      --check   Only report whether an update is available\n" },
+    { "help", "Print help for Cast or for one subcommand.", "cast help [COMMAND]", NULL, NULL, NULL },
+};
 
 void cast_print_command_help(const char *cmd) {
-    if (strcmp(cmd, "new") == 0) {
-        printf("Create a new C or C++ project directory.\n\n");
-        print_help_usage("cast new [OPTIONS] <PATH>");
-        print_help_heading("Arguments:");
-        printf("  <PATH>  Directory to create the project in\n\n");
-        print_scaffold_options();
-    } else if (strcmp(cmd, "init") == 0) {
-        printf("Create a new C or C++ project in the current working directory.\n\n");
-        print_help_usage("cast init [OPTIONS]");
-        print_scaffold_options();
-    } else if (strcmp(cmd, "build") == 0) {
-        printf("Compile the C/C++ project package.\n\n");
-        print_help_usage("cast build [OPTIONS]");
-        print_build_options("Build in release mode", "Compile with N parallel jobs (default: CPU count)");
-    } else if (strcmp(cmd, "run") == 0) {
-        printf("Build and execute the binary target.\n\n");
-        print_help_usage("cast run [OPTIONS] [-- <ARGS>...]");
-        print_help_heading("Arguments:");
-        printf("  <ARGS>...  Arguments passed to the program, after `--`\n\n");
-        print_build_options("Build in release mode", "Compile with N parallel jobs (default: CPU count)");
-    } else if (strcmp(cmd, "test") == 0) {
-        printf("Discover, build, and execute unit tests under `tests/`.\n\n");
-        print_help_usage("cast test [OPTIONS]");
-        print_build_options("Build in release mode", "Compile with N parallel jobs (default: CPU count)");
-    } else if (strcmp(cmd, "check") == 0) {
-        printf("Check project code for compilation and syntax errors without linking.\n\n");
-        print_help_usage("cast check [OPTIONS]");
-        print_build_options("Check in release mode", "Check with N parallel jobs (default: CPU count)");
-    } else if (strcmp(cmd, "update") == 0) {
-        printf("Update git and registry dependencies in Cast.lock.\n\n");
-        print_help_usage("cast update [OPTIONS] [NAME]");
-        print_help_heading("Arguments:");
-        printf("  [NAME]  Update only this dependency\n\n");
-        print_help_heading("Options:");
-        printf("      --offline Use only the dependency cache, no fetching\n");
-        print_verbose_help_options();
-    } else if (strcmp(cmd, "clean") == 0) {
-        printf("Remove the target build directory, the global dependency cache, or both.\n\n");
-        print_help_usage("cast clean [OPTIONS]");
-        print_help_heading("Options:");
-        printf("      --cache   Remove only the global dependency cache (CAST_HOME/cache)\n");
-        printf("      --all     Remove the target build directory and the global cache\n");
-        print_verbose_help_options();
-    } else if (strcmp(cmd, "fmt") == 0) {
-        printf("Format source code files using `clang-format`.\n\n");
-        print_help_usage("cast fmt [OPTIONS]");
-        print_help_heading("Options:");
-        printf("      --check   Check formatting without changing files\n");
-        print_verbose_help_options();
-    } else if (strcmp(cmd, "info") == 0) {
-        printf("Inspect project package metadata and toolchain configuration.\n\n");
-        print_help_usage("cast info [OPTIONS]");
-        print_help_heading("Options:");
-        printf("      --json    Print machine-readable JSON\n");
-        print_verbose_help_options();
-    } else if (strcmp(cmd, "self") == 0) {
-        printf("Manage the cast binary itself.\n\n");
-        print_help_usage("cast self update [OPTIONS]");
-        print_help_heading("Commands:");
-        printf("  update  Update cast to the newest release on its channel\n\n");
-        print_help_heading("Options:");
-        printf("      --check   Only report whether an update is available\n");
-        print_verbose_help_options();
-    } else if (strcmp(cmd, "help") == 0) {
-        printf("Print help for Cast or for one subcommand.\n\n");
-        print_help_usage("cast help [COMMAND]");
+    for (size_t i = 0; i < sizeof(command_help) / sizeof(command_help[0]); i++) {
+        const CommandHelp *help = &command_help[i];
+        if (strcmp(cmd, help->cmd) != 0) continue;
+        printf("%s\n\n", help->description);
+        print_help_usage("%s", help->usage);
+        if (help->block_heading) {
+            print_help_heading(help->block_heading);
+            printf("%s\n\n", help->block_line);
+        }
+        if (help->options) {
+            print_help_heading("Options:");
+            printf("%s", help->options);
+            printf("  -v, --verbose Use verbose output\n");
+            printf("  -h, --help    Print help\n");
+        }
+        return;
     }
 }
