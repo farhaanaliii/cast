@@ -341,35 +341,50 @@ static bool compile_resources(const Builder *b, const char *deps_dir, Array *out
                 string_clear(&resource_dir);
                 string_append_str(&resource_dir, ".");
             }
+            String rel_dir = string_create(NULL);
+            fs_path_relative_to_cwd(resource_dir.data, &rel_dir);
             String resource_inc = string_create(NULL);
-            string_append_fmt(&resource_inc, "-I%s", resource_dir.data);
+            string_append_fmt(&resource_inc, "-I%s", rel_dir.data);
             string_array_push(&args, resource_inc.data);
             string_free(&resource_dir);
+            string_free(&rel_dir);
             string_free(&resource_inc);
             for (size_t j = 0; j < b->manifest->build.include_dirs.len; j++) {
                 const char *inc = (const char *)array_get(&b->manifest->build.include_dirs, j);
                 String full_inc = string_create(NULL);
                 if (fs_path_is_absolute(inc)) string_append_str(&full_inc, inc);
                 else fs_path_join(b->project_dir, inc, &full_inc);
+                String rel_inc = string_create(NULL);
+                fs_path_relative_to_cwd(full_inc.data, &rel_inc);
                 String inc_flag = string_create(NULL);
-                string_append_fmt(&inc_flag, "-I%s", full_inc.data);
+                string_append_fmt(&inc_flag, "-I%s", rel_inc.data);
                 string_array_push(&args, inc_flag.data);
                 string_free(&full_inc);
+                string_free(&rel_inc);
                 string_free(&inc_flag);
             }
             if (b->dependencies) {
                 for (size_t j = 0; j < b->dependencies->include_dirs.len; j++) {
+                    String rel_inc = string_create(NULL);
+                    fs_path_relative_to_cwd((const char *)array_get(&b->dependencies->include_dirs, j), &rel_inc);
                     String inc_flag = string_create(NULL);
-                    string_append_fmt(&inc_flag, "-I%s", (const char *)array_get(&b->dependencies->include_dirs, j));
+                    string_append_fmt(&inc_flag, "-I%s", rel_inc.data);
                     string_array_push(&args, inc_flag.data);
+                    string_free(&rel_inc);
                     string_free(&inc_flag);
                 }
             }
-            string_array_push(&args, resource);
+            String rel_resource = string_create(NULL);
+            fs_path_relative_to_cwd(resource, &rel_resource);
+            string_array_push(&args, rel_resource.data);
+            string_free(&rel_resource);
             string_array_push(&args, "-O");
             string_array_push(&args, "coff");
             string_array_push(&args, "-o");
-            string_array_push(&args, obj_path.data);
+            String rel_obj = string_create(NULL);
+            fs_path_relative_to_cwd(obj_path.data, &rel_obj);
+            string_array_push(&args, rel_obj.data);
+            string_free(&rel_obj);
             if (b->verbose) {
                 String formatted = process_format_cmd(windres.data, &args);
                 print_status("Running", COLOR_BOLD_CYAN, "%s", formatted.data);

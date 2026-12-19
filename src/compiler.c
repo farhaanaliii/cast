@@ -119,6 +119,86 @@ bool compiler_discover(const Manifest *manifest, Compiler *out_compiler, String 
     return false;
 }
 
+/* Child tools get paths relative to the working directory: the
+ * MinGW assembler mangles non-ASCII bytes in absolute paths, and
+ * absolute paths also blow the 260 character limit in long project
+ * trees. The working directory is the consumer project root for
+ * every build, dependency builds included, so relative arguments
+ * resolve the same for the compiler, linker, archiver, and the
+ * depfiles the compiler writes back. */
+static void push_path_arg(Array *args, const char *path) {
+    String rel = string_create(NULL);
+    fs_path_relative_to_cwd(path, &rel);
+    string_array_push(args, rel.data);
+    string_free(&rel);
+}
+
+static void push_prefixed_path_arg(Array *args, const char *prefix, const char *path) {
+    String rel = string_create(NULL);
+    fs_path_relative_to_cwd(path, &rel);
+    String flag = string_create(NULL);
+    string_append_fmt(&flag, "%s%s", prefix, rel.data);
+    string_array_push(args, flag.data);
+    string_free(&rel);
+    string_free(&flag);
+}
+
+static bool path_needs_relative(const char *path) {
+    if (strlen(path) > 240) return true;
+    for (const unsigned char *p = (const unsigned char *)path; *p; p++) {
+        if (*p >= 0x80) return true;
+    }
+    return false;
+}
+
+/* Flags Cast did not construct, from pkg-config, dependency
+ * ldflags, or the manifest, keep their exact form unless they carry
+ * a path a child tool would mangle or reject for length. An rpath
+ * is runtime state, so it becomes $ORIGIN-relative instead of
+ * working-directory-relative. */
+static void push_maybe_relative_flag(Array *args, const char *flag, const char *out_bin) {
+    const char *prefixes[] = { "-I", "-L", "-Wl,--out-implib," };
+    for (size_t i = 0; i < sizeof(prefixes) / sizeof(prefixes[0]); i++) {
+        size_t prefix_len = strlen(prefixes[i]);
+        if (strncmp(flag, prefixes[i], prefix_len) == 0 && fs_path_is_absolute(flag + prefix_len) &&
+            path_needs_relative(flag + prefix_len)) {
+            push_prefixed_path_arg(args, prefixes[i], flag + prefix_len);
+            return;
+        }
+    }
+    const char *rpath_prefix = "-Wl,-rpath,";
+    size_t rpath_len = strlen(rpath_prefix);
+    if (out_bin && strncmp(flag, rpath_prefix, rpath_len) == 0 &&
+        fs_path_is_absolute(flag + rpath_len) && path_needs_relative(flag + rpath_len)) {
+        String out_dir = string_create(out_bin);
+        char *slash = strrchr(out_dir.data, '/');
+        char *backslash = strrchr(out_dir.data, '\\');
+        char *cut = slash > backslash ? slash : backslash;
+        if (cut && cut != out_dir.data) {
+            *cut = '\0';
+            out_dir.len = strlen(out_dir.data);
+            String rel = string_create(NULL);
+            fs_path_relative_to(out_dir.data, flag + rpath_len, &rel);
+            if (!fs_path_is_absolute(rel.data)) {
+                String rewritten = string_create(NULL);
+#if defined(__APPLE__)
+                string_append_fmt(&rewritten, "-Wl,-rpath,@executable_path/%s", rel.data);
+#else
+                string_append_fmt(&rewritten, "-Wl,-rpath,$ORIGIN/%s", rel.data);
+#endif
+                string_array_push(args, rewritten.data);
+                string_free(&rewritten);
+                string_free(&rel);
+                string_free(&out_dir);
+                return;
+            }
+            string_free(&rel);
+        }
+        string_free(&out_dir);
+    }
+    string_array_push(args, flag);
+}
+
 static void apply_common_flags(Array *args, const Compiler *compiler, const Manifest *manifest, const char *project_dir, bool release, const Array *extra_include_dirs, const Array *extra_flags) {
     const char *target_type = manifest->package.target_type.data;
     if (strcmp(target_type, "dylib") == 0 || strcmp(target_type, "sharedlib") == 0 ||
@@ -141,13 +221,10 @@ static void apply_common_flags(Array *args, const Compiler *compiler, const Mani
         fs_path_join(generated_dir.data, release ? "release" : "debug", &profile_dir);
         String include_dir = string_create(NULL);
         fs_path_join(profile_dir.data, "generated", &include_dir);
-        String inc_flag = string_create(NULL);
-        string_append_fmt(&inc_flag, "-I%s", include_dir.data);
-        string_array_push(args, inc_flag.data);
+        push_prefixed_path_arg(args, "-I", include_dir.data);
         string_free(&generated_dir);
         string_free(&profile_dir);
         string_free(&include_dir);
-        string_free(&inc_flag);
     }
 
     for (size_t i = 0; i < manifest->build.include_dirs.len; i++) {
@@ -158,19 +235,13 @@ static void apply_common_flags(Array *args, const Compiler *compiler, const Mani
         } else {
             string_append_str(&full_inc, inc);
         }
-        String inc_flag = string_create(NULL);
-        string_append_fmt(&inc_flag, "-I%s", full_inc.data);
-        string_array_push(args, inc_flag.data);
+        push_prefixed_path_arg(args, "-I", full_inc.data);
         string_free(&full_inc);
-        string_free(&inc_flag);
     }
 
     if (extra_include_dirs) {
         for (size_t i = 0; i < extra_include_dirs->len; i++) {
-            String inc_flag = string_create(NULL);
-            string_append_fmt(&inc_flag, "-I%s", (const char *)array_get(extra_include_dirs, i));
-            string_array_push(args, inc_flag.data);
-            string_free(&inc_flag);
+            push_prefixed_path_arg(args, "-I", (const char *)array_get(extra_include_dirs, i));
         }
     }
 
@@ -193,7 +264,7 @@ static void apply_common_flags(Array *args, const Compiler *compiler, const Mani
 
     if (extra_flags) {
         for (size_t i = 0; i < extra_flags->len; i++) {
-            string_array_push(args, (const char *)array_get(extra_flags, i));
+            push_maybe_relative_flag(args, (const char *)array_get(extra_flags, i), NULL);
         }
     }
 
@@ -238,12 +309,12 @@ Array compiler_compile_args(const Compiler *compiler, const Manifest *manifest, 
         string_array_push(&args, "-MMD");
         string_array_push(&args, "-MP");
         string_array_push(&args, "-MF");
-        string_array_push(&args, depfile);
+        push_path_arg(&args, depfile);
     }
     string_array_push(&args, "-c");
-    string_array_push(&args, src);
+    push_path_arg(&args, src);
     string_array_push(&args, "-o");
-    string_array_push(&args, out_obj);
+    push_path_arg(&args, out_obj);
 
     apply_common_flags(&args, compiler, manifest, project_dir, release, extra_include_dirs, extra_flags);
     return args;
@@ -260,7 +331,7 @@ ProcessResult compiler_compile_object(const Compiler *compiler, const Manifest *
 Array compiler_check_args(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, bool release, const Array *extra_include_dirs, const Array *extra_flags) {
     Array args = args_with_prefix(compiler);
     string_array_push(&args, "-fsyntax-only");
-    string_array_push(&args, src);
+    push_path_arg(&args, src);
     apply_common_flags(&args, compiler, manifest, project_dir, release, extra_include_dirs, extra_flags);
     return args;
 }
@@ -273,15 +344,15 @@ ProcessResult compiler_check_syntax(const Compiler *compiler, const Manifest *ma
     return res;
 }
 
-static void append_link_args(Array *args, const Manifest *manifest, const Array *extra_link_inputs, const Array *extra_link_args) {
+static void append_link_args(Array *args, const Manifest *manifest, const char *out_bin, const Array *extra_link_inputs, const Array *extra_link_args) {
     if (extra_link_inputs) {
         for (size_t i = 0; i < extra_link_inputs->len; i++) {
-            string_array_push(args, (const char *)array_get(extra_link_inputs, i));
+            push_path_arg(args, (const char *)array_get(extra_link_inputs, i));
         }
     }
 
     for (size_t i = 0; i < manifest->build.ldflags.len; i++) {
-        string_array_push(args, (const char *)array_get(&manifest->build.ldflags, i));
+        push_maybe_relative_flag(args, (const char *)array_get(&manifest->build.ldflags, i), out_bin);
     }
 
     for (size_t i = 0; i < manifest->build.libs.len; i++) {
@@ -298,7 +369,7 @@ static void append_link_args(Array *args, const Manifest *manifest, const Array 
 
     if (extra_link_args) {
         for (size_t i = 0; i < extra_link_args->len; i++) {
-            string_array_push(args, (const char *)array_get(extra_link_args, i));
+            push_maybe_relative_flag(args, (const char *)array_get(extra_link_args, i), out_bin);
         }
     }
 }
@@ -315,9 +386,9 @@ ProcessResult compiler_link_binary(const Compiler *compiler, const Manifest *man
         }
         Array args = string_array_create();
         string_array_push(&args, "rcs");
-        string_array_push(&args, out_bin);
+        push_path_arg(&args, out_bin);
         for (size_t i = 0; i < objects->len; i++) {
-            string_array_push(&args, (const char *)array_get(objects, i));
+            push_path_arg(&args, (const char *)array_get(objects, i));
         }
 
         if (verbose) {
@@ -342,11 +413,11 @@ ProcessResult compiler_link_binary(const Compiler *compiler, const Manifest *man
 #if defined(_WIN32)
         /* Import library next to the DLL: lib<name>.dll.a, the
          * MinGW convention consumers link against. */
-        String implib = string_create(NULL);
-        string_append_fmt(&implib, "-Wl,--out-implib,%.*s/lib%s.dll.a",
+        String implib_path = string_create(NULL);
+        string_append_fmt(&implib_path, "%.*slib%s.dll.a",
                           (int)(strlen(out_bin) - out_base.len), out_bin, manifest->package.name.data);
-        string_array_push(&args, implib.data);
-        string_free(&implib);
+        push_prefixed_path_arg(&args, "-Wl,--out-implib,", implib_path.data);
+        string_free(&implib_path);
 #elif defined(__APPLE__)
         String install_name = string_create(NULL);
         string_append_fmt(&install_name, "-Wl,-install_name,@rpath/%s", out_base.data);
@@ -362,13 +433,13 @@ ProcessResult compiler_link_binary(const Compiler *compiler, const Manifest *man
     }
 
     string_array_push(&args, "-o");
-    string_array_push(&args, out_bin);
+    push_path_arg(&args, out_bin);
 
     for (size_t i = 0; i < objects->len; i++) {
-        string_array_push(&args, (const char *)array_get(objects, i));
+        push_path_arg(&args, (const char *)array_get(objects, i));
     }
 
-    append_link_args(&args, manifest, extra_link_inputs, extra_link_args);
+    append_link_args(&args, manifest, out_bin, extra_link_inputs, extra_link_args);
 
     const ProfileConfig *profile = release ? &manifest->profile_release : &manifest->profile_debug;
     for (size_t i = 0; i < profile->flags.len; i++) {
@@ -390,13 +461,13 @@ ProcessResult compiler_link_executable(const Compiler *compiler, const Manifest 
     (void)project_dir;
     Array args = args_with_prefix(compiler);
     string_array_push(&args, "-o");
-    string_array_push(&args, out_bin);
+    push_path_arg(&args, out_bin);
 
     for (size_t i = 0; i < objects->len; i++) {
-        string_array_push(&args, (const char *)array_get(objects, i));
+        push_path_arg(&args, (const char *)array_get(objects, i));
     }
 
-    append_link_args(&args, manifest, extra_link_inputs, extra_link_args);
+    append_link_args(&args, manifest, out_bin, extra_link_inputs, extra_link_args);
 
     const ProfileConfig *profile = release ? &manifest->profile_release : &manifest->profile_debug;
     for (size_t i = 0; i < profile->flags.len; i++) {

@@ -178,7 +178,10 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
 
         print_status("Running", COLOR_BOLD_GREEN, "%s", targets[i].name.data);
 
-        int exit_code = process_spawn_interactive(targets[i].bin.data, NULL);
+        String rel_bin = string_create(NULL);
+        fs_path_relative_to_cwd(targets[i].bin.data, &rel_bin);
+        int exit_code = process_spawn_interactive(rel_bin.data, NULL);
+        string_free(&rel_bin);
         bool use_color = colors_use_color();
         if (exit_code == 0) {
             if (use_color) {

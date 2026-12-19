@@ -116,7 +116,10 @@ bool cmd_run(bool release, bool verbose, size_t jobs, bool offline, const Array 
 
     print_status("Running", COLOR_BOLD_GREEN, "`%s`", build_res.target_path.data);
 
-    int exit_code = process_spawn_interactive(build_res.target_path.data, args);
+    String rel_target = string_create(NULL);
+    fs_path_relative_to_cwd(build_res.target_path.data, &rel_target);
+    int exit_code = process_spawn_interactive(rel_target.data, args);
+    string_free(&rel_target);
     bool success = true;
     if (exit_code != 0) {
         if (exit_code > 0) {
@@ -334,7 +337,10 @@ bool cmd_fmt(bool check_only) {
     }
 
     for (size_t i = 0; i < files.len; i++) {
-        string_array_push(&args, (const char *)array_get(&files, i));
+        String rel_file = string_create(NULL);
+        fs_path_relative_to_cwd((const char *)array_get(&files, i), &rel_file);
+        string_array_push(&args, rel_file.data);
+        string_free(&rel_file);
     }
 
     ProcessResult res = process_run(clang_fmt.data, &args);
