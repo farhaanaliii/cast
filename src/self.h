@@ -11,8 +11,5 @@ bool cmd_self_update(bool check_only);
  * running Cast may still hold the old file. */
 void cast_self_cleanup_old(void);
 
-/* Exposed for unit tests. */
-bool cast_self_select_release(const char *json, const char *current_version, String *out_tag);
-void cast_sha256_hex(const unsigned char *data, size_t len, String *out_hex);
 
 #endif

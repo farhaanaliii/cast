@@ -40,6 +40,14 @@ bool fs_is_file(const char *path) {
     return S_ISREG(st.st_mode);
 }
 
+long fs_process_id(void) {
+#ifdef _WIN32
+    return (long)GetCurrentProcessId();
+#else
+    return (long)getpid();
+#endif
+}
+
 #ifdef _WIN32
 #define lstat(p, s) stat(p, s)
 #ifndef S_ISLNK
@@ -331,12 +339,7 @@ bool fs_copy_file(const char *src, const char *dst) {
     FILE *in = fopen(src, "rb");
     if (!in) return false;
     String temp_path = string_create(NULL);
-#ifdef _WIN32
-    long pid = (long)GetCurrentProcessId();
-#else
-    long pid = (long)getpid();
-#endif
-    string_append_fmt(&temp_path, "%s.cast-tmp-%ld", dst, pid);
+    string_append_fmt(&temp_path, "%s.cast-tmp-%ld", dst, fs_process_id());
     FILE *out = fopen(temp_path.data, "wb");
     if (!out) {
         fclose(in);
@@ -372,12 +375,7 @@ static unsigned long atomic_write_counter = 0;
 bool fs_write_file(const char *path, const char *content) {
     if (!path || path[0] == '\0') return false;
     String temp_path = string_create(NULL);
-#ifdef _WIN32
-    long pid = (long)GetCurrentProcessId();
-#else
-    long pid = (long)getpid();
-#endif
-    string_append_fmt(&temp_path, "%s.cast-tmp-%ld-%lu", path, pid, atomic_write_counter++);
+    string_append_fmt(&temp_path, "%s.cast-tmp-%ld-%lu", path, fs_process_id(), atomic_write_counter++);
 
     FILE *f = fopen(temp_path.data, "wb");
     if (!f) {
@@ -446,13 +444,8 @@ bool fs_lock_acquire(const char *lock_path, FsLock *out_lock, String *out_error)
     out_lock->fd = -1;
     out_lock->handle = NULL;
     out_lock->path = string_create(lock_path);
-    String parent = string_create(lock_path);
-    char *slash = strrchr(parent.data, '/');
-    char *backslash = strrchr(parent.data, '\\');
-    char *cut = slash > backslash ? slash : backslash;
-    if (cut && cut != parent.data) {
-        *cut = '\0';
-        parent.len = strlen(parent.data);
+    String parent = string_create(NULL);
+    if (fs_path_parent(lock_path, &parent)) {
         String reason = string_create(NULL);
         if (!fs_mkdir_p_error(parent.data, &reason)) {
             string_append_fmt(out_error, "could not create lock directory %s", reason.data);
@@ -565,17 +558,27 @@ void fs_path_join(const char *base, const char *child, String *out_path) {
     }
 }
 
+bool fs_path_parent(const char *path, String *out_parent) {
+    string_clear(out_parent);
+    if (!path) return false;
+    const char *slash = strrchr(path, '/');
+    const char *backslash = strrchr(path, '\\');
+    const char *cut = slash > backslash ? slash : backslash;
+    if (!cut || cut == path) return false;
+    string_append_fmt(out_parent, "%.*s", (int)(cut - path), path);
+    return true;
+}
+
 void fs_path_basename(const char *path, String *out_base) {
     string_clear(out_base);
     if (!path) return;
-    const char *last_slash1 = strrchr(path, '/');
-    const char *last_slash2 = strrchr(path, '\\');
-    const char *last_slash = (last_slash1 > last_slash2) ? last_slash1 : last_slash2;
-    if (last_slash) {
-        string_append_str(out_base, last_slash + 1);
+    String parent = string_create(NULL);
+    if (fs_path_parent(path, &parent)) {
+        string_append_str(out_base, path + parent.len + 1);
     } else {
         string_append_str(out_base, path);
     }
+    string_free(&parent);
 }
 
 void fs_path_file_stem(const char *path, String *out_stem) {

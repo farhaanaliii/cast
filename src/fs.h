@@ -40,6 +40,8 @@ bool fs_get_mtime(const char *path, time_t *out_mtime);
 bool fs_get_mtime_ns(const char *path, int64_t *out_mtime_ns);
 
 void fs_path_join(const char *base, const char *child, String *out_path);
+bool fs_path_parent(const char *path, String *out_parent);
+long fs_process_id(void);
 void fs_path_basename(const char *path, String *out_base);
 void fs_path_file_stem(const char *path, String *out_stem);
 void fs_path_extension(const char *path, String *out_ext);

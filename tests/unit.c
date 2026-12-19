@@ -6,7 +6,8 @@
 #include "compiler.h"
 #include "fs.h"
 #include "colors.h"
-#include "self.h"
+#include "self_internal.h"
+#include "sha256.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

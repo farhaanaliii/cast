@@ -149,13 +149,8 @@ static bool git_is_repo(const char *path) {
 }
 
 static bool ensure_parent(const char *path, String *out_error) {
-    String parent = string_create(path);
-    char *slash = strrchr(parent.data, '/');
-    char *backslash = strrchr(parent.data, 92);
-    char *cut = slash > backslash ? slash : backslash;
-    if (cut && cut != parent.data) {
-        *cut = 0;
-        parent.len = strlen(parent.data);
+    String parent = string_create(NULL);
+    if (fs_path_parent(path, &parent)) {
         String reason = string_create(NULL);
         if (!fs_mkdir_p_error(parent.data, &reason)) {
             string_append_fmt(out_error, "could not create cache directory %s", reason.data);
