@@ -7,6 +7,39 @@
 #include <string.h>
 #include <ctype.h>
 
+/* Package names become artifact and header file names handed to
+ * binutils, which mangles non-ASCII bytes on Windows. A directory
+ * named in any language still scaffolds: keep ASCII letters,
+ * digits, '-' and '_', fold every other character to '-', and
+ * fall back to "app" when nothing usable remains. */
+static String sanitize_package_name(const char *name) {
+    String out = string_create(NULL);
+    const unsigned char *p = (const unsigned char *)name;
+    while (*p) {
+        unsigned char c = *p;
+        if (c < 0x80) {
+            if (isalnum(c) || c == '-' || c == '_') {
+                string_append_char(&out, (char)c);
+            } else if (out.len > 0 && out.data[out.len - 1] != '-') {
+                string_append_char(&out, '-');
+            }
+            p++;
+        } else {
+            if (out.len > 0 && out.data[out.len - 1] != '-') {
+                string_append_char(&out, '-');
+            }
+            /* Skip the rest of this UTF-8 sequence. */
+            p++;
+            while ((*p & 0xc0) == 0x80) p++;
+        }
+    }
+    while (out.len > 0 && out.data[out.len - 1] == '-') {
+        out.data[--out.len] = '\0';
+    }
+    if (out.len == 0) string_append_str(&out, "app");
+    return out;
+}
+
 static bool create_project_files(const char *dir_path, const char *name, bool is_cpp, const char *target_type) {
     Manifest manifest = manifest_create_default(name, is_cpp, target_type);
 
@@ -178,10 +211,12 @@ bool cmd_new(const char *name, bool is_cpp, const char *target_type) {
 
     String base = string_create(NULL);
     fs_path_basename(name, &base);
+    String package_name = sanitize_package_name(base.data);
 
-    if (!create_project_files(name, base.data, is_cpp, target_type)) {
+    if (!create_project_files(name, package_name.data, is_cpp, target_type)) {
         fprintf(stderr, "error: failed to create project files for `%s`\n", name);
         string_free(&base);
+        string_free(&package_name);
         return false;
     }
 
@@ -192,8 +227,9 @@ bool cmd_new(const char *name, bool is_cpp, const char *target_type) {
         target_kind = "static library (a/lib)";
     }
 
-    print_status("Created", COLOR_BOLD_GREEN, "%s `%s` package", target_kind, name);
+    print_status("Created", COLOR_BOLD_GREEN, "%s `%s` package", target_kind, package_name.data);
     string_free(&base);
+    string_free(&package_name);
     return true;
 }
 
@@ -230,12 +266,13 @@ bool cmd_init(bool is_cpp, const char *target_type) {
 
     String name = string_create(NULL);
     fs_path_basename(cwd.data, &name);
-    if (name.len == 0) string_append_str(&name, "app");
+    String package_name = sanitize_package_name(name.data);
 
-    if (!create_project_files(cwd.data, name.data, is_cpp, target_type)) {
+    if (!create_project_files(cwd.data, package_name.data, is_cpp, target_type)) {
         fprintf(stderr, "error: failed to initialize package in `%s`\n", cwd.data);
         string_free(&cwd);
         string_free(&name);
+        string_free(&package_name);
         return false;
     }
 
@@ -246,9 +283,10 @@ bool cmd_init(bool is_cpp, const char *target_type) {
         target_kind = "static library (a/lib)";
     }
 
-    print_status("Created", COLOR_BOLD_GREEN, "%s `%s` package", target_kind, name.data);
+    print_status("Created", COLOR_BOLD_GREEN, "%s `%s` package", target_kind, package_name.data);
     string_free(&cwd);
     string_free(&name);
+    string_free(&package_name);
     return true;
 }
 
