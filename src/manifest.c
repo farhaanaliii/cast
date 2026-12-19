@@ -122,15 +122,7 @@ bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String
     }
 
     TomlDoc doc;
-    String parse_error = string_create(NULL);
-    bool parsed = toml_parse(content.data, &doc, &parse_error);
-    string_free(&content);
-    if (!parsed) {
-        string_append_fmt(out_error, "invalid manifest in `%s`: %s", out_path->data, parse_error.data);
-        string_free(&parse_error);
-        return false;
-    }
-    string_free(&parse_error);
+    if (!toml_parse_content(&content, out_path->data, "manifest", "", &doc, out_error)) return false;
 
     if (!cast_manifest_validate(&doc, out_path->data, out_error)) {
         toml_free(&doc);

@@ -1,6 +1,5 @@
 #include "registry_internal.h"
 #include "fs.h"
-#include "process.h"
 #include "toml.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,18 +37,12 @@ bool cast_lock_load(const char *root_dir, Array *out_entries, bool *out_exists, 
         return false;
     }
     TomlDoc doc;
-    String parse_error = string_create(NULL);
-    bool parsed = toml_parse(content.data, &doc, &parse_error);
-    string_free(&content);
-    if (!parsed) {
-        string_append_fmt(out_error, "invalid lockfile in `%s`: %s, run `cast update` to rewrite it", path.data, parse_error.data);
-        string_free(&parse_error);
+    if (!toml_parse_content(&content, path.data, "lockfile", ", run `cast update` to rewrite it", &doc, out_error)) {
         string_free(&path);
         array_free(out_entries);
         *out_entries = (Array){ 0 };
         return false;
     }
-    string_free(&parse_error);
 
     bool ok = true;
     static const char *const keys[] = { "name", "source", "version", "git", "tag", "rev", "recipe_hash" };

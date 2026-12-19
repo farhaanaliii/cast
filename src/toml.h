@@ -35,6 +35,10 @@ typedef struct {
 } TomlDoc;
 
 bool toml_parse(const char *content, TomlDoc *out_doc, String *out_error);
+/* Parse content (freed here) read from path; errors read
+ * "invalid <what> in `<path>`: <detail><suffix>". */
+bool toml_parse_content(String *content, const char *path, const char *what, const char *suffix,
+                        TomlDoc *out_doc, String *out_error);
 void toml_free(TomlDoc *doc);
 
 const TomlSection *toml_get_section(const TomlDoc *doc, const char *section_name);

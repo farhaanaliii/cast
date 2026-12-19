@@ -374,6 +374,18 @@ bool toml_parse(const char *content, TomlDoc *out_doc, String *out_error) {
     return ok;
 }
 
+bool toml_parse_content(String *content, const char *path, const char *what, const char *suffix,
+                        TomlDoc *out_doc, String *out_error) {
+    String parse_error = string_create(NULL);
+    bool parsed = toml_parse(content->data, out_doc, &parse_error);
+    string_free(content);
+    if (!parsed) {
+        string_append_fmt(out_error, "invalid %s in `%s`: %s%s", what, path, parse_error.data, suffix);
+    }
+    string_free(&parse_error);
+    return parsed;
+}
+
 void toml_free(TomlDoc *doc) {
     array_free_elements(&doc->sections, free_section);
 }

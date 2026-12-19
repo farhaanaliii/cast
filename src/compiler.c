@@ -2,7 +2,6 @@
 #include "compiler_internal.h"
 #include "manifest_internal.h"
 #include "fs.h"
-#include "colors.h"
 #include "process.h"
 #include <stdio.h>
 #include <stdlib.h>

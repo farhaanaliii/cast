@@ -1,6 +1,5 @@
 #include "registry_internal.h"
 #include "fs.h"
-#include "process.h"
 #include "toml.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,17 +46,11 @@ bool cast_index_load(const char *index_dir, const char *dep_name, CastIndex *out
         return false;
     }
     TomlDoc doc;
-    String parse_error = string_create(NULL);
-    bool parsed = toml_parse(content.data, &doc, &parse_error);
-    string_free(&content);
-    if (!parsed) {
-        string_append_fmt(out_error, "invalid index entry in `%s`: %s", path.data, parse_error.data);
-        string_free(&parse_error);
+    if (!toml_parse_content(&content, path.data, "index entry", "", &doc, out_error)) {
         string_free(&path);
         cast_index_free(out_index);
         return false;
     }
-    string_free(&parse_error);
 
     String context = string_create(NULL);
     string_append_fmt(&context, "invalid index entry in `%s`", path.data);
