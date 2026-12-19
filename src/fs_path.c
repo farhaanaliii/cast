@@ -15,6 +15,12 @@ bool cast_fs_path_is_sep(char c) {
     return c == '/' || c == '\\';
 }
 
+bool fs_target_dir_unsafe(const char *target) {
+    return !target || target[0] == '\0' || strcmp(target, ".") == 0 ||
+           strcmp(target, "/") == 0 || strstr(target, "..") != NULL ||
+           target[0] == '/' || target[0] == '\\';
+}
+
 void fs_path_join(const char *base, const char *child, String *out_path) {
     string_clear(out_path);
     if (!base || strlen(base) == 0) {

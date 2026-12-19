@@ -17,12 +17,10 @@
 #include <ctype.h>
 
 bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
-    String cwd = string_create(NULL);
-    fs_get_cwd(&cwd);
-
+    String cwd;
     Manifest manifest;
-    String manifest_path = string_create(NULL);
-    if (!cast_cmd_load_manifest(cwd.data, &manifest, &manifest_path)) {
+    String manifest_path;
+    if (!cast_cmd_load_cwd_manifest(&cwd, &manifest, &manifest_path)) {
         string_free(&cwd);
         string_free(&manifest_path);
         return false;

@@ -96,12 +96,6 @@ static const char *profile_info(bool release) {
     return release ? "`release` profile [optimized]" : "`dev` profile [unoptimized + debuginfo]";
 }
 
-static bool target_dir_unsafe(const char *target) {
-    return !target || target[0] == '\0' || strcmp(target, ".") == 0 ||
-           strcmp(target, "/") == 0 || strstr(target, "..") != NULL ||
-           target[0] == '/' || target[0] == '\\';
-}
-
 static bool builder_build_locked(const Builder *b, BuildResult *out_res, String *out_error) {
     double start_time = cast_monotonic_seconds();
     const char *mode_str = b->release ? "release" : "debug";
@@ -109,7 +103,7 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
     bool compiling_printed = false;
 
     const char *target = b->manifest->build.target_dir.data;
-    if (target_dir_unsafe(target)) {
+    if (fs_target_dir_unsafe(target)) {
         string_append_fmt(out_error, "invalid or unsafe target directory `%s`", target ? target : "");
         return false;
     }
@@ -508,7 +502,7 @@ bool builder_check(const Builder *b, String *out_error) {
  * first build's fresh objects and does no redundant work. */
 bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
     const char *target = b->manifest->build.target_dir.data;
-    if (target_dir_unsafe(target)) {
+    if (fs_target_dir_unsafe(target)) {
         return builder_build_locked(b, out_res, out_error);
     }
     String target_dir = string_create(NULL);

@@ -51,6 +51,9 @@ bool fs_which(const char *binary_name, String *out_path);
 bool fs_get_cwd(String *out_cwd);
 bool fs_canonical_path(const char *path, String *out_path);
 bool fs_path_is_absolute(const char *path);
+/* A target_dir that is empty, the project root, absolute, or
+ * escapes through `..` must never be built into or deleted. */
+bool fs_target_dir_unsafe(const char *target);
 /* Express path relative to base_dir when both are absolute and share
  * a root (same drive or UNC share on Windows). Relative input is
  * copied unchanged; a different root copies the original path.
