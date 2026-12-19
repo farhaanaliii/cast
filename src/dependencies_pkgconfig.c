@@ -55,6 +55,8 @@ bool cast_dependencies_resolve_pkg_config(const Manifest *manifest, ResolvedDepe
 
     Array names = string_array_create();
     Array hints = string_array_create();
+    String pkg_config_path = string_create(NULL);
+    bool ok = false;
     for (size_t i = 0; i < manifest->build.pkg_config.len; i++) {
         const char *entry = (const char *)array_get(&manifest->build.pkg_config, i);
         String name, hint;
@@ -63,9 +65,7 @@ bool cast_dependencies_resolve_pkg_config(const Manifest *manifest, ResolvedDepe
             string_append_fmt(out_error, "invalid pkg_config package name `%s` in Cast.toml", entry);
             string_free(&name);
             string_free(&hint);
-            string_array_free(&names);
-            string_array_free(&hints);
-            return false;
+            goto done;
         }
         string_array_push(&names, name.data);
         string_array_push(&hints, hint.data);
@@ -73,7 +73,6 @@ bool cast_dependencies_resolve_pkg_config(const Manifest *manifest, ResolvedDepe
         string_free(&hint);
     }
 
-    String pkg_config_path = string_create(NULL);
     if (!fs_which("pkg-config", &pkg_config_path)) {
         string_append_str(out_error, "`pkg-config` not found on PATH but Cast.toml lists pkg_config packages");
         for (size_t i = 0; i < names.len; i++) {
@@ -82,10 +81,7 @@ bool cast_dependencies_resolve_pkg_config(const Manifest *manifest, ResolvedDepe
                 string_append_fmt(out_error, "\n  `%s`: %s", string_array_get(&names, i), hint);
             }
         }
-        string_free(&pkg_config_path);
-        string_array_free(&names);
-        string_array_free(&hints);
-        return false;
+        goto done;
     }
 
     const char *modes[] = { "--cflags", "--libs" };
@@ -103,8 +99,7 @@ bool cast_dependencies_resolve_pkg_config(const Manifest *manifest, ResolvedDepe
             bool named = false;
             for (size_t i = 0; i < names.len; i++) {
                 Array exists_args = string_array_create();
-                string_array_push(&exists_args, "--exists");
-                string_array_push(&exists_args, string_array_get(&names, i));
+                string_array_push_many(&exists_args, "--exists", string_array_get(&names, i), NULL);
                 ProcessResult exists = process_run(pkg_config_path.data, &exists_args);
                 string_array_free(&exists_args);
                 bool missing = exists.exit_code != 0;
@@ -122,19 +117,18 @@ bool cast_dependencies_resolve_pkg_config(const Manifest *manifest, ResolvedDepe
             if (!named) {
                 string_append_fmt(out_error, "pkg-config %s failed for package `%s`", modes[mode], string_array_get(&names, 0));
             }
-            string_free(&pkg_config_path);
-            string_array_free(&names);
-            string_array_free(&hints);
-            return false;
+            goto done;
         }
         split_flags(res.stdout_buf.data, mode == 0 ? &out->compile_flags : &out->link_args);
         string_append_line(&out->fingerprint_input, res.stdout_buf.data);
         process_result_free(&res);
     }
 
+    ok = true;
+done:
     string_free(&pkg_config_path);
     string_array_free(&names);
     string_array_free(&hints);
-    return true;
+    return ok;
 }
 

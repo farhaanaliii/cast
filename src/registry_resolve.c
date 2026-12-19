@@ -250,15 +250,13 @@ static bool tag_lock_ok(const Dependency *dep, const CastLockEntry *lock_entry) 
 PinnedPackage *cast_registry_resolve_git(CastCollect *collect, const Dependency *dep,
                                              const CastLockEntry *lock_entry, bool selected, String *out_error) {
     String bare_path = string_create(NULL);
-    if (!cast_ensure_bare(dep->name.data, dep->git.data, collect->offline, &bare_path, out_error)) {
-        string_free(&bare_path);
-        return NULL;
-    }
     String target_tag = string_create(NULL);
     String target_spec = string_create(NULL);
     String expected_rev = string_create(NULL);
     String report_from = string_create(NULL);
+    PinnedPackage *pkg = NULL;
     bool lock_used = false;
+    if (!cast_ensure_bare(dep->name.data, dep->git.data, collect->offline, &bare_path, out_error)) goto done;
 
     if (dep->rev.len > 0) {
         string_append_str(&target_spec, dep->rev.data);
@@ -268,12 +266,7 @@ PinnedPackage *cast_registry_resolve_git(CastCollect *collect, const Dependency 
         if (lock_entry && collect->mode == REGISTRY_BUILD && !lock_ok) {
             cast_registry_lock_mismatch_fmt(out_error, dep->name.data, "lock pins %s rev %s, manifest asks for git `%s` rev %s",
                               lock_entry->git.data, lock_entry->rev.data, dep->git.data, dep->rev.data);
-            string_free(&bare_path);
-            string_free(&target_tag);
-            string_free(&target_spec);
-            string_free(&expected_rev);
-            string_free(&report_from);
-            return NULL;
+            goto done;
         }
         if (lock_ok) {
             string_append_str(&expected_rev, lock_entry->rev.data);
@@ -295,12 +288,7 @@ PinnedPackage *cast_registry_resolve_git(CastCollect *collect, const Dependency 
                         string_free(&fetch_error);
                         string_free(&baseline_prefix);
                         string_free(&baseline_version);
-                        string_free(&bare_path);
-                        string_free(&target_tag);
-                        string_free(&target_spec);
-                        string_free(&expected_rev);
-                        string_free(&report_from);
-                        return NULL;
+                        goto done;
                     }
                     string_free(&fetch_error);
                 }
@@ -336,12 +324,7 @@ PinnedPackage *cast_registry_resolve_git(CastCollect *collect, const Dependency 
             if (!lock_ok) {
                 cast_registry_lock_mismatch_fmt(out_error, dep->name.data, "lock pins %s tag %s, manifest asks for git `%s` tag %s",
                                   lock_entry->git.data, lock_entry->tag.data, dep->git.data, dep->tag.data);
-                string_free(&bare_path);
-                string_free(&target_tag);
-                string_free(&target_spec);
-                string_free(&expected_rev);
-                string_free(&report_from);
-                return NULL;
+                goto done;
             }
             string_append_str(&target_tag, lock_entry->tag.data);
             string_append_str(&expected_rev, lock_entry->rev.data);
@@ -360,7 +343,6 @@ PinnedPackage *cast_registry_resolve_git(CastCollect *collect, const Dependency 
     String fetch_error = string_create(NULL);
     bool resolved_ok = cast_resolve_rev_with_fetch(dep->name.data, bare_path.data, dep->git.data, target_spec.data,
                                               collect->offline, &resolved, &fetch_error);
-    PinnedPackage *pkg = NULL;
     if (!resolved_ok) {
         if (dep->tag.len > 0) {
             string_append_fmt(out_error, "dependency `%s`: tag `%s` not found in `%s`", dep->name.data, target_tag.data, dep->git.data);
@@ -377,6 +359,7 @@ PinnedPackage *cast_registry_resolve_git(CastCollect *collect, const Dependency 
     }
     string_free(&resolved);
     string_free(&fetch_error);
+done:
     string_free(&bare_path);
     string_free(&target_tag);
     string_free(&target_spec);

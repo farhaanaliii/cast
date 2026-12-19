@@ -139,6 +139,23 @@ static void git_failure(String *out_error, const char *dep_name, const char *act
     string_free(&detail);
 }
 
+/* Run git with args (freed here); on failure report through
+ * git_failure and remove remove_path when given. */
+static bool run_git_checked(Array *args, const char *dep_name, const char *action, const char *target,
+                            const char *remove_path, String *out_error) {
+    ProcessResult result;
+    bool ran = run_git(args, &result, out_error);
+    string_array_free(args);
+    if (!ran) return false;
+    bool ok = result.exit_code == 0;
+    if (!ok) {
+        git_failure(out_error, dep_name, action, target, &result);
+        if (remove_path) fs_remove_all(remove_path);
+    }
+    process_result_free(&result);
+    return ok;
+}
+
 static bool git_is_repo(const char *path) {
     Array args = string_array_create();
     string_array_push_many(&args, "-C", path, "rev-parse", "--git-dir", NULL);
@@ -168,35 +185,14 @@ bool cast_ensure_bare(const char *dep_name, const char *url, bool offline, Strin
     print_downloading_once();
     Array args = string_array_create();
     string_array_push_many(&args, "clone", "--bare", "--quiet", url, out_path->data, NULL);
-    ProcessResult result;
-    bool ran = run_git(&args, &result, out_error);
-    string_array_free(&args);
-    if (!ran) return false;
-    if (result.exit_code != 0) {
-        git_failure(out_error, dep_name, "clone", url, &result);
-        process_result_free(&result);
-        fs_remove_all(out_path->data);
-        return false;
-    }
-    process_result_free(&result);
-    return true;
+    return run_git_checked(&args, dep_name, "clone", url, out_path->data, out_error);
 }
 
 bool cast_fetch_bare(const char *dep_name, const char *bare_path, const char *url, String *out_error) {
     print_downloading_once();
     Array args = string_array_create();
     string_array_push_many(&args, "-C", bare_path, "fetch", "--force", "--tags", "--quiet", "origin", NULL);
-    ProcessResult result;
-    bool ran = run_git(&args, &result, out_error);
-    string_array_free(&args);
-    if (!ran) return false;
-    if (result.exit_code != 0) {
-        git_failure(out_error, dep_name, "fetch", url, &result);
-        process_result_free(&result);
-        return false;
-    }
-    process_result_free(&result);
-    return true;
+    return run_git_checked(&args, dep_name, "fetch", url, NULL, out_error);
 }
 
 static bool resolve_rev_in_bare(const char *bare_path, const char *spec, String *out_rev) {
@@ -295,13 +291,7 @@ bool cast_ensure_checkout(const char *dep_name, const char *display_version, con
              * build output under target/ is left alone. The cache
              * lock held by the caller makes this race-free. */
             Array checkout_args = string_array_create();
-            string_array_push(&checkout_args, "-C");
-            string_array_push(&checkout_args, out_path->data);
-            string_array_push(&checkout_args, "checkout");
-            string_array_push(&checkout_args, "--detach");
-            string_array_push(&checkout_args, "--force");
-            string_array_push(&checkout_args, "--quiet");
-            string_array_push(&checkout_args, rev);
+            string_array_push_many(&checkout_args, "-C", out_path->data, "checkout", "--detach", "--force", "--quiet", rev, NULL);
             ProcessResult checkout_result;
             String checkout_error = string_create(NULL);
             bool checkout_ran = run_git(&checkout_args, &checkout_result, &checkout_error);
@@ -321,35 +311,11 @@ bool cast_ensure_checkout(const char *dep_name, const char *display_version, con
     print_downloading_once();
     Array args = string_array_create();
     string_array_push_many(&args, "clone", "--no-checkout", "--quiet", bare_path, out_path->data, NULL);
-    ProcessResult result;
-    bool ran = run_git(&args, &result, out_error);
-    string_array_free(&args);
-    if (!ran) return false;
-    if (result.exit_code != 0) {
-        git_failure(out_error, dep_name, "checkout clone", bare_path, &result);
-        process_result_free(&result);
-        fs_remove_all(out_path->data);
-        return false;
-    }
-    process_result_free(&result);
+    if (!run_git_checked(&args, dep_name, "checkout clone", bare_path, out_path->data, out_error)) return false;
 
     Array checkout_args = string_array_create();
-    string_array_push(&checkout_args, "-C");
-    string_array_push(&checkout_args, out_path->data);
-    string_array_push(&checkout_args, "checkout");
-    string_array_push(&checkout_args, "--detach");
-    string_array_push(&checkout_args, "--quiet");
-    string_array_push(&checkout_args, rev);
-    ran = run_git(&checkout_args, &result, out_error);
-    string_array_free(&checkout_args);
-    if (!ran) return false;
-    if (result.exit_code != 0) {
-        git_failure(out_error, dep_name, "checkout", rev, &result);
-        process_result_free(&result);
-        fs_remove_all(out_path->data);
-        return false;
-    }
-    process_result_free(&result);
+    string_array_push_many(&checkout_args, "-C", out_path->data, "checkout", "--detach", "--quiet", rev, NULL);
+    if (!run_git_checked(&checkout_args, dep_name, "checkout", rev, out_path->data, out_error)) return false;
     print_status("Downloaded", COLOR_BOLD_CYAN, "%s %s%s", dep_name,
                  display_version[0] >= '0' && display_version[0] <= '9' ? "v" : "", display_version);
     return true;
@@ -370,44 +336,21 @@ bool cast_ensure_index(const char *dep_name, const char *registry_name, const ch
     print_status("Updating", COLOR_BOLD_CYAN, "`%s` index", registry_name);
     Array args = string_array_create();
     string_array_push_many(&args, "clone", "--quiet", url, out_path->data, NULL);
-    ProcessResult result;
-    bool ran = run_git(&args, &result, out_error);
-    string_array_free(&args);
-    if (!ran) return false;
-    if (result.exit_code != 0) {
-        git_failure(out_error, dep_name, "clone index", url, &result);
-        process_result_free(&result);
-        fs_remove_all(out_path->data);
-        return false;
-    }
-    process_result_free(&result);
-    return true;
+    return run_git_checked(&args, dep_name, "clone index", url, out_path->data, out_error);
 }
 
 bool cast_fetch_index(const char *dep_name, const char *registry_name, const char *index_path, const char *url, String *out_error) {
     print_status("Updating", COLOR_BOLD_CYAN, "`%s` index", registry_name);
     Array args = string_array_create();
     string_array_push_many(&args, "-C", index_path, "fetch", "--quiet", "origin", NULL);
+    if (!run_git_checked(&args, dep_name, "fetch index", url, NULL, out_error)) return false;
     ProcessResult result;
-    bool ran = run_git(&args, &result, out_error);
-    string_array_free(&args);
-    if (!ran) return false;
-    if (result.exit_code != 0) {
-        git_failure(out_error, dep_name, "fetch index", url, &result);
-        process_result_free(&result);
-        return false;
-    }
-    process_result_free(&result);
+    bool ran;
 
     const char *refs[] = { "origin/HEAD", "@{upstream}" };
     for (size_t i = 0; i < 2; i++) {
         Array reset_args = string_array_create();
-        string_array_push(&reset_args, "-C");
-        string_array_push(&reset_args, index_path);
-        string_array_push(&reset_args, "reset");
-        string_array_push(&reset_args, "--hard");
-        string_array_push(&reset_args, "--quiet");
-        string_array_push(&reset_args, refs[i]);
+        string_array_push_many(&reset_args, "-C", index_path, "reset", "--hard", "--quiet", refs[i], NULL);
         ran = run_git(&reset_args, &result, out_error);
         string_array_free(&reset_args);
         if (!ran) return false;
