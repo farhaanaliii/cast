@@ -33,14 +33,35 @@ jobs:
           msystem: MINGW64
           update: true
           install: mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja zip git
+      - name: Build flag parity
+        if: matrix.os == 'ubuntu-latest'
+        run: python3 scripts/check-build-flags.py
+      - name: Bootstrap build (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        env:
+          CAST_WERROR: "1"
+        run: |
+          bash scripts/bootstrap.sh --release
+          ./cast --version
+          rm -f ./cast
+      - name: Bootstrap build (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        env:
+          CAST_WERROR: "1"
+        run: |
+          $env:PATH = "C:\msys64\mingw64\bin;$env:PATH"
+          .\scripts\bootstrap.ps1 --release
+          .\cast.exe --version
+          Remove-Item .\cast.exe
       - name: Build
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCAST_WERROR=ON
           cmake --build build --config Release
       - name: Unit and fuzz tests
         run: |
           if [ "${{ matrix.os }}" = "windows-latest" ]; then export PATH="/mingw64/bin:$PATH"; fi
-          bash tests/run-unit.sh
+          CAST_WERROR=1 bash tests/run-unit.sh
       - name: Smoke test
         run: |
           if [ "${{ matrix.os }}" = "windows-latest" ]; then export PATH="/mingw64/bin:$PATH"; fi
@@ -49,6 +70,10 @@ jobs:
         run: |
           if [ "${{ matrix.os }}" = "windows-latest" ]; then export PATH="/mingw64/bin:$PATH"; fi
           bash tests/matrix.sh ./build/cast${{ matrix.os == 'windows-latest' && '.exe' || '' }}
+      - name: Self-host build
+        run: |
+          if [ "${{ matrix.os }}" = "windows-latest" ]; then export PATH="/mingw64/bin:$PATH"; fi
+          ./build/cast${{ matrix.os == 'windows-latest' && '.exe' || '' }} build --release
       - name: Package
         run: |
           mkdir -p dist staging

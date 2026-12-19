@@ -9,6 +9,15 @@ and Cast follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Platform profile sections (`[platforms.<os>.profile.debug]` and
+  `[platforms.<os>.profile.release]`) append `flags` and `ldflags` for one
+  OS and profile in native manifests and recipes, and profiles gain their
+  own `ldflags`.
+- One canonical build flag set in `scripts/build-flags.txt` for CMake, both
+  bootstrap scripts, unit tests, and Cast self-hosting, checked by
+  `scripts/check-build-flags.py`. CI and release builds run bootstrap and
+  self-host on Linux and Windows with warnings as errors.
+
 - A recipe generated file that is a C or C++ source compiles when `sources`
   names it, which gives single-header libraries their implementation
   translation unit inside the recipe. The generated source lives under

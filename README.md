@@ -133,6 +133,14 @@ Once you have a `cast` binary, Cast builds itself:
 cast build --release   # output at target/release/cast
 ```
 
+All three routes use the same strict warnings, defines, profile flags, and
+LTO settings from `scripts/build-flags.txt`. CMake and the bootstrap scripts
+read that file directly; `scripts/check-build-flags.py` checks the copy in
+`Cast.toml`, which cannot include another file. Warnings are errors in CI
+(`-DCAST_WERROR=ON` for CMake, `CAST_WERROR=1` for bootstrap) and always in
+Cast self-host builds. GCC-only warning spellings are added only where the
+compiler is known to be GCC.
+
 ## Commands
 
 Every command has help: `cast help <command>` or `cast <command> --help`.
@@ -242,7 +250,8 @@ mylib = "../mylib"
 | --- | --- | --- | --- | --- |
 | `opt_level` | integer 0-3 | `0` | `3` | Optimization level. |
 | `debug_info` | boolean | `true` | `false` | Emit debug information. |
-| `flags` | array of strings | empty | empty | Extra compile flags for the profile. The scaffold writes `-g -Og` style debug flags and `-O3 -DNDEBUG` release flags. |
+| `flags` | array of strings | empty | empty | Extra flags for the profile, applied to compile and link. The scaffold writes `-g -Og` style debug flags and `-O3 -DNDEBUG` release flags. |
+| `ldflags` | array of strings | empty | empty | Extra link flags for the profile only. |
 
 ### `[dependencies]`, `[registries]`, `[platforms.<os>]`
 
@@ -252,6 +261,7 @@ mylib = "../mylib"
 | `[dependencies.<name>]` | table | Git or registry dependency, with an optional recipe. See [Dependencies](#dependencies). |
 | `[registries]` | `name = "https://..."` | Named registry index repositories. See [Registries](#registries). |
 | `[platforms.windows]` / `[platforms.linux]` / `[platforms.macos]` | table | Append-only per-OS build settings. See [Platform sections](#platform-sections). |
+| `[platforms.<os>.profile.debug]` / `[platforms.<os>.profile.release]` | table | Append-only per-OS, per-profile `flags` and `ldflags`. |
 
 ## Dependencies
 
@@ -420,7 +430,12 @@ Sections are append-only: they add to `[build]`, never override it. The only
 platform names are `windows`, `linux`, and `macos`; anything else, and any
 unknown key, fails with a line number. Allowed keys are `sources`, `defines`,
 `public_defines`, `libs`, `pkg_config`, `flags`, `ldflags`, `include_dirs`,
-`resources`, and `subsystem`.
+`resources`, and `subsystem`. A platform can also append profile-only flags
+through `[platforms.<os>.profile.debug]` and
+`[platforms.<os>.profile.release]`, each allowing only `flags` and
+`ldflags`. Recipes use the same sections under
+`[dependencies.<name>.platforms.<os>]` and index entries under
+`[versions.platforms.<os>]`.
 
 A GUI library is the shape this exists for - Win32 on Windows, GTK on Linux,
 and a consumer that lists nothing but the dependency:

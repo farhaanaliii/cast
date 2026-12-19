@@ -21,12 +21,21 @@ bash scripts/bootstrap.sh        # Linux / macOS
 
 Once you have a `cast` binary, Cast builds itself with `cast build --release`.
 
+Build flags have one source of truth: `scripts/build-flags.txt`. CMake, the
+bootstrap scripts, and the unit test runner read it directly. `Cast.toml`
+carries a copy because a manifest cannot include another file; run
+`python3 scripts/check-build-flags.py` after changing either one. CI builds
+every route with warnings as errors, and Cast self-host builds always use
+`-Werror`.
+
 ## Testing
 
 The test suite is black-box shell and uses no network. Run both scripts against
 your built binary before opening a pull request:
 
 ```bash
+python3 scripts/check-build-flags.py
+CAST_WERROR=1 bash tests/run-unit.sh
 bash tests/smoke.sh ./build/cast
 bash tests/matrix.sh ./build/cast
 ```
