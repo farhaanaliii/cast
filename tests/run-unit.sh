@@ -24,24 +24,13 @@ for f in src/*.c; do
 done
 
 PLATFORM="$(cast_platform_name)"
-mapfile -t warn_flags < <(cast_build_flags warn)
-if cast_compiler_is_gnu "$CC_BIN"; then
-    mapfile -t gnu_warn_flags < <(cast_build_flags warn.gnu)
-    warn_flags+=("${gnu_warn_flags[@]}")
-fi
-if [ "${CAST_WERROR:-}" = "1" ]; then
-    warn_flags+=(-Werror)
-fi
-mapfile -t defines < <(cast_build_flags defines)
-mapfile -t platform_defines < <(cast_build_flags "defines.$PLATFORM")
-mapfile -t debug_flags < <(cast_build_flags debug)
-mapfile -t platform_debug_flags < <(cast_build_flags "debug.$PLATFORM")
-mapfile -t debug_link_flags < <(cast_build_flags debug.link)
-mapfile -t platform_debug_link_flags < <(cast_build_flags "debug.link.$PLATFORM")
+cast_warn_flags_into warn_flags "$CC_BIN"
+cast_flags_into defines defines "defines.$PLATFORM"
+cast_flags_into debug_flags debug "debug.$PLATFORM"
+cast_flags_into debug_link_flags debug.link "debug.link.$PLATFORM"
 
-flags=(-std=c17 -Isrc "${warn_flags[@]}" "${defines[@]}" "${platform_defines[@]}"
-       "${debug_flags[@]}" "${platform_debug_flags[@]}"
-       "${debug_link_flags[@]}" "${platform_debug_link_flags[@]}")
+flags=(-std=c17 -Isrc "${warn_flags[@]}" "${defines[@]}"
+       "${debug_flags[@]}" "${debug_link_flags[@]}")
 
 out_dir="$(mktemp -d)"
 trap 'rm -rf "$out_dir"' EXIT

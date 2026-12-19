@@ -20,7 +20,7 @@ def sub(texts: dict[Path, str], path: Path, pattern: str, repl: str) -> None:
     if r"\g<" in repl:
         new, count = re.subn(pattern, repl, texts[path])
     else:
-        new, count = re.subn(pattern, lambda m: repl, texts[path])
+        new, count = re.subn(pattern, lambda m: repl, texts[path], flags=re.M)
     if count == 0:
         raise SystemExit(f"error: no version match in {path.name}")
     texts[path] = new
@@ -46,7 +46,9 @@ def main(argv: list[str]) -> int:
     install_sh = root / "install.sh"
     install_ps1 = root / "install.ps1"
     readme = root / "README.md"
-    texts = {path: path.read_text() for path in (cmake, manifest, version_h, install_sh, install_ps1, readme)}
+    matrix_basic = root / "tests" / "matrix" / "basic.sh"
+    bug_template = root / ".github" / "ISSUE_TEMPLATE" / "bug_report.yml"
+    texts = {path: path.read_text() for path in (cmake, manifest, version_h, install_sh, install_ps1, readme, matrix_basic, bug_template)}
 
     # CMake project VERSION only accepts numeric components, so it keeps the base.
     sub(texts, cmake, r"project\(cast VERSION [0-9.]+", f"project(cast VERSION {base}")
@@ -59,6 +61,9 @@ def main(argv: list[str]) -> int:
     sub(texts, install_sh, r'version="\$\{CAST_VERSION:-[^}]+\}"', f'version="${{CAST_VERSION:-{installer_version}}}"')
     sub(texts, install_ps1, r'(\$Version = if \(\$env:CAST_VERSION\) \{ \$env:CAST_VERSION \} else \{ )"[^"]+"( \})', r'\g<1>"' + installer_version + r'"\g<2>')
     sub(texts, readme, r"CAST_VERSION=v[0-9][^`,]*", f"CAST_VERSION=v{version}")
+    sub(texts, readme, r"^cast \d+\.\d+\.\d+(?:-\w+\.\d+)?$", f"cast {version}")
+    sub(texts, matrix_basic, r'check_out "version output" "cast [^"]+"', f'check_out "version output" "cast {version}"')
+    sub(texts, bug_template, r'placeholder: "cast [^"]+"', f'placeholder: "cast {version}"')
     sentence = f"Cast is currently {stage} (`{version}`), not stable yet." if stage else f"Cast is currently stable (`{version}`)."
     sub(texts, readme, r"Cast is currently \w+ \(`[^`]+`\)(?:, not stable yet)?\.", sentence)
     download = "The installers download that pinned GitHub prerelease build" if stage else "The installers download the latest stable GitHub release build"
@@ -69,6 +74,7 @@ def main(argv: list[str]) -> int:
 
     print(f"cast version set to {version} (CMake base {base})")
     print(f"next: review diff, commit, tag v{version} when ready to release")
+    print("note: the self-update matrix fixture fakes the next release; check tests/matrix/self.sh still fits")
     return 0
 
 

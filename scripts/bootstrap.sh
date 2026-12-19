@@ -37,31 +37,15 @@ if ! command -v "${CC%% *}" &>/dev/null; then
 fi
 
 PLATFORM="$(cast_platform_name)"
-mapfile -t WARN_FLAGS < <(cast_build_flags warn)
-if cast_compiler_is_gnu "$CC"; then
-    mapfile -t GNU_WARN_FLAGS < <(cast_build_flags warn.gnu)
-    WARN_FLAGS+=("${GNU_WARN_FLAGS[@]}")
-fi
-if [ "${CAST_WERROR:-}" = "1" ]; then
-    WARN_FLAGS+=(-Werror)
-fi
-mapfile -t DEFINES < <(cast_build_flags defines)
-mapfile -t PLATFORM_DEFINES < <(cast_build_flags "defines.$PLATFORM")
-DEFINES+=("${PLATFORM_DEFINES[@]}")
-
+cast_warn_flags_into WARN_FLAGS "$CC"
+cast_flags_into DEFINES defines "defines.$PLATFORM"
 if [ "$RELEASE" -eq 1 ]; then
-    mapfile -t PROFILE_FLAGS < <(cast_build_flags release)
-    mapfile -t PLATFORM_PROFILE_FLAGS < <(cast_build_flags "release.$PLATFORM")
-    mapfile -t LINK_FLAGS < <(cast_build_flags release.link)
-    mapfile -t PLATFORM_LINK_FLAGS < <(cast_build_flags "release.link.$PLATFORM")
+    cast_flags_into PROFILE_FLAGS release "release.$PLATFORM"
+    cast_flags_into LINK_FLAGS release.link "release.link.$PLATFORM"
 else
-    mapfile -t PROFILE_FLAGS < <(cast_build_flags debug)
-    mapfile -t PLATFORM_PROFILE_FLAGS < <(cast_build_flags "debug.$PLATFORM")
-    mapfile -t LINK_FLAGS < <(cast_build_flags debug.link)
-    mapfile -t PLATFORM_LINK_FLAGS < <(cast_build_flags "debug.link.$PLATFORM")
+    cast_flags_into PROFILE_FLAGS debug "debug.$PLATFORM"
+    cast_flags_into LINK_FLAGS debug.link "debug.link.$PLATFORM"
 fi
-PROFILE_FLAGS+=("${PLATFORM_PROFILE_FLAGS[@]}")
-LINK_FLAGS+=("${PLATFORM_LINK_FLAGS[@]}")
 OUT=cast
 
 # Embed the build commit for `cast --version`.

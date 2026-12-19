@@ -6,7 +6,8 @@
 """Assert every Cast build route uses scripts/build-flags.txt.
 
 CMake, bootstrap.sh, bootstrap.ps1, and tests/run-unit.sh read the
-canonical file directly. Cast.toml cannot include another file, so
+canonical file directly. The editor route, .clangd, carries a copy
+of the warning and define flags, checked here. Cast.toml cannot include another file, so
 this checks its copy flag for flag, with two documented exceptions:
 GCC-only warning spellings are omitted (a manifest cannot condition
 on the compiler) and -Werror is always on for self-hosting. Debug
@@ -126,6 +127,18 @@ def main() -> int:
         ):
             if marker not in text:
                 errors.append(f"{relative} is missing {marker!r}")
+
+    clangd = (ROOT / ".clangd").read_text()
+    clangd_flags = [
+        line.strip()[2:]
+        for line in clangd.splitlines()
+        if line.strip().startswith("- -")
+    ]
+    expect(
+        ".clangd CompileFlags",
+        clangd_flags,
+        ["-std=c17"] + canonical["defines"] + ["-Isrc"] + canonical["warn"],
+    )
 
     if errors:
         print("build flag parity failed:", file=sys.stderr)
