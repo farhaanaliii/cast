@@ -172,7 +172,7 @@ static bool resolve_discovery(const Manifest *manifest, const char *project_dir,
 
     for (size_t i = 0; i < excludes.len; i++) {
         if (!matched[i]) {
-            string_append_fmt(out_error, "`exclude` entry `%s` in [build] matches no source file", (const char *)array_get(&excludes, i));
+            string_append_fmt(out_error, "`exclude` entry `%s` in [build] matches no source file", string_array_get(&excludes, i));
             free(matched);
             string_array_free(&excludes);
             string_free(&src_dir);

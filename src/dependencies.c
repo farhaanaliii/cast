@@ -158,9 +158,9 @@ static bool resolve_pkg_config(const Manifest *manifest, ResolvedDependencies *o
     if (!fs_which("pkg-config", &pkg_config_path)) {
         string_append_str(out_error, "`pkg-config` not found on PATH but Cast.toml lists pkg_config packages");
         for (size_t i = 0; i < names.len; i++) {
-            const char *hint = (const char *)array_get(&hints, i);
-            if (hint && hint[0] != 0) {
-                string_append_fmt(out_error, "\n  `%s`: %s", (const char *)array_get(&names, i), hint);
+            const char *hint = string_array_get(&hints, i);
+            if (hint[0] != 0) {
+                string_append_fmt(out_error, "\n  `%s`: %s", string_array_get(&names, i), hint);
             }
         }
         string_free(&pkg_config_path);
@@ -174,7 +174,7 @@ static bool resolve_pkg_config(const Manifest *manifest, ResolvedDependencies *o
         Array args = string_array_create();
         string_array_push(&args, modes[mode]);
         for (size_t i = 0; i < names.len; i++) {
-            string_array_push(&args, (const char *)array_get(&names, i));
+            string_array_push(&args, string_array_get(&names, i));
         }
         ProcessResult res = process_run(pkg_config_path.data, &args);
         string_array_free(&args);
@@ -185,7 +185,7 @@ static bool resolve_pkg_config(const Manifest *manifest, ResolvedDependencies *o
             for (size_t i = 0; i < names.len; i++) {
                 Array exists_args = string_array_create();
                 string_array_push(&exists_args, "--exists");
-                string_array_push(&exists_args, (const char *)array_get(&names, i));
+                string_array_push(&exists_args, string_array_get(&names, i));
                 ProcessResult exists = process_run(pkg_config_path.data, &exists_args);
                 string_array_free(&exists_args);
                 bool missing = exists.exit_code != 0;
@@ -195,13 +195,13 @@ static bool resolve_pkg_config(const Manifest *manifest, ResolvedDependencies *o
                     string_append_str(out_error, "pkg-config package not found:");
                     named = true;
                 }
-                const char *hint = (const char *)array_get(&hints, i);
-                bool has_hint = hint && hint[0] != 0;
-                string_append_fmt(out_error, "\n  `%s`%s%s", (const char *)array_get(&names, i),
+                const char *hint = string_array_get(&hints, i);
+                bool has_hint = hint[0] != 0;
+                string_append_fmt(out_error, "\n  `%s`%s%s", string_array_get(&names, i),
                                   has_hint ? " - " : "", has_hint ? hint : "");
             }
             if (!named) {
-                string_append_fmt(out_error, "pkg-config %s failed for package `%s`", modes[mode], (const char *)array_get(&names, 0));
+                string_append_fmt(out_error, "pkg-config %s failed for package `%s`", modes[mode], string_array_get(&names, 0));
             }
             string_free(&pkg_config_path);
             string_array_free(&names);
@@ -259,7 +259,7 @@ static bool resolve_dependency_tree(const char *name, const char *canonical_dir,
         if (strcmp(stack_dir, canonical_dir) == 0) {
             string_append_str(out_error, "dependency cycle detected: ");
             for (size_t j = i; j < resolver->stack_names.len; j++) {
-                string_append_fmt(out_error, "%s -> ", (const char *)array_get(&resolver->stack_names, j));
+                string_append_fmt(out_error, "%s -> ", string_array_get(&resolver->stack_names, j));
             }
             string_append_str(out_error, name);
             goto done;
@@ -314,7 +314,7 @@ static bool resolve_dependency_tree(const char *name, const char *canonical_dir,
     merge_unique(&exposed.include_dirs, &dep_resolved.include_dirs);
     for (size_t i = 0; i < dep_manifest->build.public_defines.len; i++) {
         String flag = string_create(NULL);
-        string_append_fmt(&flag, "-D%s", (const char *)array_get(&dep_manifest->build.public_defines, i));
+        string_append_fmt(&flag, "-D%s", string_array_get(&dep_manifest->build.public_defines, i));
         if (!string_array_contains(&exposed.compile_flags, flag.data)) {
             string_array_push(&exposed.compile_flags, flag.data);
         }

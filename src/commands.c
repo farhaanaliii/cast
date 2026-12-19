@@ -211,7 +211,7 @@ bool cmd_update(const char *name, bool offline) {
         printf("All dependencies are up to date.\n");
     } else {
         for (size_t i = 0; i < changes.len; i++) {
-            printf("%s\n", (const char *)array_get(&changes, i));
+            printf("%s\n", string_array_get(&changes, i));
         }
     }
     string_array_free(&changes);
@@ -454,14 +454,14 @@ bool cmd_info(bool json) {
 
         printf("  \"source_files\": [\n");
         for (size_t i = 0; i < source_files.len; i++) {
-            const char *sf = (const char *)array_get(&source_files, i);
+            const char *sf = string_array_get(&source_files, i);
             printf("    \"%s\"%s\n", sf, (i + 1 < source_files.len) ? "," : "");
         }
         printf("  ],\n");
 
         printf("  \"header_files\": [\n");
         for (size_t i = 0; i < header_files.len; i++) {
-            const char *hf = (const char *)array_get(&header_files, i);
+            const char *hf = string_array_get(&header_files, i);
             printf("    \"%s\"%s\n", hf, (i + 1 < header_files.len) ? "," : "");
         }
         printf("  ],\n");
@@ -476,7 +476,7 @@ bool cmd_info(bool json) {
 
         printf("  \"pkg_config\": [\n");
         for (size_t i = 0; i < manifest.build.pkg_config.len; i++) {
-            const char *pkg = (const char *)array_get(&manifest.build.pkg_config, i);
+            const char *pkg = string_array_get(&manifest.build.pkg_config, i);
             printf("    \"%s\"%s\n", pkg, (i + 1 < manifest.build.pkg_config.len) ? "," : "");
         }
         printf("  ]\n");
@@ -489,11 +489,11 @@ bool cmd_info(bool json) {
         printf("Source Dir:   %s\n", src_dir.data);
         printf("Sources (%zu):\n", source_files.len);
         for (size_t i = 0; i < source_files.len; i++) {
-            printf("  - %s\n", (const char *)array_get(&source_files, i));
+            printf("  - %s\n", string_array_get(&source_files, i));
         }
         printf("Headers (%zu):\n", header_files.len);
         for (size_t i = 0; i < header_files.len; i++) {
-            printf("  - %s\n", (const char *)array_get(&header_files, i));
+            printf("  - %s\n", string_array_get(&header_files, i));
         }
         printf("Dependencies (%zu):\n", manifest.dependencies.len);
         for (size_t i = 0; i < manifest.dependencies.len; i++) {
@@ -509,7 +509,7 @@ bool cmd_info(bool json) {
         }
         printf("pkg-config (%zu):\n", manifest.build.pkg_config.len);
         for (size_t i = 0; i < manifest.build.pkg_config.len; i++) {
-            printf("  - %s\n", (const char *)array_get(&manifest.build.pkg_config, i));
+            printf("  - %s\n", string_array_get(&manifest.build.pkg_config, i));
         }
     }
 
