@@ -1,4 +1,6 @@
 #include "commands.h"
+#include "self.h"
+#include "version.h"
 #include "colors.h"
 #include "array.h"
 #include "process.h"
@@ -38,7 +40,7 @@ static const char *build_host(void) {
 }
 
 static void print_version(void) {
-    printf("cast 0.1.0-beta.1\n");
+    printf("cast %s\n", CAST_VERSION);
     printf("commit: %s\n", CAST_BUILD_COMMIT);
     printf("host: %s\n", build_host());
 #ifdef NDEBUG
@@ -59,7 +61,8 @@ static void print_main_help(void) {
     printf("  test   Discover, build, and execute unit tests under `tests/`\n");
     printf("  check  Check project code for compilation and syntax errors without linking\n");
     printf("  update Update git and registry dependencies in Cast.lock\n");
-    printf("  clean  Remove target build directory and generated object artifacts\n");
+    printf("  clean  Remove target build directory, or the global cache with --cache\n");
+    printf("  self   Manage the cast binary itself\n");
     printf("  fmt    Format source code files using `clang-format`\n");
     printf("  info   Inspect project package metadata and toolchain configuration\n");
     printf("  help   Print this message or the help of the given subcommand\n\n");
@@ -70,7 +73,7 @@ static void print_main_help(void) {
 }
 
 static bool is_command(const char *cmd) {
-    const char *commands[] = { "new", "init", "build", "run", "test", "check", "update", "clean", "fmt", "info", "help" };
+    const char *commands[] = { "new", "init", "build", "run", "test", "check", "update", "clean", "fmt", "info", "self", "help" };
     for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
         if (strcmp(cmd, commands[i]) == 0) return true;
     }
@@ -152,9 +155,11 @@ static void print_command_help(const char *cmd) {
         printf("  -v, --verbose Use verbose output\n");
         printf("  -h, --help    Print help\n");
     } else if (strcmp(cmd, "clean") == 0) {
-        printf("Remove target build directory and generated object artifacts.\n\n");
+        printf("Remove the target build directory, the global dependency cache, or both.\n\n");
         print_help_usage("cast clean [OPTIONS]");
         print_help_heading("Options:");
+        printf("      --cache   Remove only the global dependency cache (CAST_HOME/cache)\n");
+        printf("      --all     Remove the target build directory and the global cache\n");
         printf("  -v, --verbose Use verbose output\n");
         printf("  -h, --help    Print help\n");
     } else if (strcmp(cmd, "fmt") == 0) {
@@ -169,6 +174,15 @@ static void print_command_help(const char *cmd) {
         print_help_usage("cast info [OPTIONS]");
         print_help_heading("Options:");
         printf("      --json    Print machine-readable JSON\n");
+        printf("  -v, --verbose Use verbose output\n");
+        printf("  -h, --help    Print help\n");
+    } else if (strcmp(cmd, "self") == 0) {
+        printf("Manage the cast binary itself.\n\n");
+        print_help_usage("cast self update [OPTIONS]");
+        print_help_heading("Commands:");
+        printf("  update  Update cast to the newest release on its channel\n\n");
+        print_help_heading("Options:");
+        printf("      --check   Only report whether an update is available\n");
         printf("  -v, --verbose Use verbose output\n");
         printf("  -h, --help    Print help\n");
     } else if (strcmp(cmd, "help") == 0) {
@@ -453,14 +467,61 @@ static int cast_main(int argc, char **argv) {
     }
 
     if (strcmp(cmd, "clean") == 0) {
+        bool cache_only = false;
+        bool all = false;
         for (int i = args_start; i < argc; i++) {
             if (is_help_flag(argv[i])) {
                 print_command_help(cmd);
                 return 0;
+            } else if (strcmp(argv[i], "--cache") == 0) {
+                cache_only = true;
+            } else if (strcmp(argv[i], "--all") == 0) {
+                all = true;
+            } else if (!is_verbose_flag(argv[i])) {
+                return error_unexpected(cmd, argv[i]);
             }
-            if (!is_verbose_flag(argv[i])) return error_unexpected(cmd, argv[i]);
         }
-        return cmd_clean() ? 0 : 1;
+        if (cache_only && all) {
+            print_error("`--cache` and `--all` cannot be used together for `cast clean`");
+            print_usage("cast clean [OPTIONS]");
+            print_help_hint("try `cast help clean` for more information");
+            return 1;
+        }
+        return cmd_clean(cache_only, all) ? 0 : 1;
+    }
+
+    if (strcmp(cmd, "self") == 0) {
+        if (args_start >= argc) {
+            print_error("`cast self` requires a subcommand");
+            print_usage("cast self update [OPTIONS]");
+            print_help_hint("try `cast help self` for more information");
+            return 1;
+        }
+        if (is_help_flag(argv[args_start])) {
+            print_command_help(cmd);
+            return 0;
+        }
+        if (strcmp(argv[args_start], "update") != 0) {
+            print_error("unrecognized subcommand `%s` for `cast self`", argv[args_start]);
+            print_usage("cast self update [OPTIONS]");
+            print_help_hint("try `cast help self` for more information");
+            return 1;
+        }
+        bool check_only = false;
+        for (int i = args_start + 1; i < argc; i++) {
+            if (is_help_flag(argv[i])) {
+                print_command_help(cmd);
+                return 0;
+            } else if (strcmp(argv[i], "--check") == 0) {
+                check_only = true;
+            } else if (!is_verbose_flag(argv[i])) {
+                print_error("unexpected argument `%s` for `cast self update`", argv[i]);
+                print_usage("cast self update [OPTIONS]");
+                print_help_hint("try `cast help self` for more information");
+                return 1;
+            }
+        }
+        return cmd_self_update(check_only) ? 0 : 1;
     }
 
     if (strcmp(cmd, "fmt") == 0) {
@@ -498,6 +559,7 @@ static int cast_main(int argc, char **argv) {
 }
 
 int main(int argc, char **argv) {
+    cast_self_cleanup_old();
     int code = cast_main(argc, argv);
     if (code != 0 && process_interrupted()) {
         return process_interrupt_exit_code();

@@ -6,6 +6,7 @@
 #include "compiler.h"
 #include "fs.h"
 #include "colors.h"
+#include "self.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -286,10 +287,39 @@ static void test_mkdir_p(void) {
 #endif
 }
 
+static void test_self_update(void) {
+    String hex = string_create(NULL);
+    cast_sha256_hex((const unsigned char *)"", 0, &hex);
+    CHECK(strcmp(hex.data, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") == 0, "sha256 empty");
+    cast_sha256_hex((const unsigned char *)"abc", 3, &hex);
+    CHECK(strcmp(hex.data, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") == 0, "sha256 abc");
+    char long_input[1000];
+    memset(long_input, 'a', sizeof(long_input));
+    cast_sha256_hex((const unsigned char *)long_input, sizeof(long_input), &hex);
+    CHECK(strcmp(hex.data, "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3") == 0, "sha256 multi-block");
+    string_free(&hex);
+
+    const char *json =
+        "[{\"tag_name\":\"v0.1.0-beta.3\",\"draft\":true,\"prerelease\":true},"
+        "{\"tag_name\":\"v0.1.0-beta.2\",\"draft\":false,\"prerelease\":true},"
+        "{\"tag_name\":\"v0.1.0\",\"draft\":false,\"prerelease\":false},"
+        "{\"tag_name\":\"v0.2.0-beta.1\",\"draft\":false,\"prerelease\":true}]";
+    String tag = string_create(NULL);
+    CHECK(cast_self_select_release(json, "0.1.0-beta.1", &tag) &&
+          strcmp(tag.data, "v0.2.0-beta.1") == 0, "self update beta channel takes newest prerelease");
+    CHECK(cast_self_select_release(json, "0.1.0", &tag) &&
+          strcmp(tag.data, "v0.1.0") == 0, "self update stable channel skips prereleases");
+    CHECK(!cast_self_select_release("[]", "0.1.0-beta.1", &tag), "self update empty release list");
+    CHECK(!cast_self_select_release("[{\"tag_name\":\"nightly\",\"draft\":false,\"prerelease\":false}]",
+                                    "0.1.0-beta.1", &tag), "self update unparseable tag skipped");
+    string_free(&tag);
+}
+
 int main(void) {
     test_toml();
     test_depfile();
     test_version();
+    test_self_update();
     test_quoting();
     test_validators();
     test_compiler_env();

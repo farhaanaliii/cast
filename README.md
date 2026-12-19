@@ -171,7 +171,8 @@ in `flags`, `cflags`, `cxxflags`, `defines`, or profile flags expands to
 | `cast test` | Discover, build, and run tests under `tests/` | `-r`, `-j <N>`, `--offline`, `-v` |
 | `cast check` | Syntax-check without linking | `-r`, `-j <N>`, `--offline`, `-v` |
 | `cast update [name]` | Move git and registry dependencies in `Cast.lock` | `--offline`, `-v` |
-| `cast clean` | Remove the target build directory | `-v` |
+| `cast clean` | Remove the target build directory | `--cache` global cache only, `--all` both, `-v` |
+| `cast self update` | Update cast itself from GitHub releases | `--check` report only, `-v` |
 | `cast fmt` | Format sources with `clang-format` | `--check` verifies without changing files |
 | `cast info` | Project and toolchain summary | `--json` for machine-readable output |
 | `cast help [command]` | Print help for Cast or one command | |
@@ -182,6 +183,16 @@ fetching. `-v` shows the exact compiler and archiver commands.
 
 Tests live under `tests/`; Cast links each test runner as an executable against
 the package library and runs it.
+
+`cast self update` downloads the newest release on the channel the
+running binary belongs to: a beta build follows prereleases and the
+stable release after them, a stable build follows stable releases
+only. The archive is verified against the release `SHA256SUMS.txt`
+before anything is replaced, and `--check` only reports. It uses the
+system `curl` and `tar`, like the installers. `cast clean --cache`
+removes only the global dependency cache under `CAST_HOME` (default
+`~/.cast/cache`) and works outside a project; `cast clean --all`
+removes the project target directory and the cache.
 
 ## The manifest
 

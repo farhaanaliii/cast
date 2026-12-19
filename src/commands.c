@@ -5,6 +5,7 @@
 #include "sources.h"
 #include "dependencies.h"
 #include "registry.h"
+#include "registry_internal.h"
 #include "compiler.h"
 #include "fs.h"
 #include "colors.h"
@@ -230,13 +231,39 @@ bool cmd_update(const char *name, bool offline) {
     return ok;
 }
 
-bool cmd_clean(void) {
+static void print_removed(size_t files, uint64_t bytes, const char *scope) {
+    if (bytes >= 1024 * 1024) {
+        print_status("Removed", COLOR_BOLD_GREEN, "%zu files, %.1fMiB total%s", files,
+                     (double)bytes / (1024.0 * 1024.0), scope);
+    } else if (bytes >= 1024) {
+        print_status("Removed", COLOR_BOLD_GREEN, "%zu files, %.1fKiB total%s", files,
+                     (double)bytes / 1024.0, scope);
+    } else {
+        print_status("Removed", COLOR_BOLD_GREEN, "%zu files, %lluB total%s", files,
+                     (unsigned long long)bytes, scope);
+    }
+}
+
+static bool remove_tree_report(const char *path, const char *scope) {
+    size_t files = 0;
+    uint64_t bytes = 0;
+    if (fs_exists(path)) {
+        fs_tree_stats(path, &files, &bytes);
+        if (!fs_remove_all(path) || fs_exists(path)) {
+            print_error("failed to remove `%s`", path);
+            return false;
+        }
+    }
+    print_removed(files, bytes, scope);
+    return true;
+}
+
+static bool clean_project(void) {
     String cwd = string_create(NULL);
     if (!fs_get_cwd(&cwd)) {
         string_free(&cwd);
         return false;
     }
-
     Manifest manifest;
     String manifest_path = string_create(NULL);
     if (!cast_cmd_load_manifest(cwd.data, &manifest, &manifest_path)) {
@@ -244,7 +271,6 @@ bool cmd_clean(void) {
         string_free(&manifest_path);
         return false;
     }
-
     const char *target = manifest.build.target_dir.data;
     if (!target || *target == '\0' || strcmp(target, ".") == 0 ||
         strcmp(target, "/") == 0 || strstr(target, "..") != NULL ||
@@ -255,35 +281,69 @@ bool cmd_clean(void) {
         string_free(&manifest_path);
         return false;
     }
-
     String target_dir = string_create(NULL);
     fs_path_join(cwd.data, target, &target_dir);
-
-    size_t files = 0;
-    uint64_t bytes = 0;
-    if (fs_exists(target_dir.data)) {
-        fs_tree_stats(target_dir.data, &files, &bytes);
-        if (!fs_remove_all(target_dir.data)) {
-            print_error("failed to remove `%s`", target_dir.data);
-            string_free(&target_dir);
-            manifest_free(&manifest);
-            string_free(&cwd);
-            string_free(&manifest_path);
-            return false;
-        }
-    }
-    if (bytes >= 1024 * 1024) {
-        print_status("Removed", COLOR_BOLD_GREEN, "%zu files, %.1fMiB total", files, (double)bytes / (1024.0 * 1024.0));
-    } else if (bytes >= 1024) {
-        print_status("Removed", COLOR_BOLD_GREEN, "%zu files, %.1fKiB total", files, (double)bytes / 1024.0);
-    } else {
-        print_status("Removed", COLOR_BOLD_GREEN, "%zu files, %lluB total", files, (unsigned long long)bytes);
-    }
-
+    bool ok = remove_tree_report(target_dir.data, "");
     string_free(&target_dir);
     manifest_free(&manifest);
     string_free(&cwd);
     string_free(&manifest_path);
+    return ok;
+}
+
+/* Global cache only: CAST_HOME/cache, never the whole CAST_HOME, so
+ * the lock file and anything else there survives. The cache lock is
+ * held while deleting so a concurrent build cannot be mid-clone in
+ * a directory that disappears under it. No manifest is needed, this
+ * works outside a project. */
+static bool clean_cache(void) {
+    String home = string_create(NULL);
+    String err = string_create(NULL);
+    if (!cast_cache_home(&home, &err)) {
+        print_error("%s", err.data);
+        string_free(&err);
+        string_free(&home);
+        return false;
+    }
+    string_free(&err);
+    String cache_dir = string_create(NULL);
+    fs_path_join(home.data, "cache", &cache_dir);
+    String base = string_create(NULL);
+    fs_path_basename(cache_dir.data, &base);
+    if (!string_equals(&base, "cache") || cache_dir.len <= 6) {
+        print_error("refusing to remove unsafe cache path `%s`", cache_dir.data);
+        string_free(&base);
+        string_free(&cache_dir);
+        string_free(&home);
+        return false;
+    }
+    string_free(&base);
+
+    String lock_path = string_create(NULL);
+    fs_path_join(home.data, "cache.lock", &lock_path);
+    FsLock lock;
+    err = string_create(NULL);
+    if (!fs_lock_acquire(lock_path.data, &lock, &err)) {
+        print_error("%s", err.data);
+        string_free(&err);
+        string_free(&lock_path);
+        string_free(&cache_dir);
+        string_free(&home);
+        return false;
+    }
+    string_free(&err);
+    string_free(&lock_path);
+    bool ok = remove_tree_report(cache_dir.data, " from cache");
+    fs_lock_release(&lock);
+    string_free(&cache_dir);
+    string_free(&home);
+    return ok;
+}
+
+bool cmd_clean(bool cache_only, bool all) {
+    if (cache_only) return clean_cache();
+    if (!clean_project()) return false;
+    if (all) return clean_cache();
     return true;
 }
 

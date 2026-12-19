@@ -1573,6 +1573,105 @@ case "$(uname -s)" in
         ;;
 esac
 
+
+# Self update against a fake local release, plus cache cleaning.
+check_output_contains "help self" "Usage: cast self update" "$cast_bin" help self
+check_output_contains "self update --help" "Usage: cast self update" "$cast_bin" self update --help
+check_fails "self without subcommand rejected" "$cast_bin" self
+check_fails "self unknown subcommand rejected" "$cast_bin" self frobnicate
+check_fails "self update extra argument rejected" "$cast_bin" self update extra
+check_fails "clean cache and all conflict rejected" sh -c "cd '$work/styleapp' && '$cast_bin' clean --cache --all"
+
+mkdir -p "$work/cleanhome/cache/index" "$work/styleapp/target"
+printf 'cached\n' > "$work/cleanhome/cache/index/entry"
+printf 'keep\n' > "$work/cleanhome/keep.txt"
+printf 'built\n' > "$work/styleapp/target/artifact"
+check_output_contains "clean --cache removes cache only" "from cache" sh -c "cd '$work' && CAST_HOME='$(winpath "$work/cleanhome")' '$cast_bin' clean --cache"
+if [ ! -e "$work/cleanhome/cache" ] && [ -f "$work/cleanhome/keep.txt" ] && [ -f "$work/styleapp/target/artifact" ]; then
+    pass "clean --cache leaves project target and CAST_HOME files"
+else
+    fail "clean --cache leaves project target and CAST_HOME files"
+fi
+mkdir -p "$work/cleanhome/cache/git"
+printf 'cached\n' > "$work/cleanhome/cache/git/entry"
+(cd "$work/styleapp" && CAST_HOME="$(winpath "$work/cleanhome")" "$cast_bin" clean --all) >"$log" 2>&1
+if [ ! -e "$work/cleanhome/cache" ] && [ ! -e "$work/styleapp/target" ] && grep -q 'from cache' "$log"; then
+    pass "clean --all removes target and cache"
+else
+    fail "clean --all removes target and cache"
+fi
+
+self_exe="$(exe_name cast)"
+mkdir -p "$work/selfbase/v0.1.0-beta.2" "$work/selfstage" "$work/selfbin"
+printf '#include <stdio.h>\nint main(void) { printf("cast 0.1.0-beta.2\\ncommit: fake\\nhost: fake\\nprofile: release\\n"); return 0; }\n' > "$work/selfstage/fake.c"
+"${CC:-gcc}" "$work/selfstage/fake.c" -o "$work/selfstage/$self_exe" >"$log" 2>&1
+printf 'fake readme\n' > "$work/selfstage/README.md"
+printf 'fake license\n' > "$work/selfstage/LICENSE"
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        self_asset="cast-x86_64-pc-windows-gnu.zip"
+        (cd "$work/selfstage" && zip -q "$work/selfbase/v0.1.0-beta.2/$self_asset" "$self_exe" README.md LICENSE)
+        ;;
+    *)
+        self_asset="cast-x86_64-unknown-linux-gnu.tar.gz"
+        tar -czf "$work/selfbase/v0.1.0-beta.2/$self_asset" -C "$work/selfstage" "$self_exe" README.md LICENSE
+        ;;
+esac
+if command -v sha256sum >/dev/null 2>&1; then
+    self_sum="$(sha256sum "$work/selfbase/v0.1.0-beta.2/$self_asset" | awk '{print $1}')"
+else
+    self_sum="$(shasum -a 256 "$work/selfbase/v0.1.0-beta.2/$self_asset" | awk '{print $1}')"
+fi
+printf '%s  %s\n' "$self_sum" "$self_asset" > "$work/selfbase/v0.1.0-beta.2/SHA256SUMS.txt"
+printf '%s\n' '[{"tag_name":"v0.1.0-beta.3","draft":true,"prerelease":true},{"tag_name":"v0.1.0-beta.2","draft":false,"prerelease":true},{"tag_name":"v0.1.0-beta.1","draft":false,"prerelease":true}]' > "$work/selfbase/releases.json"
+self_base_path="$(winpath "$work/selfbase")"
+case "$self_base_path" in
+    /*) self_base_url="file://$self_base_path" ;;
+    *) self_base_url="file:///$self_base_path" ;;
+esac
+cp "$cast_bin" "$work/selfbin/$self_exe"
+check_output_contains "self update --check reports available" "Available cast v0.1.0-beta.2" sh -c "CAST_SELF_UPDATE_BASE='$self_base_url' '$work/selfbin/$self_exe' self update --check"
+if "$work/selfbin/$self_exe" --version | grep -q 'cast 0.1.0-beta.1'; then
+    pass "self update --check leaves binary alone"
+else
+    fail "self update --check leaves binary alone"
+fi
+mkdir -p "$work/selfbad/v0.1.0-beta.2"
+cp "$work/selfbase/releases.json" "$work/selfbad/releases.json"
+cp "$work/selfbase/v0.1.0-beta.2/$self_asset" "$work/selfbad/v0.1.0-beta.2/$self_asset"
+printf '%064d  %s\n' 0 "$self_asset" > "$work/selfbad/v0.1.0-beta.2/SHA256SUMS.txt"
+self_bad_path="$(winpath "$work/selfbad")"
+case "$self_bad_path" in
+    /*) self_bad_url="file://$self_bad_path" ;;
+    *) self_bad_url="file:///$self_bad_path" ;;
+esac
+if CAST_SELF_UPDATE_BASE="$self_bad_url" "$work/selfbin/$self_exe" self update >"$log" 2>&1; then
+    fail "self update checksum mismatch refused (expected failure, got success)"
+elif grep -q 'checksum mismatch' "$log" && "$work/selfbin/$self_exe" --version | grep -q 'cast 0.1.0-beta.1'; then
+    pass "self update checksum mismatch refused"
+else
+    fail "self update checksum mismatch refused"
+fi
+CAST_SELF_UPDATE_BASE="$self_base_url" "$work/selfbin/$self_exe" self update >"$log" 2>&1
+if grep -q 'Checking for updates' "$log" && grep -q 'Downloading cast v0.1.0-beta.2' "$log" && grep -q 'Installing cast v0.1.0-beta.2' "$log" && grep -q 'Finished cast updated to v0.1.0-beta.2' "$log" && "$work/selfbin/$self_exe" --version | grep -q 'cast 0.1.0-beta.2'; then
+    pass "self update replaces binary from fake release"
+else
+    fail "self update replaces binary from fake release"
+fi
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        # The fake binary has no cleanup; the .old file proves the
+        # rename-aside happened. Real cast removes it next run.
+        if [ -f "$work/selfbin/$self_exe.old" ]; then
+            pass "self update renames running exe aside on Windows"
+        else
+            fail "self update renames running exe aside on Windows"
+        fi
+        ;;
+esac
+printf '%s\n' '[{"tag_name":"v0.1.0-beta.1","draft":false,"prerelease":true}]' > "$work/selfbase/releases.json"
+check_output_contains "self update up to date" "cast is up to date" sh -c "CAST_SELF_UPDATE_BASE='$self_base_url' '$cast_bin' self update --check"
+
 # Ctrl+C during parallel compile: children die, partial objects are
 # removed, exit code is 130. POSIX signal delivery only; the Windows
 # console handler is cross-compiled but needs a real console.

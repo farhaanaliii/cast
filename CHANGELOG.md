@@ -9,6 +9,18 @@ and Cast follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `cast self update [--check]` updates the cast binary from GitHub
+  releases on its own channel (prerelease builds follow prereleases
+  and the stable release after them, stable builds follow stable
+  only), verifying the archive against `SHA256SUMS.txt` before
+  replacing anything, with Cargo-style Checking, Downloading,
+  Installing, and Finished status lines. On Windows the running
+  executable is renamed aside and cleaned up on the next run.
+- `cast clean --cache` removes only the global dependency cache under
+  `CAST_HOME` and works outside a project; `cast clean --all`
+  removes the project target directory and the cache. Cache removal
+  holds the cache lock and reports files and size removed.
+
 - `cast --version` and `cast -V` print detailed build information:
   version, build commit, host target, and profile. The commit is
   injected by CMake, both bootstrap scripts, and Cast self-hosting

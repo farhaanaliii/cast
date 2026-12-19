@@ -12,7 +12,7 @@ bool cmd_run(bool release, bool verbose, size_t jobs, bool offline, const Array 
 bool cmd_test(bool release, bool verbose, size_t jobs, bool offline);
 bool cmd_check(bool release, bool verbose, size_t jobs, bool offline);
 bool cmd_update(const char *name, bool offline);
-bool cmd_clean(void);
+bool cmd_clean(bool cache_only, bool all);
 bool cmd_fmt(bool check_only);
 bool cmd_info(bool json);
 

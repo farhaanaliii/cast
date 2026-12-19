@@ -42,16 +42,16 @@ def main(argv: list[str]) -> int:
 
     cmake = root / "CMakeLists.txt"
     manifest = root / "Cast.toml"
-    main_c = root / "src" / "main.c"
+    version_h = root / "src" / "version.h"
     install_sh = root / "install.sh"
     install_ps1 = root / "install.ps1"
     readme = root / "README.md"
-    texts = {path: path.read_text() for path in (cmake, manifest, main_c, install_sh, install_ps1, readme)}
+    texts = {path: path.read_text() for path in (cmake, manifest, version_h, install_sh, install_ps1, readme)}
 
     # CMake project VERSION only accepts numeric components, so it keeps the base.
     sub(texts, cmake, r"project\(cast VERSION [0-9.]+", f"project(cast VERSION {base}")
     sub(texts, manifest, r'version = "[^"]+"', f'version = "{version}"')
-    sub(texts, main_c, r'printf\("cast [^"]+\\n"\)', 'printf("cast ' + version + r'\n")')
+    sub(texts, version_h, r'#define CAST_VERSION "[^"]+"', f'#define CAST_VERSION "{version}"')
     # src/manifest.c defaults are templates for new user projects, not cast itself.
     # Installers pin the exact tag for prereleases, because GitHub
     # releases/latest skips prereleases, and use latest from the first stable.
