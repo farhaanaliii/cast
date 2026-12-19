@@ -9,6 +9,10 @@ and Cast follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Fetch progress: `Updating index`, `Fetching <dependency>`, and
+  `Checking out <dependency>` print and flush before the actual
+  clone, fetch, or checkout work, so a build never sits silent
+  during network work. Cache hits and warm builds print none of it.
 - Platform profile sections (`[platforms.<os>.profile.debug]` and
   `[platforms.<os>.profile.release]`) append `flags` and `ldflags` for one
   OS and profile in native manifests and recipes, and profiles gain their

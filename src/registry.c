@@ -451,7 +451,7 @@ static PinnedPackage *resolve_registry_dependency(Collect *collect, const Manife
 
     bool fetched = false;
     if (selected && !collect->offline) {
-        if (!cast_fetch_index(dep->name.data, index_path.data, registry->url.data, out_error)) {
+        if (!cast_fetch_index(dep->name.data, registry->name.data, index_path.data, registry->url.data, out_error)) {
             string_free(&source);
             string_free(&index_path);
             return NULL;
@@ -464,7 +464,7 @@ static PinnedPackage *resolve_registry_dependency(Collect *collect, const Manife
     if (!cast_index_load(index_path.data, dep->name.data, &index, &load_error)) {
         if (index_existed && !fetched && !collect->offline) {
             string_clear(&load_error);
-            if (!cast_fetch_index(dep->name.data, index_path.data, registry->url.data, &load_error) ||
+            if (!cast_fetch_index(dep->name.data, registry->name.data, index_path.data, registry->url.data, &load_error) ||
                 !cast_index_load(index_path.data, dep->name.data, &index, &load_error)) {
                 string_append_str(out_error, load_error.data);
                 string_free(&load_error);
@@ -556,7 +556,7 @@ static PinnedPackage *resolve_registry_dependency(Collect *collect, const Manife
     if (!entry && index_existed && !fetched && !collect->offline) {
         CastIndex refreshed;
         String refresh_error = string_create(NULL);
-        if (cast_fetch_index(dep->name.data, index_path.data, registry->url.data, &refresh_error) &&
+        if (cast_fetch_index(dep->name.data, registry->name.data, index_path.data, registry->url.data, &refresh_error) &&
             cast_index_load(index_path.data, dep->name.data, &refreshed, &refresh_error)) {
             cast_index_free(&index);
             index = refreshed;

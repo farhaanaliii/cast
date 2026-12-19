@@ -29,4 +29,5 @@ void print_status(const char *header, const char *color, const char *fmt, ...) {
     va_end(args);
 
     printf("\n");
+    fflush(stdout);
 }

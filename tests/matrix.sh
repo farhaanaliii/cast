@@ -367,13 +367,21 @@ gitlib_rev2="$(git -C "$work/gitlib.git" rev-parse 'v1.1.0^{commit}')"
 "$cast_bin" new gitapp --c >"$log" 2>&1
 printf '#include <stdio.h>\n#include "libfoo.h"\nint main(void) { printf("foo=%%d\\n", foo_value()); return 0; }\n' > "$work/gitapp/src/main.c"
 printf '\n[dependencies.gitlib]\ngit = "%s"\ntag = "v1.0.0"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["foo.c"]\ninclude_dirs = ["."]\ndefines = ["FOO_BONUS=2"]\n' "$(winpath "$work/gitlib.git")" >> "$work/gitapp/Cast.toml"
-check_output_contains "git dependency recipe builds and runs" "foo=42" sh -c "cd '$work/gitapp' && CAST_HOME='$reg_home' '$cast_bin' run"
+if (cd "$work/gitapp" && CAST_HOME="$reg_home" "$cast_bin" run) >"$log" 2>&1 && grep -q "foo=42" "$log" && grep -q "Fetching gitlib" "$log" && grep -q "Checking out gitlib" "$log"; then
+    pass "git dependency recipe builds and runs with fetch progress"
+else
+    fail "git dependency recipe builds and runs with fetch progress"
+fi
 if grep -q "rev = \"$gitlib_rev1\"" "$work/gitapp/Cast.lock" && grep -q 'source = "git"' "$work/gitapp/Cast.lock"; then
     pass "lockfile pins git dependency rev"
 else
     fail "lockfile pins git dependency rev"
 fi
-check "offline build uses cache" sh -c "cd '$work/gitapp' && CAST_HOME='$reg_home' '$cast_bin' build --offline"
+if (cd "$work/gitapp" && CAST_HOME="$reg_home" "$cast_bin" build --offline) >"$log" 2>&1 && ! grep -qE "Fetching|Updating index|Checking out" "$log"; then
+    pass "offline cache build shows no fetch progress"
+else
+    fail "offline cache build shows no fetch progress"
+fi
 cp "$work/gitapp/Cast.lock" "$work/gitapp.lock.bak"
 sed -i.bak 's/recipe_hash = "[0-9a-f]*"/recipe_hash = "0000000000000000"/' "$work/gitapp/Cast.lock" && rm -f "$work/gitapp/Cast.lock.bak"
 if (cd "$work/gitapp" && CAST_HOME="$reg_home" "$cast_bin" build) >"$log" 2>&1; then
@@ -450,13 +458,26 @@ git_fixture_commit "$work/index-src" "index"
 "$cast_bin" new regapp --c >"$log" 2>&1
 printf '#include <stdio.h>\n#include "bar.h"\nint main(void) { printf("bar=%%d\\n", bar_value()); return 0; }\n' > "$work/regapp/src/main.c"
 printf '\n[registries]\nlocal = "%s"\n\n[dependencies.reglib]\nversion = "2.0.0"\nregistry = "local"\n' "$(winpath "$work/index-src")" >> "$work/regapp/Cast.toml"
-check_output_contains "registry dependency builds and runs" "bar=7" sh -c "cd '$work/regapp' && CAST_HOME='$reg_home' '$cast_bin' run"
+if (cd "$work/regapp" && CAST_HOME="$reg_home" "$cast_bin" run) >"$log" 2>&1 && grep -q "bar=7" "$log" && grep -q "Updating index \`local\`" "$log" && grep -q "Fetching reglib" "$log"; then
+    pass "registry dependency builds and runs with fetch progress"
+else
+    fail "registry dependency builds and runs with fetch progress"
+fi
+if (cd "$work/regapp" && CAST_HOME="$reg_home" "$cast_bin" build) >"$log" 2>&1 && ! grep -qE "Fetching|Updating index|Checking out" "$log"; then
+    pass "warm registry build shows no fetch progress"
+else
+    fail "warm registry build shows no fetch progress"
+fi
 if grep -q 'source = "registry+local"' "$work/regapp/Cast.lock" && grep -q 'version = "2.0.0"' "$work/regapp/Cast.lock"; then
     pass "lockfile pins registry dependency"
 else
     fail "lockfile pins registry dependency"
 fi
-check_output_contains "update moves registry dependency to newest version" "Updating reglib 2.0.0 -> 2.1.0" sh -c "cd '$work/regapp' && CAST_HOME='$reg_home' '$cast_bin' update reglib"
+if (cd "$work/regapp" && CAST_HOME="$reg_home" "$cast_bin" update reglib) >"$log" 2>&1 && grep -q "Updating reglib 2.0.0 -> 2.1.0" "$log" && grep -q "Updating index \`local\`" "$log" && grep -q "Fetching reglib" "$log"; then
+    pass "update moves registry dependency with fetch progress"
+else
+    fail "update moves registry dependency with fetch progress"
+fi
 check_output_contains "run after registry update" "bar=8" sh -c "cd '$work/regapp' && CAST_HOME='$reg_home' '$cast_bin' run"
 
 # Old index mirror field is rejected strict, no dual-key fallback
