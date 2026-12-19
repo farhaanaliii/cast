@@ -41,6 +41,14 @@ static String sanitize_package_name(const char *name) {
     return out;
 }
 
+static bool write_file_in(const char *dir, const char *name, const char *content) {
+    String path = string_create(NULL);
+    fs_path_join(dir, name, &path);
+    bool ok = fs_write_file(path.data, content);
+    string_free(&path);
+    return ok;
+}
+
 static bool create_project_files(const char *dir_path, const char *name, bool is_cpp, const char *target_type) {
     Manifest manifest = manifest_create_default(name, is_cpp, target_type);
 
@@ -76,120 +84,64 @@ static bool create_project_files(const char *dir_path, const char *name, bool is
 
     String name_safe = string_create(name);
     for (size_t i = 0; i < name_safe.len; i++) {
-        if (!isalnum((unsigned char)name_safe.data[i])) {
-            name_safe.data[i] = '_';
-        }
+        if (!isalnum((unsigned char)name_safe.data[i])) name_safe.data[i] = '_';
     }
-
     String name_upper = string_create(name_safe.data);
     for (size_t i = 0; i < name_upper.len; i++) {
         name_upper.data[i] = (char)toupper((unsigned char)name_upper.data[i]);
     }
 
-    if (is_lib) {
-        if (is_cpp) {
-            String hdr_path = string_create(NULL);
-            String hdr_name = string_create(NULL);
-            string_append_fmt(&hdr_name, "%s.hpp", name);
-            fs_path_join(inc_dir.data, hdr_name.data, &hdr_path);
-
-            String hdr_content = string_create(NULL);
-            if (is_dylib) {
-                string_append_fmt(&hdr_content,
-                    "#pragma once\n\n#if defined(_WIN32) || defined(__CYGWIN__)\n  #define EXPORT __declspec(dllexport)\n#else\n  #define EXPORT __attribute__((visibility(\"default\")))\n#endif\n\nnamespace %s {\n    EXPORT void hello();\n}\n",
-                    name_safe.data);
-            } else {
-                string_append_fmt(&hdr_content, "#pragma once\n\nnamespace %s {\n    void hello();\n}\n", name_safe.data);
-            }
-            if (!fs_write_file(hdr_path.data, hdr_content.data)) { string_free(&hdr_path); string_free(&hdr_content); string_free(&hdr_name); string_free(&src_dir); string_free(&inc_dir); return false; }
-            string_free(&hdr_path);
-            string_free(&hdr_name);
-            string_free(&hdr_content);
-
-            String src_path = string_create(NULL);
-            fs_path_join(src_dir.data, "lib.cpp", &src_path);
-            String src_content = string_create(NULL);
-            string_append_fmt(&src_content,
-                "#include <iostream>\n#include \"%s.hpp\"\n\nnamespace %s {\n    void hello() {\n        std::cout << \"Hello from %s library!\" << std::endl;\n    }\n}\n",
-                name, name_safe.data, name);
-            if (!fs_write_file(src_path.data, src_content.data)) { string_free(&src_path); string_free(&src_content); string_free(&src_dir); string_free(&inc_dir); return false; }
-            string_free(&src_path);
-            string_free(&src_content);
-        } else {
-            String hdr_path = string_create(NULL);
-            String hdr_name = string_create(NULL);
-            string_append_fmt(&hdr_name, "%s.h", name);
-            fs_path_join(inc_dir.data, hdr_name.data, &hdr_path);
-
-            String hdr_content = string_create(NULL);
-            if (is_dylib) {
-                string_append_fmt(&hdr_content,
-                    "#ifndef %s_H\n#define %s_H\n\n#if defined(_WIN32) || defined(__CYGWIN__)\n  #define EXPORT __declspec(dllexport)\n#else\n  #define EXPORT __attribute__((visibility(\"default\")))\n#endif\n\nEXPORT void hello(void);\n\n#endif\n",
-                    name_upper.data, name_upper.data);
-            } else {
-                string_append_fmt(&hdr_content, "#ifndef %s_H\n#define %s_H\n\nvoid hello(void);\n\n#endif\n", name_upper.data, name_upper.data);
-            }
-            if (!fs_write_file(hdr_path.data, hdr_content.data)) { string_free(&hdr_path); string_free(&hdr_content); string_free(&hdr_name); string_free(&src_dir); string_free(&inc_dir); return false; }
-            string_free(&hdr_path);
-            string_free(&hdr_name);
-            string_free(&hdr_content);
-
-            String src_path = string_create(NULL);
-            fs_path_join(src_dir.data, "lib.c", &src_path);
-            String src_content = string_create(NULL);
-            string_append_fmt(&src_content,
-                "#include <stdio.h>\n#include \"%s.h\"\n\nvoid hello(void) {\n    printf(\"Hello from %s library!\\n\");\n}\n",
-                name, name);
-            if (!fs_write_file(src_path.data, src_content.data)) { string_free(&src_path); string_free(&src_content); string_free(&src_dir); string_free(&inc_dir); return false; }
-            string_free(&src_path);
-            string_free(&src_content);
-        }
+    String hdr_name = string_create(NULL);
+    string_append_fmt(&hdr_name, "%s.%s", name, is_cpp ? "hpp" : "h");
+    String hdr_content = string_create(NULL);
+    String src_content = string_create(NULL);
+    if (is_lib && is_cpp && is_dylib) {
+        string_append_fmt(&hdr_content,
+            "#pragma once\n\n#if defined(_WIN32) || defined(__CYGWIN__)\n  #define EXPORT __declspec(dllexport)\n#else\n  #define EXPORT __attribute__((visibility(\"default\")))\n#endif\n\nnamespace %s {\n    EXPORT void hello();\n}\n",
+            name_safe.data);
+    } else if (is_lib && is_cpp) {
+        string_append_fmt(&hdr_content, "#pragma once\n\nnamespace %s {\n    void hello();\n}\n", name_safe.data);
+    } else if (is_lib && is_dylib) {
+        string_append_fmt(&hdr_content,
+            "#ifndef %s_H\n#define %s_H\n\n#if defined(_WIN32) || defined(__CYGWIN__)\n  #define EXPORT __declspec(dllexport)\n#else\n  #define EXPORT __attribute__((visibility(\"default\")))\n#endif\n\nEXPORT void hello(void);\n\n#endif\n",
+            name_upper.data, name_upper.data);
+    } else if (is_lib) {
+        string_append_fmt(&hdr_content, "#ifndef %s_H\n#define %s_H\n\nvoid hello(void);\n\n#endif\n", name_upper.data, name_upper.data);
+    } else if (is_cpp) {
+        string_append_fmt(&hdr_content, "#pragma once\n\n// Header file for %s\n", name);
     } else {
-        if (is_cpp) {
-            String hdr_path = string_create(NULL);
-            String hdr_name = string_create(NULL);
-            string_append_fmt(&hdr_name, "%s.hpp", name);
-            fs_path_join(inc_dir.data, hdr_name.data, &hdr_path);
-            String hdr_content = string_create(NULL);
-            string_append_fmt(&hdr_content, "#pragma once\n\n// Header file for %s\n", name);
-            if (!fs_write_file(hdr_path.data, hdr_content.data)) { string_free(&hdr_path); string_free(&hdr_content); string_free(&hdr_name); string_free(&src_dir); string_free(&inc_dir); return false; }
-            string_free(&hdr_path);
-            string_free(&hdr_name);
-            string_free(&hdr_content);
-
-            String src_path = string_create(NULL);
-            fs_path_join(src_dir.data, "main.cpp", &src_path);
-            String src_content = string_create(NULL);
-            string_append_fmt(&src_content,
-                "#include <iostream>\n#include \"%s.hpp\"\n\nint main(int argc, char* argv[]) {\n    (void)argc; (void)argv;\n    std::cout << \"Hello, World!\" << std::endl;\n    return 0;\n}\n",
-                name);
-            if (!fs_write_file(src_path.data, src_content.data)) { string_free(&src_path); string_free(&src_content); string_free(&src_dir); string_free(&inc_dir); return false; }
-            string_free(&src_path);
-            string_free(&src_content);
-        } else {
-            String hdr_path = string_create(NULL);
-            String hdr_name = string_create(NULL);
-            string_append_fmt(&hdr_name, "%s.h", name);
-            fs_path_join(inc_dir.data, hdr_name.data, &hdr_path);
-            String hdr_content = string_create(NULL);
-            string_append_fmt(&hdr_content,
-                "#ifndef %s_H\n#define %s_H\n\n// Header file for %s\n\n#endif\n",
-                name_upper.data, name_upper.data, name);
-            if (!fs_write_file(hdr_path.data, hdr_content.data)) { string_free(&hdr_path); string_free(&hdr_content); string_free(&hdr_name); string_free(&src_dir); string_free(&inc_dir); return false; }
-            string_free(&hdr_path);
-            string_free(&hdr_name);
-            string_free(&hdr_content);
-
-            String src_path = string_create(NULL);
-            fs_path_join(src_dir.data, "main.c", &src_path);
-            String src_content = string_create(NULL);
-            string_append_fmt(&src_content,
-                "#include <stdio.h>\n#include \"%s.h\"\n\nint main(int argc, char* argv[]) {\n    (void)argc; (void)argv;\n    printf(\"Hello, World!\\n\");\n    return 0;\n}\n",
-                name);
-            if (!fs_write_file(src_path.data, src_content.data)) { string_free(&src_path); string_free(&src_content); string_free(&src_dir); string_free(&inc_dir); return false; }
-            string_free(&src_path);
-            string_free(&src_content);
-        }
+        string_append_fmt(&hdr_content, "#ifndef %s_H\n#define %s_H\n\n// Header file for %s\n\n#endif\n",
+                          name_upper.data, name_upper.data, name);
+    }
+    if (is_lib && is_cpp) {
+        string_append_fmt(&src_content,
+            "#include <iostream>\n#include \"%s.hpp\"\n\nnamespace %s {\n    void hello() {\n        std::cout << \"Hello from %s library!\" << std::endl;\n    }\n}\n",
+            name, name_safe.data, name);
+    } else if (is_lib) {
+        string_append_fmt(&src_content,
+            "#include <stdio.h>\n#include \"%s.h\"\n\nvoid hello(void) {\n    printf(\"Hello from %s library!\\n\");\n}\n",
+            name, name);
+    } else if (is_cpp) {
+        string_append_fmt(&src_content,
+            "#include <iostream>\n#include \"%s.hpp\"\n\nint main(int argc, char* argv[]) {\n    (void)argc; (void)argv;\n    std::cout << \"Hello, World!\" << std::endl;\n    return 0;\n}\n",
+            name);
+    } else {
+        string_append_fmt(&src_content,
+            "#include <stdio.h>\n#include \"%s.h\"\n\nint main(int argc, char* argv[]) {\n    (void)argc; (void)argv;\n    printf(\"Hello, World!\\n\");\n    return 0;\n}\n",
+            name);
+    }
+    const char *src_name = is_lib ? (is_cpp ? "lib.cpp" : "lib.c") : (is_cpp ? "main.cpp" : "main.c");
+    bool ok = write_file_in(inc_dir.data, hdr_name.data, hdr_content.data) &&
+              write_file_in(src_dir.data, src_name, src_content.data);
+    string_free(&hdr_name);
+    string_free(&hdr_content);
+    string_free(&src_content);
+    if (!ok) {
+        string_free(&name_safe);
+        string_free(&name_upper);
+        string_free(&src_dir);
+        string_free(&inc_dir);
+        return false;
     }
 
     string_free(&name_safe);
