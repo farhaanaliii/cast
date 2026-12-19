@@ -72,6 +72,11 @@ void string_append_char(String *str, char ch) {
     str->data[str->len] = '\0';
 }
 
+void string_append_line(String *str, const char *text) {
+    string_append_str(str, text);
+    string_append_char(str, '\n');
+}
+
 void string_append_vfmt(String *str, const char *fmt, va_list args) {
     va_list args_copy;
     va_copy(args_copy, args);

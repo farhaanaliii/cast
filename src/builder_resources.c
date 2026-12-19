@@ -112,13 +112,13 @@ bool cast_builder_compile_resources(const Builder *b, const char *deps_dir, Arra
             string_array_free(&resources);
             return false;
         }
-        if (!string_array_contains(&resources, path.data)) string_array_push(&resources, path.data);
+        string_array_append_unique(&resources, path.data);
         string_free(&path);
     }
     if (b->dependencies) {
         for (size_t i = 0; i < b->dependencies->resources.len; i++) {
             const char *path = (const char *)array_get(&b->dependencies->resources, i);
-            if (!string_array_contains(&resources, path)) string_array_push(&resources, path);
+            string_array_append_unique(&resources, path);
         }
     }
     if (resources.len == 0) {

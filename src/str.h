@@ -16,6 +16,8 @@ String string_with_capacity(size_t cap);
 void string_free(String *str);
 void string_append_str(String *str, const char *other);
 void string_append_char(String *str, char ch);
+/* Append text followed by a newline. */
+void string_append_line(String *str, const char *text);
 #ifndef CAST_PRINTF_ARCHETYPE
 #ifdef __MINGW32__
 #define CAST_PRINTF_ARCHETYPE gnu_printf

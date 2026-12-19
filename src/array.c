@@ -100,6 +100,16 @@ void string_array_append_all(Array *dst, const Array *src) {
     }
 }
 
+void string_array_append_unique(Array *dst, const char *str) {
+    if (!string_array_contains(dst, str)) string_array_push(dst, str);
+}
+
+void string_array_merge_unique(Array *dst, const Array *src) {
+    for (size_t i = 0; i < src->len; i++) {
+        string_array_append_unique(dst, (const char *)array_get(src, i));
+    }
+}
+
 void string_array_pop(Array *arr) {
     free(array_get(arr, arr->len - 1));
     arr->len--;
