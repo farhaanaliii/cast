@@ -376,8 +376,8 @@ bool recipe_parse_section(const TomlSection *sec, const char *context, Recipe *o
         return false;
     }
     bool ok = cast_valid_lang_edition_target(out_recipe->lang.data, out_recipe->edition.data, out_recipe->target_type.data,
-                                        context, toml_find_pair(sec, "lang")->line, toml_find_pair(sec, "edition")->line,
-                                        toml_find_pair(sec, "target_type")->line, where.data, out_error);
+                                        context, toml_require_pair(sec, "lang")->line, toml_require_pair(sec, "edition")->line,
+                                        toml_require_pair(sec, "target_type")->line, where.data, out_error);
     string_free(&where);
     if (!ok) recipe_free(out_recipe);
     return ok;

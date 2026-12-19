@@ -237,7 +237,7 @@ static bool validate_dependency_section(const TomlDoc *doc, const TomlSection *s
     }
     if (git) {
         if (has_depends) {
-            string_append_fmt(out_error, "%s: line %d: dependency `%s` with `git` must not set `depends`, recipe dependencies resolve from a registry", context, toml_find_pair(sec, "depends")->line, name);
+            string_append_fmt(out_error, "%s: line %d: dependency `%s` with `git` must not set `depends`, recipe dependencies resolve from a registry", context, toml_require_pair(sec, "depends")->line, name);
             return false;
         }
         if (!cast_valid_remote(git->s_val)) {
@@ -419,10 +419,10 @@ static bool validate_manifest(const TomlDoc *doc, const char *path, String *out_
             return false;
         }
     }
-    if (!cast_valid_lang_edition_target(toml_find_pair(pkg_sec, "lang")->s_val, toml_find_pair(pkg_sec, "edition")->s_val,
-                                   toml_find_pair(pkg_sec, "target_type")->s_val, context.data,
-                                   toml_find_pair(pkg_sec, "lang")->line, toml_find_pair(pkg_sec, "edition")->line,
-                                   toml_find_pair(pkg_sec, "target_type")->line, "[package]", out_error)) {
+    if (!cast_valid_lang_edition_target(toml_require_pair(pkg_sec, "lang")->s_val, toml_require_pair(pkg_sec, "edition")->s_val,
+                                   toml_require_pair(pkg_sec, "target_type")->s_val, context.data,
+                                   toml_require_pair(pkg_sec, "lang")->line, toml_require_pair(pkg_sec, "edition")->line,
+                                   toml_require_pair(pkg_sec, "target_type")->line, "[package]", out_error)) {
         string_free(&context);
         return false;
     }
@@ -527,11 +527,11 @@ bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String
     const TomlSection *rel_sec = toml_get_section(&doc, "profile.release");
 
     Manifest m;
-    m.package.name = string_create(toml_find_pair(pkg_sec, "name")->s_val);
-    m.package.version = string_create(toml_find_pair(pkg_sec, "version")->s_val);
-    m.package.lang = string_create(toml_find_pair(pkg_sec, "lang")->s_val);
-    m.package.edition = string_create(toml_find_pair(pkg_sec, "edition")->s_val);
-    m.package.target_type = string_create(toml_find_pair(pkg_sec, "target_type")->s_val);
+    m.package.name = string_create(toml_require_pair(pkg_sec, "name")->s_val);
+    m.package.version = string_create(toml_require_pair(pkg_sec, "version")->s_val);
+    m.package.lang = string_create(toml_require_pair(pkg_sec, "lang")->s_val);
+    m.package.edition = string_create(toml_require_pair(pkg_sec, "edition")->s_val);
+    m.package.target_type = string_create(toml_require_pair(pkg_sec, "target_type")->s_val);
 
     m.build.compiler = string_create(toml_get_string(bld_sec, "compiler", "auto"));
     m.build.flags = toml_get_string_array(bld_sec, "flags");

@@ -159,7 +159,7 @@ static bool resolve_pkg_config(const Manifest *manifest, ResolvedDependencies *o
         string_append_str(out_error, "`pkg-config` not found on PATH but Cast.toml lists pkg_config packages");
         for (size_t i = 0; i < names.len; i++) {
             const char *hint = (const char *)array_get(&hints, i);
-            if (hint[0] != 0) {
+            if (hint && hint[0] != 0) {
                 string_append_fmt(out_error, "\n  `%s`: %s", (const char *)array_get(&names, i), hint);
             }
         }
@@ -196,8 +196,9 @@ static bool resolve_pkg_config(const Manifest *manifest, ResolvedDependencies *o
                     named = true;
                 }
                 const char *hint = (const char *)array_get(&hints, i);
+                bool has_hint = hint && hint[0] != 0;
                 string_append_fmt(out_error, "\n  `%s`%s%s", (const char *)array_get(&names, i),
-                                  hint[0] != 0 ? " - " : "", hint);
+                                  has_hint ? " - " : "", has_hint ? hint : "");
             }
             if (!named) {
                 string_append_fmt(out_error, "pkg-config %s failed for package `%s`", modes[mode], (const char *)array_get(&names, 0));

@@ -91,7 +91,7 @@ bool cast_lock_load(const char *root_dir, Array *out_entries, bool *out_exists, 
             }
         }
         if (!ok) break;
-        const char *source = toml_find_pair(sec, "source")->s_val;
+        const char *source = toml_require_pair(sec, "source")->s_val;
         bool is_git = strcmp(source, "git") == 0;
         bool is_registry = strncmp(source, "registry+", 9) == 0 && source[9] != 0;
         if (!is_git && !is_registry) {
@@ -109,36 +109,36 @@ bool cast_lock_load(const char *root_dir, Array *out_entries, bool *out_exists, 
             ok = false;
             break;
         }
-        if (!cast_valid_rev(toml_find_pair(sec, "rev")->s_val, true)) {
-            string_append_fmt(out_error, "invalid lockfile in `%s`: line %d: key `rev` in [[package]] must be a full commit hash, run `cast update` to rewrite it", path.data, toml_find_pair(sec, "rev")->line);
+        if (!cast_valid_rev(toml_require_pair(sec, "rev")->s_val, true)) {
+            string_append_fmt(out_error, "invalid lockfile in `%s`: line %d: key `rev` in [[package]] must be a full commit hash, run `cast update` to rewrite it", path.data, toml_require_pair(sec, "rev")->line);
             ok = false;
             break;
         }
-        const char *hash = toml_find_pair(sec, "recipe_hash")->s_val;
+        const char *hash = toml_require_pair(sec, "recipe_hash")->s_val;
         bool hash_ok = strlen(hash) == 16;
         for (size_t k = 0; hash_ok && k < 16; k++) {
             if (!isxdigit((unsigned char)hash[k])) hash_ok = false;
         }
         if (!hash_ok) {
-            string_append_fmt(out_error, "invalid lockfile in `%s`: line %d: key `recipe_hash` in [[package]] must be 16 hex characters, run `cast update` to rewrite it", path.data, toml_find_pair(sec, "recipe_hash")->line);
+            string_append_fmt(out_error, "invalid lockfile in `%s`: line %d: key `recipe_hash` in [[package]] must be 16 hex characters, run `cast update` to rewrite it", path.data, toml_require_pair(sec, "recipe_hash")->line);
             ok = false;
             break;
         }
         for (size_t j = 0; j < out_entries->len; j++) {
             const CastLockEntry *existing = (const CastLockEntry *)array_get(out_entries, j);
-            if (string_equals(&existing->name, toml_find_pair(sec, "name")->s_val)) {
+            if (string_equals(&existing->name, toml_require_pair(sec, "name")->s_val)) {
                 string_append_fmt(out_error, "invalid lockfile in `%s`: line %d: duplicate package `%s`, run `cast update` to rewrite it", path.data, sec->line, existing->name.data);
                 ok = false;
             }
         }
         if (!ok) break;
         CastLockEntry *entry = malloc(sizeof(CastLockEntry));
-        entry->name = string_create(toml_find_pair(sec, "name")->s_val);
+        entry->name = string_create(toml_require_pair(sec, "name")->s_val);
         entry->source = string_create(source);
         entry->version = string_create(toml_get_string(sec, "version", ""));
-        entry->git = string_create(toml_find_pair(sec, "git")->s_val);
+        entry->git = string_create(toml_require_pair(sec, "git")->s_val);
         entry->tag = string_create(toml_get_string(sec, "tag", ""));
-        entry->rev = string_create(toml_find_pair(sec, "rev")->s_val);
+        entry->rev = string_create(toml_require_pair(sec, "rev")->s_val);
         entry->recipe_hash = string_create(hash);
         array_push(out_entries, entry);
     }

@@ -39,6 +39,9 @@ void toml_free(TomlDoc *doc);
 
 const TomlSection *toml_get_section(const TomlDoc *doc, const char *section_name);
 const TomlPair *toml_find_pair(const TomlSection *sec, const char *key);
+/* Pair the caller has already validated as required. Absence is a
+ * plain fatal error, never a dummy value. */
+const TomlPair *toml_require_pair(const TomlSection *sec, const char *key);
 const char *toml_get_string(const TomlSection *sec, const char *key, const char *default_val);
 long toml_get_number(const TomlSection *sec, const char *key, long default_val);
 bool toml_get_bool(const TomlSection *sec, const char *key, bool default_val);

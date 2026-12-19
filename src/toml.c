@@ -398,6 +398,15 @@ const TomlPair *toml_find_pair(const TomlSection *sec, const char *key) {
     return NULL;
 }
 
+const TomlPair *toml_require_pair(const TomlSection *sec, const char *key) {
+    const TomlPair *pair = toml_find_pair(sec, key);
+    if (!pair) {
+        fprintf(stderr, "error: missing required key `%s` in section [%s]\n", key, sec && sec->name ? sec->name : "");
+        exit(1);
+    }
+    return pair;
+}
+
 const char *toml_get_string(const TomlSection *sec, const char *key, const char *default_val) {
     const TomlPair *pair = toml_find_pair(sec, key);
     if (pair && pair->type == TOML_STRING) return pair->s_val;

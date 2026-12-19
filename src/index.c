@@ -84,11 +84,11 @@ bool cast_index_load(const char *index_dir, const char *dep_name, CastIndex *out
     }
     if (ok) {
         string_free(&out_index->name);
-        out_index->name = string_create(toml_find_pair(root, "name")->s_val);
+        out_index->name = string_create(toml_require_pair(root, "name")->s_val);
         string_free(&out_index->upstream);
-        out_index->upstream = string_create(toml_find_pair(root, "upstream")->s_val);
+        out_index->upstream = string_create(toml_require_pair(root, "upstream")->s_val);
         string_free(&out_index->git);
-        out_index->git = string_create(toml_find_pair(root, "git")->s_val);
+        out_index->git = string_create(toml_require_pair(root, "git")->s_val);
         if (!string_equals(&out_index->name, dep_name)) {
             string_append_fmt(out_error, "%s: index name `%s` does not match dependency `%s`", context.data, out_index->name.data, dep_name);
             ok = false;

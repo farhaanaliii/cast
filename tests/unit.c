@@ -54,6 +54,7 @@ static void test_toml(void) {
     if (ok) {
         const TomlSection *pkg = toml_get_section(&doc, "package");
         CHECK(pkg && strcmp(toml_get_string(pkg, "name", ""), "app") == 0, "toml get string");
+        CHECK(pkg && strcmp(toml_require_pair(pkg, "name")->s_val, "app") == 0, "toml require pair present");
         const TomlSection *bld = toml_get_section(&doc, "build");
         Array flags = toml_get_string_array(bld, "flags");
         CHECK(flags.len == 2, "toml get array");
