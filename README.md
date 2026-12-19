@@ -145,6 +145,22 @@ compiler is known to be GCC.
 
 Every command has help: `cast help <command>` or `cast <command> --help`.
 Global options are `-v` / `--verbose`, `-h` / `--help`, and `-V` / `--version`.
+`cast --version` prints the version, the commit the binary was built from,
+the host target, and the build profile:
+
+```text
+cast 0.1.0-beta.1
+commit: 94dbaa7fbb205061933e3abf117693ba8710ee88
+host: x86_64-pc-windows-gnu
+profile: release
+```
+
+The commit comes from `CAST_BUILD_COMMIT` when the build sets it (release
+workflows do), else the git HEAD of the source tree, else `unknown`. A
+project can embed its own commit the same way: the `${CAST_GIT_HEAD}` token
+in `flags`, `cflags`, `cxxflags`, `defines`, or profile flags expands to
+`CAST_BUILD_COMMIT` or the project repository HEAD, for example
+`defines = ["APP_COMMIT=\"${CAST_GIT_HEAD}\""]`.
 
 | Command | What it does | Key options |
 | --- | --- | --- |

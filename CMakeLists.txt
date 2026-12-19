@@ -83,6 +83,26 @@ endif()
 list(APPEND CAST_PROFILE_FLAGS ${CAST_PLATFORM_PROFILE_FLAGS})
 list(APPEND CAST_LINK_FLAGS ${CAST_PLATFORM_LINK_FLAGS})
 
+# Embed the build commit for `cast --version`: CAST_BUILD_COMMIT
+# from the environment (release workflows set it), else git HEAD,
+# else "unknown".
+set(CAST_BUILD_COMMIT "$ENV{CAST_BUILD_COMMIT}")
+if(NOT CAST_BUILD_COMMIT MATCHES "^[0-9a-fA-F]+$")
+    find_package(Git QUIET)
+    if(GIT_FOUND)
+        execute_process(COMMAND ${GIT_EXECUTABLE} -C ${CMAKE_CURRENT_SOURCE_DIR} rev-parse HEAD
+            OUTPUT_VARIABLE CAST_BUILD_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE
+            ERROR_QUIET RESULT_VARIABLE CAST_GIT_RESULT)
+        if(NOT CAST_GIT_RESULT EQUAL 0)
+            set(CAST_BUILD_COMMIT "")
+        endif()
+    endif()
+endif()
+if(NOT CAST_BUILD_COMMIT MATCHES "^[0-9a-fA-F]+$")
+    set(CAST_BUILD_COMMIT "unknown")
+endif()
+target_compile_definitions(cast PRIVATE CAST_BUILD_COMMIT="${CAST_BUILD_COMMIT}")
+
 target_compile_options(cast PRIVATE
     ${CAST_WARN_FLAGS}
     ${CAST_DEFINES}

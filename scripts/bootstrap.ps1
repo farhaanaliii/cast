@@ -66,7 +66,15 @@ if ($Release) {
 }
 $Out = "cast.exe"
 
-$AllFlags = @("-std=c17") + $WarnFlags + $Defines + $ProfileFlags + $LinkFlags
+# Embed the build commit for `cast --version`.
+$CastBuildCommit = $env:CAST_BUILD_COMMIT
+if ($CastBuildCommit -notmatch '^[0-9a-fA-F]+$') {
+    $CastBuildCommit = (& git -C $RootDir rev-parse HEAD 2>$null)
+    if ($LASTEXITCODE -ne 0) { $CastBuildCommit = "unknown" }
+}
+if ($CastBuildCommit -notmatch '^[0-9a-fA-F]+$') { $CastBuildCommit = "unknown" }
+
+$AllFlags = @("-std=c17") + $WarnFlags + $Defines + @("-DCAST_BUILD_COMMIT=`"$CastBuildCommit`"") + $ProfileFlags + $LinkFlags
 
 # Embed the UTF-8 code page and long-path manifest.
 $ResourceObj = $null

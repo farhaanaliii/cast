@@ -7,6 +7,47 @@
 #include <stdlib.h>
 #include <ctype.h>
 
+#ifndef CAST_BUILD_COMMIT
+#define CAST_BUILD_COMMIT "unknown"
+#endif
+
+static const char *build_host(void) {
+#if defined(_WIN32) && defined(__x86_64__) && defined(__MINGW32__)
+    return "x86_64-pc-windows-gnu";
+#elif defined(_WIN32) && defined(__aarch64__) && defined(__MINGW32__)
+    return "aarch64-pc-windows-gnu";
+#elif defined(_WIN32) && defined(_M_X64)
+    return "x86_64-pc-windows-msvc";
+#elif defined(_WIN32) && defined(_M_ARM64)
+    return "aarch64-pc-windows-msvc";
+#elif defined(__APPLE__) && defined(__x86_64__)
+    return "x86_64-apple-darwin";
+#elif defined(__APPLE__) && defined(__aarch64__)
+    return "aarch64-apple-darwin";
+#elif defined(__linux__) && defined(__x86_64__)
+    return "x86_64-unknown-linux-gnu";
+#elif defined(__linux__) && defined(__aarch64__)
+    return "aarch64-unknown-linux-gnu";
+#elif defined(__linux__) && defined(__i386__)
+    return "i686-unknown-linux-gnu";
+#elif defined(__linux__) && defined(__arm__)
+    return "arm-unknown-linux-gnueabihf";
+#else
+    return "unknown";
+#endif
+}
+
+static void print_version(void) {
+    printf("cast 0.1.0-beta.1\n");
+    printf("commit: %s\n", CAST_BUILD_COMMIT);
+    printf("host: %s\n", build_host());
+#ifdef NDEBUG
+    printf("profile: release\n");
+#else
+    printf("profile: debug\n");
+#endif
+}
+
 static void print_main_help(void) {
     printf("Cast is a build tool for C and C++ projects. It automates compiler toolchain detection, manifest configuration via `Cast.toml`, incremental compilation tracking source and header modifications, test runner execution, syntax validation, and code formatting.\n\n");
     print_help_usage("cast [OPTIONS] <COMMAND>");
@@ -276,7 +317,7 @@ static int cast_main(int argc, char **argv) {
             print_main_help();
             return 0;
         } else if (strcmp(arg, "-V") == 0 || strcmp(arg, "--version") == 0) {
-            printf("cast 0.1.0-beta.1\n");
+            print_version();
             return 0;
         } else if (arg[0] == '-') {
             print_error("unexpected argument `%s`", arg);

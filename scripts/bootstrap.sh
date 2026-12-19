@@ -64,12 +64,24 @@ PROFILE_FLAGS+=("${PLATFORM_PROFILE_FLAGS[@]}")
 LINK_FLAGS+=("${PLATFORM_LINK_FLAGS[@]}")
 OUT=cast
 
+# Embed the build commit for `cast --version`.
+CAST_BUILD_COMMIT="${CAST_BUILD_COMMIT:-}"
+case "$CAST_BUILD_COMMIT" in
+    *[!0-9a-fA-F]*|'')
+        CAST_BUILD_COMMIT="$(git -C "$ROOT_DIR" rev-parse HEAD 2>/dev/null || echo unknown)"
+        ;;
+esac
+case "$CAST_BUILD_COMMIT" in
+    *[!0-9a-fA-F]*|'') CAST_BUILD_COMMIT=unknown ;;
+esac
+
 # CC may carry a prefix such as "ccache gcc".
 read -r -a CC_CMD <<< "$CC"
 "${CC_CMD[@]}" "$ROOT_DIR"/src/*.c -o "$OUT" -std=c17 \
     "${WARN_FLAGS[@]}" \
     "${DEFINES[@]}" \
     "${PROFILE_FLAGS[@]}" \
+    "-DCAST_BUILD_COMMIT=\"$CAST_BUILD_COMMIT\"" \
     "${LINK_FLAGS[@]}"
 
 echo ""

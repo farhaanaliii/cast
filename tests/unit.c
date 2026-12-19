@@ -296,6 +296,29 @@ int main(void) {
     test_atomic_write();
     test_relative_path();
     test_mkdir_p();
+    {
+        String commit = string_create(NULL);
+#ifdef _WIN32
+        _putenv_s("CAST_BUILD_COMMIT", "0123456789abcdef0123456789abcdef01234567");
+#else
+        setenv("CAST_BUILD_COMMIT", "0123456789abcdef0123456789abcdef01234567", 1);
+#endif
+        compiler_build_commit(".", &commit);
+        CHECK(strcmp(commit.data, "0123456789abcdef0123456789abcdef01234567") == 0, "build commit from env");
+#ifdef _WIN32
+        _putenv_s("CAST_BUILD_COMMIT", "not-a-hash!");
+#else
+        setenv("CAST_BUILD_COMMIT", "not-a-hash!", 1);
+#endif
+        compiler_build_commit("/nonexistent-cast-dir", &commit);
+        CHECK(strcmp(commit.data, "unknown") == 0, "build commit invalid env falls back unknown");
+#ifdef _WIN32
+        _putenv_s("CAST_BUILD_COMMIT", "");
+#else
+        unsetenv("CAST_BUILD_COMMIT");
+#endif
+        string_free(&commit);
+    }
     CHECK(colors_env_allows(NULL, "xterm-256color"), "color allowed on terminal");
     CHECK(!colors_env_allows("", "xterm-256color"), "NO_COLOR empty disables color");
     CHECK(!colors_env_allows("1", NULL), "NO_COLOR disables color");

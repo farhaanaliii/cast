@@ -38,6 +38,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
+    env:
+      CAST_BUILD_COMMIT: ${{ github.sha }}
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:

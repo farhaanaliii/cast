@@ -246,6 +246,23 @@ else
     cat "$work/style.err" >"$log"; fail "cargo-style error label"
 fi
 check_output_contains "version output" "cast 0.1.0-beta.1" "$cast_bin" --version
+"$cast_bin" --version >"$work/version.out" 2>"$work/version.err"
+if grep -qE '^cast 0\.1\.0-beta\.1$' "$work/version.out" && grep -qE '^commit: ([0-9a-fA-F]{7,64}|unknown)$' "$work/version.out" && grep -qE '^host: .+$' "$work/version.out" && grep -qE '^profile: (debug|release)$' "$work/version.out" && [ ! -s "$work/version.err" ]; then
+    pass "version detailed lines"
+else
+    cat "$work/version.out" "$work/version.err" >"$log"; fail "version detailed lines"
+fi
+if [ "$("$cast_bin" -V)" = "$("$cast_bin" --version)" ]; then
+    pass "version -V matches --version"
+else
+    fail "version -V matches --version"
+fi
+# ${CAST_GIT_HEAD} in defines expands to CAST_BUILD_COMMIT.
+"$cast_bin" new commitapp --c >"$log" 2>&1
+sed -i.bak 's|^compiler = "auto"|compiler = "auto"\ndefines = ["APP_COMMIT=\\"${CAST_GIT_HEAD}\\""]|' "$work/commitapp/Cast.toml" && rm -f "$work/commitapp/Cast.toml.bak"
+printf '#include <stdio.h>\nint main(void) { printf("commit=%%s\\n", APP_COMMIT); return 0; }\n' > "$work/commitapp/src/main.c"
+check_output_contains "CAST_GIT_HEAD token expands" "commit=0123456789abcdef0123456789abcdef01234567" sh -c "cd '$work/commitapp' && CAST_BUILD_COMMIT=0123456789abcdef0123456789abcdef01234567 '$cast_bin' run"
+check_output_contains "CAST_GIT_HEAD token fingerprint moves" "commit=89abcdef0123456789abcdef0123456789abcdef" sh -c "cd '$work/commitapp' && CAST_BUILD_COMMIT=89abcdef0123456789abcdef0123456789abcdef '$cast_bin' run"
 
 # Jobs
 for i in 1 2 3 4 5 6 7 8; do

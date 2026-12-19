@@ -13,6 +13,12 @@ typedef struct {
     bool is_cpp;
 } Compiler;
 
+/* Commit a build of project_dir is made from: CAST_BUILD_COMMIT
+ * from the environment (release workflows set it) when it is a
+ * commit hash, else the repository HEAD, else "unknown". The
+ * ${CAST_GIT_HEAD} token in compile flags and defines expands to
+ * it, so a project can embed its own commit. */
+void compiler_build_commit(const char *project_dir, String *out_commit);
 bool compiler_discover(const Manifest *manifest, Compiler *out_compiler, String *out_error);
 void compiler_free(Compiler *compiler);
 

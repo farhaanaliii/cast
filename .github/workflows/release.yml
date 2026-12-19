@@ -9,6 +9,8 @@ permissions:
   contents: write
 jobs:
   build:
+    env:
+      CAST_BUILD_COMMIT: ${{ github.sha }}
     name: ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
     strategy:

@@ -1,10 +1,72 @@
 #include "compiler.h"
 #include "fs.h"
 #include "colors.h"
+#include "process.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+
+
+static bool is_commit_hash(const char *text) {
+    size_t len = strlen(text);
+    if (len < 7 || len > 64) return false;
+    for (size_t i = 0; i < len; i++) {
+        if (!isxdigit((unsigned char)text[i])) return false;
+    }
+    return true;
+}
+
+void compiler_build_commit(const char *project_dir, String *out_commit) {
+    string_clear(out_commit);
+    const char *env_commit = getenv("CAST_BUILD_COMMIT");
+    if (env_commit && is_commit_hash(env_commit)) {
+        string_append_str(out_commit, env_commit);
+        return;
+    }
+    String git_path = string_create(NULL);
+    if (project_dir && fs_which("git", &git_path)) {
+        Array args = string_array_create();
+        string_array_push(&args, "-C");
+        string_array_push(&args, project_dir);
+        string_array_push(&args, "rev-parse");
+        string_array_push(&args, "HEAD");
+        ProcessResult res = process_run(git_path.data, &args);
+        string_array_free(&args);
+        if (res.exit_code == 0) {
+            string_trim(&res.stdout_buf);
+            if (is_commit_hash(res.stdout_buf.data)) {
+                string_append_str(out_commit, res.stdout_buf.data);
+            }
+        }
+        process_result_free(&res);
+    }
+    string_free(&git_path);
+    if (out_commit->len == 0) string_append_str(out_commit, "unknown");
+}
+
+static void push_expanded_flag(Array *args, const char *flag, const char *project_dir) {
+    const char *token = "${CAST_GIT_HEAD}";
+    const char *hit = strstr(flag, token);
+    if (!hit) {
+        string_array_push(args, flag);
+        return;
+    }
+    String commit = string_create(NULL);
+    compiler_build_commit(project_dir, &commit);
+    String expanded = string_create(NULL);
+    const char *cursor = flag;
+    while (hit) {
+        for (const char *p = cursor; p < hit; p++) string_append_char(&expanded, *p);
+        string_append_str(&expanded, commit.data);
+        cursor = hit + strlen(token);
+        hit = strstr(cursor, token);
+    }
+    string_append_str(&expanded, cursor);
+    string_array_push(args, expanded.data);
+    string_free(&expanded);
+    string_free(&commit);
+}
 
 void compiler_free(Compiler *compiler) {
     string_free(&compiler->path);
@@ -246,19 +308,19 @@ static void apply_common_flags(Array *args, const Compiler *compiler, const Mani
     }
 
     for (size_t i = 0; i < manifest->build.flags.len; i++) {
-        string_array_push(args, (const char *)array_get(&manifest->build.flags, i));
+        push_expanded_flag(args, (const char *)array_get(&manifest->build.flags, i), project_dir);
     }
 
     for (size_t i = 0; i < manifest->build.defines.len; i++) {
         String flag = string_create(NULL);
         string_append_fmt(&flag, "-D%s", string_array_get(&manifest->build.defines, i));
-        string_array_push(args, flag.data);
+        push_expanded_flag(args, flag.data, project_dir);
         string_free(&flag);
     }
     for (size_t i = 0; i < manifest->build.public_defines.len; i++) {
         String flag = string_create(NULL);
         string_append_fmt(&flag, "-D%s", string_array_get(&manifest->build.public_defines, i));
-        string_array_push(args, flag.data);
+        push_expanded_flag(args, flag.data, project_dir);
         string_free(&flag);
     }
 
@@ -270,11 +332,11 @@ static void apply_common_flags(Array *args, const Compiler *compiler, const Mani
 
     if (compiler->is_cpp) {
         for (size_t i = 0; i < manifest->build.cxxflags.len; i++) {
-            string_array_push(args, (const char *)array_get(&manifest->build.cxxflags, i));
+            push_expanded_flag(args, (const char *)array_get(&manifest->build.cxxflags, i), project_dir);
         }
     } else {
         for (size_t i = 0; i < manifest->build.cflags.len; i++) {
-            string_array_push(args, (const char *)array_get(&manifest->build.cflags, i));
+            push_expanded_flag(args, (const char *)array_get(&manifest->build.cflags, i), project_dir);
         }
     }
 
@@ -285,7 +347,7 @@ static void apply_common_flags(Array *args, const Compiler *compiler, const Mani
     string_free(&opt_flag);
 
     for (size_t i = 0; i < profile->flags.len; i++) {
-        string_array_push(args, (const char *)array_get(&profile->flags, i));
+        push_expanded_flag(args, (const char *)array_get(&profile->flags, i), project_dir);
     }
 }
 
@@ -375,7 +437,6 @@ static void append_link_args(Array *args, const Manifest *manifest, const char *
 }
 
 ProcessResult compiler_link_binary(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const Array *objects, const char *out_bin, bool release, bool verbose, const Array *extra_link_inputs, const Array *extra_link_args) {
-    (void)project_dir;
     const char *target_type = manifest->package.target_type.data;
 
     if (strcmp(target_type, "staticlib") == 0) {
@@ -443,7 +504,7 @@ ProcessResult compiler_link_binary(const Compiler *compiler, const Manifest *man
 
     const ProfileConfig *profile = release ? &manifest->profile_release : &manifest->profile_debug;
     for (size_t i = 0; i < profile->flags.len; i++) {
-        string_array_push(&args, (const char *)array_get(&profile->flags, i));
+        push_expanded_flag(&args, (const char *)array_get(&profile->flags, i), project_dir);
     }
     for (size_t i = 0; i < profile->ldflags.len; i++) {
         push_maybe_relative_flag(&args, (const char *)array_get(&profile->ldflags, i), out_bin);
@@ -461,7 +522,6 @@ ProcessResult compiler_link_binary(const Compiler *compiler, const Manifest *man
 }
 
 ProcessResult compiler_link_executable(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const Array *objects, const char *out_bin, bool release, bool verbose, const Array *extra_link_inputs, const Array *extra_link_args) {
-    (void)project_dir;
     Array args = args_with_prefix(compiler);
     string_array_push(&args, "-o");
     push_path_arg(&args, out_bin);
@@ -474,7 +534,7 @@ ProcessResult compiler_link_executable(const Compiler *compiler, const Manifest 
 
     const ProfileConfig *profile = release ? &manifest->profile_release : &manifest->profile_debug;
     for (size_t i = 0; i < profile->flags.len; i++) {
-        string_array_push(&args, (const char *)array_get(&profile->flags, i));
+        push_expanded_flag(&args, (const char *)array_get(&profile->flags, i), project_dir);
     }
     for (size_t i = 0; i < profile->ldflags.len; i++) {
         push_maybe_relative_flag(&args, (const char *)array_get(&profile->ldflags, i), out_bin);
