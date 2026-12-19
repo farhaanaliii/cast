@@ -116,6 +116,7 @@ static bool compute_fingerprint(const Builder *b, const Array *sources, String *
     hash = fingerprint_hash(hash, manifest_content.data);
     string_free(&manifest_content);
     hash = fingerprint_hash(hash, b->compiler.path.data);
+    hash = fingerprint_hash_array(hash, &b->compiler.prefix_args);
 
     int64_t compiler_mtime = 0;
     if (fs_get_mtime_ns(b->compiler.path.data, &compiler_mtime)) {
@@ -621,6 +622,15 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
 #else
         (void)subsystem;
 #endif
+#if !defined(_WIN32) && !defined(__APPLE__)
+        if (strcmp(b->manifest->package.target_type.data, "bin") == 0) {
+            string_array_push(&link_args, "-Wl,-rpath,$ORIGIN");
+        }
+#elif defined(__APPLE__)
+        if (strcmp(b->manifest->package.target_type.data, "bin") == 0) {
+            string_array_push(&link_args, "-Wl,-rpath,@executable_path");
+        }
+#endif
         ProcessResult res = compiler_link_binary(&b->compiler, b->manifest, b->project_dir, &link_objects, bin_path.data, b->release, b->verbose, b->dependencies ? &b->dependencies->link_artifacts : NULL, &link_args);
         string_array_free(&link_objects);
         string_array_free(&link_args);
@@ -645,6 +655,43 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
     }
 
     string_array_free(&resource_objects);
+
+    /* Shared libraries from dependencies sit next to the executable:
+     * Windows searches the executable directory, and $ORIGIN rpath
+     * covers Linux. Copy when missing or older than the artifact. */
+    if (strcmp(b->manifest->package.target_type.data, "bin") == 0 && b->dependencies) {
+        for (size_t i = 0; i < b->dependencies->link_artifacts.len; i++) {
+            const char *artifact = (const char *)array_get(&b->dependencies->link_artifacts, i);
+            String ext = string_create(NULL);
+            fs_path_extension(artifact, &ext);
+            bool shared = strcmp(ext.data, "dll") == 0 || strcmp(ext.data, "so") == 0 || strcmp(ext.data, "dylib") == 0;
+            string_free(&ext);
+            if (!shared) continue;
+            String base = string_create(NULL);
+            fs_path_basename(artifact, &base);
+            String dest = string_create(NULL);
+            fs_path_join(out_dir.data, base.data, &dest);
+            string_free(&base);
+            int64_t artifact_mtime = 0;
+            int64_t dest_mtime = 0;
+            bool fresh = fs_get_mtime_ns(artifact, &artifact_mtime) &&
+                         fs_get_mtime_ns(dest.data, &dest_mtime) && dest_mtime >= artifact_mtime;
+            if (!fresh && strcmp(artifact, dest.data) != 0 && !fs_copy_file(artifact, dest.data)) {
+                string_append_fmt(out_error, "could not copy shared library `%s` next to the executable", artifact);
+                string_free(&dest);
+                string_free(&bin_path);
+                string_array_free(&objects);
+                string_array_free(&sources);
+                string_free(&target_dir);
+                string_free(&out_dir);
+                string_free(&deps_dir);
+                string_free(&fingerprint);
+                string_free(&fingerprint_path);
+                return false;
+            }
+            string_free(&dest);
+        }
+    }
 
     String fingerprint_content = string_create(fingerprint.data);
     string_append_char(&fingerprint_content, '\n');

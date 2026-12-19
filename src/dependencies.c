@@ -354,6 +354,24 @@ static bool resolve_dependency_tree(const char *name, const char *canonical_dir,
         }
         string_free(&build_error);
         string_array_push(&exposed.link_artifacts, dep_result.target_path.data);
+        if (strcmp(dep_manifest->package.target_type.data, "staticlib") != 0) {
+#if !defined(_WIN32)
+            /* Runtime search path for the shared library, so the
+             * consumer executable runs without LD_LIBRARY_PATH. */
+            String artifact_dir = string_clone(&dep_result.target_path);
+            char *slash = strrchr(artifact_dir.data, '/');
+            if (slash && slash != artifact_dir.data) {
+                *slash = '\0';
+                String rpath = string_create(NULL);
+                string_append_fmt(&rpath, "-Wl,-rpath,%s", artifact_dir.data);
+                if (!string_array_contains(&exposed.link_args, rpath.data)) {
+                    string_array_push(&exposed.link_args, rpath.data);
+                }
+                string_free(&rpath);
+            }
+            string_free(&artifact_dir);
+#endif
+        }
         string_append_str(&exposed.fingerprint_input, dep_result.target_path.data);
         string_append_char(&exposed.fingerprint_input, 10);
         string_free(&dep_result.target_path);

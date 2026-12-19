@@ -8,39 +8,104 @@
 
 void compiler_free(Compiler *compiler) {
     string_free(&compiler->path);
+    string_array_free(&compiler->prefix_args);
+}
+
+/* Cast drives GCC/Clang-style flags and depfiles. MSVC cl.exe speaks
+ * a different flag language, so it is rejected plainly instead of
+ * failing later with unreadable compiler errors. */
+static bool is_msvc_name(const char *name) {
+    String base = string_create(NULL);
+    fs_path_basename(name, &base);
+    for (size_t i = 0; i < base.len; i++) {
+        base.data[i] = (char)tolower((unsigned char)base.data[i]);
+    }
+    bool msvc = strcmp(base.data, "cl") == 0 || strcmp(base.data, "cl.exe") == 0;
+    string_free(&base);
+    return msvc;
+}
+
+static bool resolve_compiler_command(const char *command, const char *source, bool is_cpp,
+                                     Compiler *out_compiler, String *out_error) {
+    /* Split "ccache gcc" into program plus prefix arguments. */
+    Array tokens = string_array_create();
+    String token = string_create(NULL);
+    for (const char *p = command; ; p++) {
+        if (*p == '\0' || isspace((unsigned char)*p)) {
+            if (token.len > 0) {
+                string_array_push(&tokens, token.data);
+                string_clear(&token);
+            }
+            if (*p == '\0') break;
+        } else {
+            string_append_char(&token, *p);
+        }
+    }
+    string_free(&token);
+    if (tokens.len == 0) {
+        string_append_fmt(out_error, "%s is set but empty, set it to a compiler or unset it", source);
+        string_array_free(&tokens);
+        return false;
+    }
+    const char *program = (const char *)array_get(&tokens, 0);
+    const char *real = tokens.len > 1 ? (const char *)array_get(&tokens, 1) : program;
+    if (is_msvc_name(real) || is_msvc_name(program)) {
+        string_append_fmt(out_error, "MSVC (cl.exe) is not supported: Cast needs a GCC or Clang style compiler, install MinGW gcc or clang and set %s to it", source);
+        string_array_free(&tokens);
+        return false;
+    }
+    String path = string_create(NULL);
+    if (!fs_which(program, &path)) {
+        string_append_fmt(out_error, "compiler `%s` from %s was not found on PATH", program, source);
+        string_free(&path);
+        string_array_free(&tokens);
+        return false;
+    }
+    out_compiler->path = path;
+    out_compiler->prefix_args = string_array_create();
+    for (size_t i = 1; i < tokens.len; i++) {
+        string_array_push(&out_compiler->prefix_args, (const char *)array_get(&tokens, i));
+    }
+    out_compiler->is_cpp = is_cpp;
+    string_array_free(&tokens);
+    return true;
 }
 
 bool compiler_discover(const Manifest *manifest, Compiler *out_compiler, String *out_error) {
+    out_compiler->path = string_create(NULL);
+    out_compiler->prefix_args = string_array_create();
+    out_compiler->is_cpp = false;
     String lang_lower = string_clone(&manifest->package.lang);
     for (size_t i = 0; i < lang_lower.len; i++) {
         lang_lower.data[i] = (char)tolower((unsigned char)lang_lower.data[i]);
     }
-
     bool is_cpp = !string_equals(&lang_lower, "c");
     string_free(&lang_lower);
 
+    /* Precedence: manifest compiler, then CC/CXX, then auto-detect
+     * g++/clang++/c++ or gcc/clang/cc in that order. */
     const char *configured = manifest->build.compiler.data;
-
     if (configured && strcmp(configured, "auto") != 0) {
-        String path = string_create(NULL);
-        if (fs_which(configured, &path)) {
-            out_compiler->path = path;
-            out_compiler->is_cpp = is_cpp;
-            return true;
-        }
-        string_free(&path);
-        string_append_fmt(out_error, "configured compiler `%s` was not found on PATH", configured);
-        return false;
+        string_free(&out_compiler->path);
+        string_array_free(&out_compiler->prefix_args);
+        return resolve_compiler_command(configured, "the manifest `compiler` setting", is_cpp, out_compiler, out_error);
+    }
+
+    const char *env_name = is_cpp ? "CXX" : "CC";
+    const char *env_value = getenv(env_name);
+    if (env_value) {
+        string_free(&out_compiler->path);
+        string_array_free(&out_compiler->prefix_args);
+        return resolve_compiler_command(env_value, env_name, is_cpp, out_compiler, out_error);
     }
 
     const char *candidates_cpp[] = { "g++", "clang++", "c++" };
     const char *candidates_c[] = { "gcc", "clang", "cc" };
     const char **candidates = is_cpp ? candidates_cpp : candidates_c;
-    size_t num_candidates = 3;
-
-    for (size_t i = 0; i < num_candidates; i++) {
+    for (size_t i = 0; i < 3; i++) {
         String path = string_create(NULL);
         if (fs_which(candidates[i], &path)) {
+            string_free(&out_compiler->path);
             out_compiler->path = path;
             out_compiler->is_cpp = is_cpp;
             return true;
@@ -48,7 +113,8 @@ bool compiler_discover(const Manifest *manifest, Compiler *out_compiler, String 
         string_free(&path);
     }
 
-    string_append_str(out_error, "no suitable C/C++ compiler found on PATH (tried g++, clang++, gcc, clang)");
+    string_append_fmt(out_error, "no suitable %s compiler found on PATH (tried %s, %s, %s; or set %s)",
+                      is_cpp ? "C++" : "C", candidates[0], candidates[1], candidates[2], env_name);
     return false;
 }
 
@@ -157,8 +223,16 @@ void compiler_print_command(const Compiler *compiler, const Array *args) {
     string_free(&formatted);
 }
 
-Array compiler_compile_args(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, const char *out_obj, const char *depfile, bool release, const Array *extra_include_dirs, const Array *extra_flags) {
+static Array args_with_prefix(const Compiler *compiler) {
     Array args = string_array_create();
+    for (size_t i = 0; i < compiler->prefix_args.len; i++) {
+        string_array_push(&args, (const char *)array_get(&compiler->prefix_args, i));
+    }
+    return args;
+}
+
+Array compiler_compile_args(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, const char *out_obj, const char *depfile, bool release, const Array *extra_include_dirs, const Array *extra_flags) {
+    Array args = args_with_prefix(compiler);
     if (depfile) {
         string_array_push(&args, "-MMD");
         string_array_push(&args, "-MP");
@@ -183,7 +257,7 @@ ProcessResult compiler_compile_object(const Compiler *compiler, const Manifest *
 }
 
 Array compiler_check_args(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, bool release, const Array *extra_include_dirs, const Array *extra_flags) {
-    Array args = string_array_create();
+    Array args = args_with_prefix(compiler);
     string_array_push(&args, "-fsyntax-only");
     string_array_push(&args, src);
     apply_common_flags(&args, compiler, manifest, project_dir, release, extra_include_dirs, extra_flags);
@@ -233,9 +307,10 @@ ProcessResult compiler_link_binary(const Compiler *compiler, const Manifest *man
     const char *target_type = manifest->package.target_type.data;
 
     if (strcmp(target_type, "staticlib") == 0) {
+        const char *ar_env = getenv("AR");
         String ar_path = string_create(NULL);
-        if (!fs_which("ar", &ar_path)) {
-            string_append_str(&ar_path, "ar");
+        if (!fs_which(ar_env && ar_env[0] != '\0' ? ar_env : "ar", &ar_path)) {
+            string_append_str(&ar_path, ar_env && ar_env[0] != '\0' ? ar_env : "ar");
         }
         Array args = string_array_create();
         string_array_push(&args, "rcs");
@@ -256,10 +331,33 @@ ProcessResult compiler_link_binary(const Compiler *compiler, const Manifest *man
         return res;
     }
 
-    Array args = string_array_create();
-    if (strcmp(target_type, "dylib") == 0 || strcmp(target_type, "sharedlib") == 0 ||
-        strcmp(target_type, "dll") == 0 || strcmp(target_type, "cdylib") == 0) {
+    Array args = args_with_prefix(compiler);
+    bool is_dylib = strcmp(target_type, "dylib") == 0 || strcmp(target_type, "sharedlib") == 0 ||
+                    strcmp(target_type, "dll") == 0 || strcmp(target_type, "cdylib") == 0;
+    if (is_dylib) {
         string_array_push(&args, "-shared");
+        String out_base = string_create(NULL);
+        fs_path_basename(out_bin, &out_base);
+#if defined(_WIN32)
+        /* Import library next to the DLL: lib<name>.dll.a, the
+         * MinGW convention consumers link against. */
+        String implib = string_create(NULL);
+        string_append_fmt(&implib, "-Wl,--out-implib,%.*s/lib%s.dll.a",
+                          (int)(strlen(out_bin) - out_base.len), out_bin, manifest->package.name.data);
+        string_array_push(&args, implib.data);
+        string_free(&implib);
+#elif defined(__APPLE__)
+        String install_name = string_create(NULL);
+        string_append_fmt(&install_name, "-Wl,-install_name,@rpath/%s", out_base.data);
+        string_array_push(&args, install_name.data);
+        string_free(&install_name);
+#else
+        String soname = string_create(NULL);
+        string_append_fmt(&soname, "-Wl,-soname,%s", out_base.data);
+        string_array_push(&args, soname.data);
+        string_free(&soname);
+#endif
+        string_free(&out_base);
     }
 
     string_array_push(&args, "-o");
@@ -289,7 +387,7 @@ ProcessResult compiler_link_binary(const Compiler *compiler, const Manifest *man
 
 ProcessResult compiler_link_executable(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const Array *objects, const char *out_bin, bool release, bool verbose, const Array *extra_link_inputs, const Array *extra_link_args) {
     (void)project_dir;
-    Array args = string_array_create();
+    Array args = args_with_prefix(compiler);
     string_array_push(&args, "-o");
     string_array_push(&args, out_bin);
 

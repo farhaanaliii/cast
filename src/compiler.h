@@ -7,6 +7,9 @@
 
 typedef struct {
     String path;
+    /* Leading arguments from a CC/CXX value like "ccache gcc":
+     * the resolved program is ccache, prefix_args holds "gcc". */
+    Array prefix_args;
     bool is_cpp;
 } Compiler;
 

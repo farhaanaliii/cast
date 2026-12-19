@@ -19,6 +19,7 @@ bool fs_read_file(const char *path, String *out_content);
  * Cast.lock, the build fingerprint, generated files, and manifests. */
 bool fs_write_file(const char *path, const char *content);
 bool fs_remove_file(const char *path);
+bool fs_copy_file(const char *src, const char *dst);
 
 /* Cross-process advisory lock on a lock file. The OS releases it if
  * the holder dies, so no stale lock can wedge later builds. */

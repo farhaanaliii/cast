@@ -172,6 +172,46 @@ bool fs_remove_file(const char *path) {
     return remove(path) == 0;
 }
 
+bool fs_copy_file(const char *src, const char *dst) {
+    FILE *in = fopen(src, "rb");
+    if (!in) return false;
+    String temp_path = string_create(NULL);
+#ifdef _WIN32
+    long pid = (long)GetCurrentProcessId();
+#else
+    long pid = (long)getpid();
+#endif
+    string_append_fmt(&temp_path, "%s.cast-tmp-%ld", dst, pid);
+    FILE *out = fopen(temp_path.data, "wb");
+    if (!out) {
+        fclose(in);
+        string_free(&temp_path);
+        return false;
+    }
+    char buf[65536];
+    bool ok = true;
+    size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), in)) > 0) {
+        if (fwrite(buf, 1, n, out) != n) {
+            ok = false;
+            break;
+        }
+    }
+    if (ferror(in)) ok = false;
+    fclose(in);
+    if (fclose(out) != 0) ok = false;
+    if (ok) {
+#ifdef _WIN32
+        ok = MoveFileExA(temp_path.data, dst, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+#else
+        ok = rename(temp_path.data, dst) == 0;
+#endif
+    }
+    if (!ok) remove(temp_path.data);
+    string_free(&temp_path);
+    return ok;
+}
+
 static unsigned long atomic_write_counter = 0;
 
 bool fs_write_file(const char *path, const char *content) {
