@@ -3,8 +3,11 @@
 
 #include "manifest.h"
 
-/* Shared between manifest.c (native Cast.toml) and recipe.c
- * (consumer/index recipes and platform sections). */
+/* Shared between manifest.c (native Cast.toml load), its
+ * validation and writing modules, and recipe.c (consumer/index
+ * recipes and platform sections). */
+bool cast_manifest_validate(const TomlDoc *doc, const char *path, String *out_error);
+const char *cast_manifest_dependency_section_name(const TomlSection *sec);
 void cast_platform_init(PlatformConfig *platform);
 void cast_platform_free(PlatformConfig *platform);
 bool cast_platform_is_empty(const PlatformConfig *platform);
