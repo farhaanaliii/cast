@@ -56,11 +56,18 @@ static bool parse_version(const char *text, Version *out) {
     }
     if (*p == '+') {
         p++;
-        if (*p == 0) return false;
+        if (*p == 0 || *p == '.') return false;
+        const char *start = p;
         while (*p) {
             if (!isalnum((unsigned char)*p) && *p != '-' && *p != '.') return false;
             p++;
         }
+        if (p[-1] == '.') return false;
+        String meta = string_create(NULL);
+        for (const char *q = start; q < p; q++) string_append_char(&meta, *q);
+        bool bad = strstr(meta.data, "..") != NULL;
+        string_free(&meta);
+        if (bad) return false;
     }
     if (*p != 0) return false;
     out->parseable = true;
@@ -83,9 +90,17 @@ static int compare_prerelease(const char *a, const char *b) {
         for (size_t i = 0; i < la; i++) if (!isdigit((unsigned char)pa[i])) na = false;
         for (size_t i = 0; i < lb; i++) if (!isdigit((unsigned char)pb[i])) nb = false;
         if (na && nb) {
-            long va = strtol(pa, NULL, 10);
-            long vb = strtol(pb, NULL, 10);
-            if (va != vb) return va < vb ? -1 : 1;
+            /* Compare as big integers: strip leading zeros, longer
+             * wins, then lexicographic. strtol would saturate. */
+            const char *sa = pa;
+            const char *sb = pb;
+            size_t na_len = la;
+            size_t nb_len = lb;
+            while (na_len > 1 && *sa == '0') { sa++; na_len--; }
+            while (nb_len > 1 && *sb == '0') { sb++; nb_len--; }
+            if (na_len != nb_len) return na_len < nb_len ? -1 : 1;
+            int cmp = strncmp(sa, sb, na_len);
+            if (cmp != 0) return cmp < 0 ? -1 : 1;
         } else if (na != nb) {
             return na ? -1 : 1;
         } else {

@@ -1,0 +1,12 @@
+name = "cjson"
+upstream = "https://github.com/DaveGamble/cJSON"
+git = "https://github.com/DaveGamble/cJSON"
+
+[[versions]]
+version = "1.7.19"
+tag = "v1.7.19"
+rev = "c859b25da02955fef659d658b8f324b5cde87be3"
+lang = "c"
+edition = "c17"
+target_type = "staticlib"
+sources = ["cJSON.c"]

@@ -1,0 +1,9 @@
+[package]
+name = "app"
+version = "1.0.0"
+lang = "c"
+edition = "c17"
+target_type = "bin"
+
+[build]
+flags = ["-Wall", "-Wextra"]

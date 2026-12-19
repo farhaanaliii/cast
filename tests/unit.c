@@ -1,0 +1,206 @@
+#include "toml.h"
+#include "depfile.h"
+#include "registry_internal.h"
+#include "process.h"
+#include "manifest.h"
+#include "compiler.h"
+#include "fs.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int checks = 0;
+static int failures = 0;
+
+#define CHECK(cond, name) do { \
+    checks++; \
+    if (!(cond)) { \
+        failures++; \
+        fprintf(stderr, "FAIL - %s (line %d)\n", name, __LINE__); \
+    } \
+} while (0)
+
+static bool toml_ok(const char *content) {
+    TomlDoc doc;
+    String err = string_create(NULL);
+    bool ok = toml_parse(content, &doc, &err);
+    if (ok) toml_free(&doc);
+    string_free(&err);
+    return ok;
+}
+
+static void test_toml(void) {
+    CHECK(toml_ok("[package]\nname = \"app\"\nversion = \"1.0\"\n"), "toml basic");
+    CHECK(toml_ok("[[versions]]\nversion = \"1.0\"\n[versions.generate]\nfile = \"x.h\"\n[[versions]]\nversion = \"2.0\"\n[versions.generate]\nfile = \"y.h\"\n"), "toml array tables with subtables");
+    CHECK(!toml_ok("[package]\nname = \"a\"\nname = \"b\"\n"), "toml duplicate key rejected");
+    CHECK(!toml_ok("[package]\nname = \"a\"\n[package]\nversion = \"1\"\n"), "toml duplicate section rejected");
+    CHECK(toml_ok("[package]\nname = \"a # not comment\" # comment\n"), "toml comment in string");
+    CHECK(toml_ok("[build]\nflags = [\n  \"-Wall\",\n  \"-Wextra\",\n]\n"), "toml multiline array");
+    CHECK(!toml_ok("[build]\nflags = [\"-Wall\"\n"), "toml unclosed array rejected");
+    CHECK(!toml_ok("[package]\nname = \"unclosed\n"), "toml unclosed string rejected");
+    CHECK(!toml_ok("[package\nname = \"a\"\n"), "toml unclosed section rejected");
+    CHECK(!toml_ok("[profile.debug]\nopt_level = 99999999999999999999999\n"), "toml integer overflow rejected");
+    CHECK(toml_ok("[profile.debug]\ndebug_info = true\nopt_level = 2\n"), "toml bool and int");
+    CHECK(!toml_ok("[package]\nname = \"a\" trailing\n"), "toml trailing text rejected");
+    CHECK(!toml_ok("[package]\nname = \"bad \\q escape\"\n"), "toml bad escape rejected");
+    CHECK(toml_ok("[package]\r\nname = \"a\"\r\n"), "toml CRLF");
+    CHECK(!toml_ok("[bad section]\nname = \"a\"\n"), "toml bad section name rejected");
+    CHECK(!toml_ok("[package]\nbad key = \"a\"\n"), "toml bad key rejected");
+    CHECK(toml_ok(""), "toml empty is valid toml, semantic layers reject it");
+    TomlDoc doc;
+    String err = string_create(NULL);
+    bool ok = toml_parse("[package]\nname = \"app\"\n[build]\nflags = [\"-Wall\", \"-O2\"]\n", &doc, &err);
+    CHECK(ok, "toml parse for accessors");
+    if (ok) {
+        const TomlSection *pkg = toml_get_section(&doc, "package");
+        CHECK(pkg && strcmp(toml_get_string(pkg, "name", ""), "app") == 0, "toml get string");
+        const TomlSection *bld = toml_get_section(&doc, "build");
+        Array flags = toml_get_string_array(bld, "flags");
+        CHECK(flags.len == 2, "toml get array");
+        string_array_free(&flags);
+        toml_free(&doc);
+    }
+    string_free(&err);
+}
+
+static bool depfile_has(const char *content, const char *want, size_t want_count) {
+    Array deps = string_array_create();
+    bool ok = cast_depfile_parse_text(content, &deps);
+    bool found = false;
+    for (size_t i = 0; i < deps.len; i++) {
+        if (strcmp((const char *)array_get(&deps, i), want) == 0) found = true;
+    }
+    bool result = ok && found && deps.len == want_count;
+    string_array_free(&deps);
+    return result;
+}
+
+static void test_depfile(void) {
+    CHECK(depfile_has("main.o: src/main.c include/a.h\n", "include/a.h", 2), "depfile basic");
+    CHECK(depfile_has("C:\\proj\\main.o: C:\\proj\\src\\main.c C:\\proj\\include\\a.h\n", "C:\\proj\\include\\a.h", 2), "depfile windows drive colon");
+    CHECK(depfile_has("main.o: src/my\\ file.c include/a.h\n", "src/my file.c", 2), "depfile escaped space");
+    CHECK(depfile_has("main.o: src/main.c \\\n  include/a.h \\\r\n  include/b.h\n", "include/b.h", 3), "depfile continuations");
+    CHECK(depfile_has("main.o: src/main.c\ninclude/a.h:\n", "src/main.c", 1), "depfile phony target dropped");
+    CHECK(depfile_has("main.o: src/$$file.c\n", "src/$file.c", 1), "depfile dollar escape");
+    Array deps = string_array_create();
+    CHECK(!cast_depfile_parse_text("no rule here\n", &deps), "depfile no rule rejected");
+    string_array_free(&deps);
+    deps = string_array_create();
+    CHECK(!cast_depfile_parse_text("main.o:\n", &deps), "depfile empty deps rejected");
+    string_array_free(&deps);
+    deps = string_array_create();
+    CHECK(!cast_depfile_parse_text("", &deps), "depfile empty rejected");
+    string_array_free(&deps);
+    deps = string_array_create();
+    CHECK(!cast_depfile_parse_text(NULL, &deps), "depfile null rejected");
+    string_array_free(&deps);
+}
+
+static void test_version(void) {
+    CHECK(cast_version_compare("1.0.0", "2.0.0") == -1, "version order");
+    CHECK(cast_version_compare("v1.2", "1.2.0") == 0, "version padding and v prefix");
+    CHECK(cast_version_compare("1.0.0-alpha", "1.0.0") == -1, "version prerelease before release");
+    CHECK(cast_version_compare("1.0.0-alpha.1", "1.0.0-alpha.beta") == -1, "version numeric prerelease before alpha");
+    CHECK(cast_version_compare("1.0.0+build1", "1.0.0+build2") == 0, "version build metadata ignored");
+    CHECK(cast_version_compare("not-a-version", "1.0.0") == 2, "version unparseable");
+    CHECK(cast_version_compare("1.0.0-99999999999999999999", "1.0.0-100000000000000000000") == -1, "version huge prerelease numeric");
+    CHECK(!cast_version_parseable("1.0.0+bad..meta"), "version bad build metadata rejected");
+    CHECK(!cast_version_parseable("1.0.0-"), "version empty prerelease rejected");
+    CHECK(!cast_version_parseable(""), "version empty rejected");
+    String prefix = string_create(NULL);
+    String version = string_create(NULL);
+    CHECK(cast_tag_version_parts("curl-8_24_0", &prefix, &version) == false, "tag non-version rejected");
+    CHECK(cast_tag_version_parts("v1.7.19", &prefix, &version) && strcmp(prefix.data, "v") == 0 && strcmp(version.data, "1.7.19") == 0, "tag parts");
+    string_free(&prefix);
+    string_free(&version);
+}
+
+static void test_quoting(void) {
+    Array args = string_array_create();
+    string_array_push(&args, "plain");
+    string_array_push(&args, "a b");
+    string_array_push(&args, "");
+    string_array_push(&args, "refs/tags/v1.0.0^{commit}");
+    string_array_push(&args, "a\"b");
+    string_array_push(&args, "a b\\");
+    String formatted = process_format_cmd("git", &args);
+    CHECK(strcmp(formatted.data, "git plain \"a b\" \"\" \"refs/tags/v1.0.0^{commit}\" \"a\\\"b\" \"a b\\\\\"") == 0, "windows quoting golden");
+    if (strcmp(formatted.data, "git plain \"a b\" \"\" \"refs/tags/v1.0.0^{commit}\" \"a\\\"b\" \"a b\\\\\"") != 0) {
+        fprintf(stderr, "  got: %s\n", formatted.data);
+    }
+    string_free(&formatted);
+    string_array_free(&args);
+}
+
+static void test_validators(void) {
+    CHECK(cast_valid_remote("https://github.com/DaveGamble/cJSON"), "remote https ok");
+    CHECK(!cast_valid_remote("https://user:secret@github.com/x/y"), "remote credentials rejected");
+    CHECK(!cast_valid_remote("-upload-pack=touch"), "remote leading dash rejected");
+    CHECK(cast_valid_tag("v1.0.0"), "tag ok");
+    CHECK(!cast_valid_tag("v1..0"), "tag dotdot rejected");
+    CHECK(!cast_valid_tag("-v1"), "tag leading dash rejected");
+    CHECK(cast_valid_rev("c859b25da02955fef659d658b8f324b5cde87be3", true), "rev full ok");
+    CHECK(!cast_valid_rev("abc", true), "rev short rejected as full");
+    CHECK(!cast_valid_rev("zzzz", false), "rev non-hex rejected");
+}
+
+static void set_env(const char *name, const char *value) {
+#ifdef _WIN32
+    _putenv_s(name, value ? value : "");
+#else
+    if (value) setenv(name, value, 1);
+    else unsetenv(name);
+#endif
+}
+
+static void test_compiler_env(void) {
+    Manifest manifest = manifest_create_default("app", false, "bin");
+    Compiler compiler;
+    String err = string_create(NULL);
+    set_env("CC", "cl");
+    CHECK(!compiler_discover(&manifest, &compiler, &err), "CC=cl rejected");
+    CHECK(strstr(err.data, "MSVC") != NULL, "CC=cl error names MSVC");
+    compiler_free(&compiler);
+    string_clear(&err);
+    set_env("CC", "gcc -x c");
+    bool ok = compiler_discover(&manifest, &compiler, &err);
+    CHECK(ok, "CC prefix command accepted");
+    if (ok) {
+        CHECK(compiler.prefix_args.len == 2, "CC prefix args split");
+    }
+    compiler_free(&compiler);
+    string_clear(&err);
+    set_env("CC", "");
+#ifdef _WIN32
+    /* _putenv_s with empty deletes on Windows; empty-env rejection
+     * is POSIX-only in this test. */
+#else
+    CHECK(!compiler_discover(&manifest, &compiler, &err), "CC empty rejected");
+    compiler_free(&compiler);
+#endif
+    set_env("CC", NULL);
+    string_free(&err);
+    manifest_free(&manifest);
+}
+
+static void test_atomic_write(void) {
+    const char *path = "cast-unit-atomic.txt";
+    CHECK(fs_write_file(path, "first\n"), "atomic write first");
+    CHECK(fs_write_file(path, "second\n"), "atomic write replace");
+    String content = string_create(NULL);
+    CHECK(fs_read_file(path, &content) && strcmp(content.data, "second\n") == 0, "atomic write content");
+    string_free(&content);
+    CHECK(fs_remove_file(path), "atomic cleanup");
+}
+
+int main(void) {
+    test_toml();
+    test_depfile();
+    test_version();
+    test_quoting();
+    test_validators();
+    test_compiler_env();
+    test_atomic_write();
+    printf("unit: %d checks, %d failures\n", checks, failures);
+    return failures == 0 ? 0 : 1;
+}

@@ -27,7 +27,7 @@ bool cast_cmd_load_manifest(const char *cwd, Manifest *manifest, String *manifes
     return false;
 }
 
-bool cast_cmd_cast_cmd_build_project(Manifest *manifest, const char *cwd, bool release, bool verbose, size_t jobs, bool offline, BuildResult *out_res, ResolvedDependencies *out_resolved) {
+bool cast_cmd_build_project(Manifest *manifest, const char *cwd, bool release, bool verbose, size_t jobs, bool offline, BuildResult *out_res, ResolvedDependencies *out_resolved) {
     String err = string_create(NULL);
     if (!dependencies_resolve(manifest, cwd, release, verbose, jobs, true, offline, out_resolved, &err)) {
         fprintf(stderr, "error: %s\n", err.data);
