@@ -32,7 +32,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
     fs_path_join(cwd.data, "tests", &tests_dir);
 
     if (!fs_exists(tests_dir.data)) {
-        print_status("Warning", COLOR_BOLD_YELLOW, "no tests found in `tests/`");
+        print_warning("no tests found in `tests/`");
         manifest_free(&manifest);
         string_free(&cwd);
         string_free(&manifest_path);
@@ -57,7 +57,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
     Array test_sources = fs_walk_dir(tests_dir.data, test_exts, 4);
 
     if (test_sources.len == 0) {
-        print_status("Warning", COLOR_BOLD_YELLOW, "no test files found under `tests/`");
+        print_warning("no test files found under `tests/`");
         string_array_free(&test_sources);
         string_free(&build_res.target_path);
         dependencies_free(&resolved);
@@ -84,7 +84,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
 
     Compiler compiler;
     if (!compiler_discover(&manifest, &compiler, &err)) {
-        fprintf(stderr, "error: %s\n", err.data);
+        print_error("%s", err.data);
         string_array_free(&test_sources);
         string_free(&build_res.target_path);
         dependencies_free(&resolved);
@@ -143,7 +143,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
             if (compile_jobs[i].result.stderr_buf.len > 0) {
                 fprintf(stderr, "%s\n", compile_jobs[i].result.stderr_buf.data);
             }
-            fprintf(stderr, "error: failed to compile test `%s`\n", targets[i].name.data);
+            print_error("failed to compile test `%s`", targets[i].name.data);
             targets[i].compiled = false;
             failed++;
         } else {
@@ -169,17 +169,16 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
             if (link_res.stderr_buf.len > 0) {
                 fprintf(stderr, "%s\n", link_res.stderr_buf.data);
             }
-            fprintf(stderr, "error: failed to link test `%s`\n", targets[i].name.data);
+            print_error("failed to link test `%s`", targets[i].name.data);
             process_result_free(&link_res);
             failed++;
             continue;
         }
         process_result_free(&link_res);
 
-        print_status("Running", COLOR_BOLD_GREEN, "%s", targets[i].name.data);
-
         String rel_bin = string_create(NULL);
         fs_path_relative_to_cwd(targets[i].bin.data, &rel_bin);
+        print_status("Running", COLOR_BOLD_GREEN, "test `%s` (%s)", targets[i].name.data, rel_bin.data);
         int exit_code = process_spawn_interactive(rel_bin.data, NULL);
         string_free(&rel_bin);
         bool use_color = colors_use_color();

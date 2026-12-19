@@ -291,7 +291,7 @@ static void apply_common_flags(Array *args, const Compiler *compiler, const Mani
 
 void compiler_print_command(const Compiler *compiler, const Array *args) {
     String formatted = process_format_cmd(compiler->path.data, args);
-    print_status("Running", COLOR_BOLD_CYAN, "%s", formatted.data);
+    print_status("Running", COLOR_BOLD_GREEN, "`%s`", formatted.data);
     string_free(&formatted);
 }
 
@@ -393,7 +393,7 @@ ProcessResult compiler_link_binary(const Compiler *compiler, const Manifest *man
 
         if (verbose) {
             String formatted = process_format_cmd(ar_path.data, &args);
-            print_status("Running", COLOR_BOLD_CYAN, "%s", formatted.data);
+            print_status("Running", COLOR_BOLD_GREEN, "`%s`", formatted.data);
             string_free(&formatted);
         }
 
@@ -451,7 +451,7 @@ ProcessResult compiler_link_binary(const Compiler *compiler, const Manifest *man
 
     if (verbose) {
         String formatted = process_format_cmd(compiler->path.data, &args);
-        print_status("Running", COLOR_BOLD_CYAN, "%s", formatted.data);
+        print_status("Running", COLOR_BOLD_GREEN, "`%s`", formatted.data);
         string_free(&formatted);
     }
 
@@ -482,7 +482,7 @@ ProcessResult compiler_link_executable(const Compiler *compiler, const Manifest 
 
     if (verbose) {
         String formatted = process_format_cmd(compiler->path.data, &args);
-        print_status("Running", COLOR_BOLD_CYAN, "%s", formatted.data);
+        print_status("Running", COLOR_BOLD_GREEN, "`%s`", formatted.data);
         string_free(&formatted);
     }
 

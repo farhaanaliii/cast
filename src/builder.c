@@ -13,7 +13,7 @@
 #include <windows.h>
 #endif
 
-static double monotonic_seconds(void) {
+double cast_monotonic_seconds(void) {
 #ifdef _WIN32
     LARGE_INTEGER frequency;
     LARGE_INTEGER counter;
@@ -34,6 +34,8 @@ bool builder_init(Builder *b, const Manifest *manifest, const char *project_dir,
     b->verbose = verbose;
     b->jobs = jobs > 0 ? jobs : process_default_jobs();
     b->dependencies = dependencies;
+    b->report_finished = true;
+    b->elapsed_before = 0;
 
     if (!compiler_discover(manifest, &b->compiler, out_error)) {
         return false;
@@ -309,7 +311,7 @@ static bool compile_resources(const Builder *b, const char *deps_dir, Array *out
 #if !defined(_WIN32)
     (void)deps_dir;
     (void)out_objects;
-    print_status("Note", COLOR_BOLD_YELLOW, "ignoring %zu Windows resource file(s) on %s", resources.len, recipe_platform_name(recipe_current_platform()));
+    print_note("ignoring %zu Windows resource file(s) on %s", resources.len, recipe_platform_name(recipe_current_platform()));
     string_array_free(&resources);
     return true;
 #else
@@ -393,7 +395,7 @@ static bool compile_resources(const Builder *b, const char *deps_dir, Array *out
             string_free(&rel_obj);
             if (b->verbose) {
                 String formatted = process_format_cmd(windres.data, &args);
-                print_status("Running", COLOR_BOLD_CYAN, "%s", formatted.data);
+                print_status("Running", COLOR_BOLD_GREEN, "`%s`", formatted.data);
                 string_free(&formatted);
             }
             ProcessResult res = process_run(windres.data, &args);
@@ -419,15 +421,21 @@ static bool compile_resources(const Builder *b, const char *deps_dir, Array *out
 #endif
 }
 
-static bool builder_build_locked(const Builder *b, BuildResult *out_res, String *out_error) {
-    double start_time = monotonic_seconds();
-    const char *mode_str = b->release ? "release" : "debug";
-    const char *profile_info = b->release ? "release [optimized]" : "dev [unoptimized + debuginfo]";
-
+static void print_compiling(const Builder *b, bool *printed) {
+    if (*printed) return;
+    *printed = true;
     print_status("Compiling", COLOR_BOLD_GREEN, "%s v%s (%s)",
                  b->manifest->package.name.data,
                  b->manifest->package.version.data,
                  b->project_dir);
+}
+
+static bool builder_build_locked(const Builder *b, BuildResult *out_res, String *out_error) {
+    double start_time = cast_monotonic_seconds();
+    const char *mode_str = b->release ? "release" : "debug";
+    const char *profile_info = b->release ? "release [optimized]" : "dev [unoptimized + debuginfo]";
+
+    bool compiling_printed = false;
 
     const char *target = b->manifest->build.target_dir.data;
     if (!target || *target == '\0' || strcmp(target, ".") == 0 ||
@@ -534,6 +542,7 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
     }
 
     if (task_count > 0) {
+        print_compiling(b, &compiling_printed);
         ProcessJob *jobs = calloc(task_count, sizeof(ProcessJob));
         for (size_t i = 0; i < task_count; i++) {
             Array args = compiler_compile_args(&b->compiler, b->manifest, b->project_dir, tasks[i].src.data, tasks[i].obj.data, tasks[i].depfile.data, b->release, b->dependencies ? &b->dependencies->include_dirs : NULL, b->dependencies ? &b->dependencies->compile_flags : NULL);
@@ -623,6 +632,7 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
     }
 
     bool bin_relink = (compiled_count > 0 || resources_recompiled || !fs_exists(bin_path.data));
+    if (resources_recompiled) print_compiling(b, &compiling_printed);
     if (!bin_relink && b->dependencies) {
         int64_t bin_mtime = 0;
         if (fs_get_mtime_ns(bin_path.data, &bin_mtime)) {
@@ -639,6 +649,7 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
         }
     }
     if (bin_relink) {
+        print_compiling(b, &compiling_printed);
         Array link_objects = string_array_create();
         for (size_t i = 0; i < objects.len; i++) string_array_push(&link_objects, (const char *)array_get(&objects, i));
         for (size_t i = 0; i < resource_objects.len; i++) string_array_push(&link_objects, (const char *)array_get(&resource_objects, i));
@@ -746,8 +757,10 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
     }
     string_free(&fingerprint_content);
 
-    double elapsed = monotonic_seconds() - start_time;
-    print_status("Finished", COLOR_BOLD_GREEN, "%s target(s) in %.2fs", profile_info, elapsed);
+    double elapsed = b->elapsed_before + cast_monotonic_seconds() - start_time;
+    if (b->report_finished) {
+        print_status("Finished", COLOR_BOLD_GREEN, "%s target(s) in %.2fs", profile_info, elapsed);
+    }
 
     out_res->target_path = bin_path;
     out_res->compiled_count = compiled_count;
@@ -765,7 +778,7 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
 }
 
 bool builder_check(const Builder *b, String *out_error) {
-    double start_time = monotonic_seconds();
+    double start_time = cast_monotonic_seconds();
 
     print_status("Checking", COLOR_BOLD_GREEN, "%s v%s (%s)",
                  b->manifest->package.name.data,
@@ -814,8 +827,9 @@ bool builder_check(const Builder *b, String *out_error) {
         return false;
     }
 
-    double elapsed = monotonic_seconds() - start_time;
-    print_status("Finished", COLOR_BOLD_GREEN, "target(s) checked in %.2fs", elapsed);
+    double elapsed = b->elapsed_before + cast_monotonic_seconds() - start_time;
+    print_status("Finished", COLOR_BOLD_GREEN, "%s target(s) in %.2fs",
+                 b->release ? "release [optimized]" : "dev [unoptimized + debuginfo]", elapsed);
 
     string_array_free(&sources);
     return true;

@@ -1,4 +1,5 @@
 #include "str.h"
+#include "colors.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -18,7 +19,7 @@ static bool string_ensure_capacity(String *str, size_t extra) {
         }
         char *new_data = realloc(str->data, new_cap);
         if (!new_data) {
-            fprintf(stderr, "error: out of memory\n");
+            print_error("out of memory");
             exit(1);
         }
         str->data = new_data;

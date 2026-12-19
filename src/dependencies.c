@@ -345,6 +345,7 @@ static bool resolve_dependency_tree(const char *name, const char *canonical_dir,
             string_free(&build_error);
             goto done;
         }
+        dep_builder.report_finished = false;
         BuildResult dep_result;
         bool built_ok = builder_build(&dep_builder, &dep_result, &build_error);
         builder_free(&dep_builder);

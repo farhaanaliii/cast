@@ -1,4 +1,5 @@
 #include "commands.h"
+#include "colors.h"
 #include "array.h"
 #include "process.h"
 #include <stdio.h>
@@ -8,8 +9,8 @@
 
 static void print_main_help(void) {
     printf("Cast is a build tool for C and C++ projects. It automates compiler toolchain detection, manifest configuration via `Cast.toml`, incremental compilation tracking source and header modifications, test runner execution, syntax validation, and code formatting.\n\n");
-    printf("Usage: cast [OPTIONS] <COMMAND>\n\n");
-    printf("Commands:\n");
+    print_help_usage("cast [OPTIONS] <COMMAND>");
+    print_help_heading("Commands:");
     printf("  new    Create a new C or C++ project directory\n");
     printf("  init   Create a new C or C++ project in the current working directory\n");
     printf("  build  Compile the C/C++ project package\n");
@@ -21,7 +22,7 @@ static void print_main_help(void) {
     printf("  fmt    Format source code files using `clang-format`\n");
     printf("  info   Inspect project package metadata and toolchain configuration\n");
     printf("  help   Print this message or the help of the given subcommand\n\n");
-    printf("Options:\n");
+    print_help_heading("Options:");
     printf("  -v, --verbose  Use verbose output\n");
     printf("  -h, --help     Print help\n");
     printf("  -V, --version  Print version\n");
@@ -38,10 +39,10 @@ static bool is_command(const char *cmd) {
 static void print_command_help(const char *cmd) {
     if (strcmp(cmd, "new") == 0) {
         printf("Create a new C or C++ project directory.\n\n");
-        printf("Usage: cast new [OPTIONS] <PATH>\n\n");
-        printf("Arguments:\n");
+        print_help_usage("cast new [OPTIONS] <PATH>");
+        print_help_heading("Arguments:");
         printf("  <PATH>  Directory to create the project in\n\n");
-        printf("Options:\n");
+        print_help_heading("Options:");
         printf("      --c       Create a C project\n");
         printf("      --cpp     Create a C++ project (default)\n");
         printf("      --cxx     Alias for --cpp\n");
@@ -52,8 +53,8 @@ static void print_command_help(const char *cmd) {
         printf("  -h, --help    Print help\n");
     } else if (strcmp(cmd, "init") == 0) {
         printf("Create a new C or C++ project in the current working directory.\n\n");
-        printf("Usage: cast init [OPTIONS]\n\n");
-        printf("Options:\n");
+        print_help_usage("cast init [OPTIONS]");
+        print_help_heading("Options:");
         printf("      --c       Create a C project\n");
         printf("      --cpp     Create a C++ project (default)\n");
         printf("      --cxx     Alias for --cpp\n");
@@ -64,8 +65,8 @@ static void print_command_help(const char *cmd) {
         printf("  -h, --help    Print help\n");
     } else if (strcmp(cmd, "build") == 0) {
         printf("Compile the C/C++ project package.\n\n");
-        printf("Usage: cast build [OPTIONS]\n\n");
-        printf("Options:\n");
+        print_help_usage("cast build [OPTIONS]");
+        print_help_heading("Options:");
         printf("  -r, --release Build in release mode\n");
         printf("  -j, --jobs <N> Compile with N parallel jobs (default: CPU count)\n");
         printf("      --offline Use only the dependency cache, no fetching\n");
@@ -73,10 +74,10 @@ static void print_command_help(const char *cmd) {
         printf("  -h, --help    Print help\n");
     } else if (strcmp(cmd, "run") == 0) {
         printf("Build and execute the binary target.\n\n");
-        printf("Usage: cast run [OPTIONS] [-- <ARGS>...]\n\n");
-        printf("Arguments:\n");
+        print_help_usage("cast run [OPTIONS] [-- <ARGS>...]");
+        print_help_heading("Arguments:");
         printf("  <ARGS>...  Arguments passed to the program, after `--`\n\n");
-        printf("Options:\n");
+        print_help_heading("Options:");
         printf("  -r, --release Build in release mode\n");
         printf("  -j, --jobs <N> Compile with N parallel jobs (default: CPU count)\n");
         printf("      --offline Use only the dependency cache, no fetching\n");
@@ -84,8 +85,8 @@ static void print_command_help(const char *cmd) {
         printf("  -h, --help    Print help\n");
     } else if (strcmp(cmd, "test") == 0) {
         printf("Discover, build, and execute unit tests under `tests/`.\n\n");
-        printf("Usage: cast test [OPTIONS]\n\n");
-        printf("Options:\n");
+        print_help_usage("cast test [OPTIONS]");
+        print_help_heading("Options:");
         printf("  -r, --release Build in release mode\n");
         printf("  -j, --jobs <N> Compile with N parallel jobs (default: CPU count)\n");
         printf("      --offline Use only the dependency cache, no fetching\n");
@@ -93,8 +94,8 @@ static void print_command_help(const char *cmd) {
         printf("  -h, --help    Print help\n");
     } else if (strcmp(cmd, "check") == 0) {
         printf("Check project code for compilation and syntax errors without linking.\n\n");
-        printf("Usage: cast check [OPTIONS]\n\n");
-        printf("Options:\n");
+        print_help_usage("cast check [OPTIONS]");
+        print_help_heading("Options:");
         printf("  -r, --release Check in release mode\n");
         printf("  -j, --jobs <N> Check with N parallel jobs (default: CPU count)\n");
         printf("      --offline Use only the dependency cache, no fetching\n");
@@ -102,43 +103,43 @@ static void print_command_help(const char *cmd) {
         printf("  -h, --help    Print help\n");
     } else if (strcmp(cmd, "update") == 0) {
         printf("Update git and registry dependencies in Cast.lock.\n\n");
-        printf("Usage: cast update [OPTIONS] [NAME]\n\n");
-        printf("Arguments:\n");
+        print_help_usage("cast update [OPTIONS] [NAME]");
+        print_help_heading("Arguments:");
         printf("  [NAME]  Update only this dependency\n\n");
-        printf("Options:\n");
+        print_help_heading("Options:");
         printf("      --offline Use only the dependency cache, no fetching\n");
         printf("  -v, --verbose Use verbose output\n");
         printf("  -h, --help    Print help\n");
     } else if (strcmp(cmd, "clean") == 0) {
         printf("Remove target build directory and generated object artifacts.\n\n");
-        printf("Usage: cast clean [OPTIONS]\n\n");
-        printf("Options:\n");
+        print_help_usage("cast clean [OPTIONS]");
+        print_help_heading("Options:");
         printf("  -v, --verbose Use verbose output\n");
         printf("  -h, --help    Print help\n");
     } else if (strcmp(cmd, "fmt") == 0) {
         printf("Format source code files using `clang-format`.\n\n");
-        printf("Usage: cast fmt [OPTIONS]\n\n");
-        printf("Options:\n");
+        print_help_usage("cast fmt [OPTIONS]");
+        print_help_heading("Options:");
         printf("      --check   Check formatting without changing files\n");
         printf("  -v, --verbose Use verbose output\n");
         printf("  -h, --help    Print help\n");
     } else if (strcmp(cmd, "info") == 0) {
         printf("Inspect project package metadata and toolchain configuration.\n\n");
-        printf("Usage: cast info [OPTIONS]\n\n");
-        printf("Options:\n");
+        print_help_usage("cast info [OPTIONS]");
+        print_help_heading("Options:");
         printf("      --json    Print machine-readable JSON\n");
         printf("  -v, --verbose Use verbose output\n");
         printf("  -h, --help    Print help\n");
     } else if (strcmp(cmd, "help") == 0) {
         printf("Print help for Cast or for one subcommand.\n\n");
-        printf("Usage: cast help [COMMAND]\n");
+        print_help_usage("cast help [COMMAND]");
     }
 }
 
 static int error_unexpected(const char *cmd, const char *arg) {
-    (void)fprintf(stderr, "error: unexpected argument `%s` for `cast %s`\n", arg, cmd);
-    (void)fprintf(stderr, "Usage: cast %s [OPTIONS]\n", cmd);
-    (void)fprintf(stderr, "Run `cast help %s` for more information.\n", cmd);
+    print_error("unexpected argument `%s` for `cast %s`", arg, cmd);
+    print_usage("cast %s [OPTIONS]", cmd);
+    print_help_hint("try `cast help %s` for more information", cmd);
     return 1;
 }
 
@@ -181,11 +182,11 @@ static int parse_scaffold_options(const char *cmd, int argc, char **argv, int st
     }
 
     if (options->is_c && options->is_cpp) {
-        (void)fprintf(stderr, "error: `--c` and `--cpp` cannot be used together for `cast %s`\n", cmd);
+        print_error("`--c` and `--cpp` cannot be used together for `cast %s`", cmd);
         return 1;
     }
     if (options->is_lib && options->is_dylib) {
-        (void)fprintf(stderr, "error: `--lib` and `--dylib` cannot be used together for `cast %s`\n", cmd);
+        print_error("`--lib` and `--dylib` cannot be used together for `cast %s`", cmd);
         return 1;
     }
     return 0;
@@ -200,18 +201,18 @@ typedef struct {
 
 static bool parse_jobs_value(const char *cmd, const char *value, size_t *out_jobs) {
     if (!value || *value == '\0') {
-        (void)fprintf(stderr, "error: `--jobs` requires a positive number for `cast %s`\n", cmd);
+        print_error("`--jobs` requires a positive number for `cast %s`", cmd);
         return false;
     }
     for (const char *p = value; *p; p++) {
         if (!isdigit((unsigned char)*p)) {
-            (void)fprintf(stderr, "error: invalid value `%s` for `--jobs` for `cast %s`: expected a positive number\n", value, cmd);
+            print_error("invalid value `%s` for `--jobs` for `cast %s`: expected a positive number", value, cmd);
             return false;
         }
     }
     long parsed = strtol(value, NULL, 10);
     if (parsed < 1 || parsed > 256) {
-        (void)fprintf(stderr, "error: invalid value `%s` for `--jobs` for `cast %s`: expected a number from 1 to 256\n", value, cmd);
+        print_error("invalid value `%s` for `--jobs` for `cast %s`: expected a number from 1 to 256", value, cmd);
         return false;
     }
     *out_jobs = (size_t)parsed;
@@ -223,7 +224,7 @@ static int parse_jobs_argument(const char *cmd, int argc, char **argv, int *inde
     const char *value = NULL;
     if (strcmp(arg, "-j") == 0 || strcmp(arg, "--jobs") == 0) {
         if (*index + 1 >= argc) {
-            (void)fprintf(stderr, "error: `--jobs` requires a positive number for `cast %s`\n", cmd);
+            print_error("`--jobs` requires a positive number for `cast %s`", cmd);
             return 1;
         }
         value = argv[++(*index)];
@@ -278,9 +279,9 @@ static int cast_main(int argc, char **argv) {
             printf("cast 0.1.0-beta.1\n");
             return 0;
         } else if (arg[0] == '-') {
-            (void)fprintf(stderr, "error: unexpected argument `%s`\n", arg);
-            (void)fprintf(stderr, "Usage: cast [OPTIONS] <COMMAND>\n");
-            (void)fprintf(stderr, "Run `cast --help` for more information.\n");
+            print_error("unexpected argument `%s`", arg);
+            print_usage("cast [OPTIONS] <COMMAND>");
+            print_help_hint("try `cast --help` for more information");
             return 1;
         } else {
             cmd_index = i;
@@ -297,9 +298,9 @@ static int cast_main(int argc, char **argv) {
     int args_start = cmd_index + 1;
 
     if (!is_command(cmd)) {
-        (void)fprintf(stderr, "error: unrecognized subcommand `%s`\n", cmd);
-        (void)fprintf(stderr, "Usage: cast [OPTIONS] <COMMAND>\n");
-        (void)fprintf(stderr, "Run `cast --help` for more information.\n");
+        print_error("unrecognized subcommand `%s`", cmd);
+        print_usage("cast [OPTIONS] <COMMAND>");
+        print_help_hint("try `cast --help` for more information");
         return 1;
     }
 
@@ -312,8 +313,8 @@ static int cast_main(int argc, char **argv) {
             return error_unexpected(cmd, argv[args_start + 1]);
         }
         if (!is_command(argv[args_start])) {
-            (void)fprintf(stderr, "error: unrecognized subcommand `%s`\n", argv[args_start]);
-            (void)fprintf(stderr, "Run `cast --help` for more information.\n");
+            print_error("unrecognized subcommand `%s`", argv[args_start]);
+            print_help_hint("try `cast --help` for more information");
             return 1;
         }
         print_command_help(argv[args_start]);
@@ -330,8 +331,8 @@ static int cast_main(int argc, char **argv) {
         const char *target_type = options.is_dylib ? "dylib" : (options.is_lib ? "staticlib" : "bin");
         if (strcmp(cmd, "new") == 0) {
             if (!name) {
-                (void)fprintf(stderr, "error: the following required argument was not provided: <PATH>\n");
-                (void)fprintf(stderr, "Usage: cast new [OPTIONS] <PATH>\n");
+                print_error("the following required argument was not provided: <PATH>");
+                print_usage("cast new [OPTIONS] <PATH>");
                 return 1;
             }
             return cmd_new(name, lang_cpp, target_type) ? 0 : 1;
@@ -451,7 +452,7 @@ static int cast_main(int argc, char **argv) {
         return cmd_info(json) ? 0 : 1;
     }
 
-    (void)fprintf(stderr, "error: unrecognized subcommand `%s`\n", cmd);
+    print_error("unrecognized subcommand `%s`", cmd);
     return 1;
 }
 

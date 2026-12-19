@@ -352,7 +352,7 @@ bool cast_ensure_checkout(const char *dep_name, const char *bare_path, const cha
         fs_remove_all(out_path->data);
     }
     if (!ensure_parent(out_path->data, out_error)) return false;
-    print_status("Checking out", COLOR_BOLD_CYAN, "%s", dep_name);
+    print_status("Downloading", COLOR_BOLD_CYAN, "%s", dep_name);
     Array args = string_array_create();
     string_array_push(&args, "clone");
     string_array_push(&args, "--no-checkout");
@@ -403,7 +403,7 @@ bool cast_ensure_index(const char *dep_name, const char *registry_name, const ch
         return false;
     }
     if (!ensure_parent(out_path->data, out_error)) return false;
-    print_status("Updating", COLOR_BOLD_CYAN, "index `%s`", registry_name);
+    print_status("Updating", COLOR_BOLD_CYAN, "`%s` index", registry_name);
     Array args = string_array_create();
     string_array_push(&args, "clone");
     string_array_push(&args, "--quiet");
@@ -424,7 +424,7 @@ bool cast_ensure_index(const char *dep_name, const char *registry_name, const ch
 }
 
 bool cast_fetch_index(const char *dep_name, const char *registry_name, const char *index_path, const char *url, String *out_error) {
-    print_status("Updating", COLOR_BOLD_CYAN, "index `%s`", registry_name);
+    print_status("Updating", COLOR_BOLD_CYAN, "`%s` index", registry_name);
     Array args = string_array_create();
     string_array_push(&args, "-C");
     string_array_push(&args, index_path);

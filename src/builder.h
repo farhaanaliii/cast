@@ -20,11 +20,14 @@ typedef struct {
     bool verbose;
     size_t jobs;
     const ResolvedDependencies *dependencies;
+    bool report_finished;
+    double elapsed_before;
 } Builder;
 
 bool builder_init(Builder *b, const Manifest *manifest, const char *project_dir, bool release, bool verbose, size_t jobs, const ResolvedDependencies *dependencies, String *out_error);
 void builder_free(Builder *b);
 
+double cast_monotonic_seconds(void);
 bool builder_build(const Builder *b, BuildResult *out_res, String *out_error);
 bool builder_check(const Builder *b, String *out_error);
 

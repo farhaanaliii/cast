@@ -1,4 +1,5 @@
 #include "buf.h"
+#include "colors.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
@@ -12,7 +13,7 @@ Buffer buffer_create(size_t initial_cap) {
         .cap = cap
     };
     if (!buf.data) {
-        fprintf(stderr, "error: out of memory\n");
+        print_error("out of memory");
         exit(1);
     }
     return buf;
@@ -42,7 +43,7 @@ void buffer_append(Buffer *buf, const void *data, size_t size) {
         }
         void *new_data = realloc(buf->data, new_cap);
         if (!new_data) {
-            fprintf(stderr, "error: out of memory\n");
+            print_error("out of memory");
             exit(1);
         }
         buf->data = new_data;

@@ -1,4 +1,5 @@
 #include "array.h"
+#include "colors.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -11,7 +12,7 @@ Array array_create(size_t initial_cap) {
         .cap = cap
     };
     if (!arr.items) {
-        fprintf(stderr, "error: out of memory\n");
+        print_error("out of memory");
         exit(1);
     }
     return arr;
@@ -41,7 +42,7 @@ void array_push(Array *arr, void *item) {
         size_t new_cap = arr->cap > 0 ? arr->cap * 2 : 8;
         void **new_items = (void **)realloc(arr->items, new_cap * sizeof(void *));
         if (!new_items) {
-            fprintf(stderr, "error: out of memory\n");
+            print_error("out of memory");
             exit(1);
         }
         arr->items = new_items;
@@ -87,7 +88,7 @@ void string_array_push(Array *arr, const char *str) {
     if (!str) return;
     char *copy = strdup(str);
     if (!copy) {
-        fprintf(stderr, "error: out of memory\n");
+        print_error("out of memory");
         exit(1);
     }
     array_push(arr, copy);
@@ -100,7 +101,7 @@ void string_array_free(Array *arr) {
 const char *string_array_get(const Array *arr, size_t index) {
     const char *item = index < arr->len ? (const char *)arr->items[index] : NULL;
     if (!item) {
-        fprintf(stderr, "error: internal string array index out of bounds\n");
+        print_error("internal string array index out of bounds");
         exit(1);
     }
     return item;

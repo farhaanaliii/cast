@@ -1,4 +1,5 @@
 #include "toml.h"
+#include "colors.h"
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
@@ -401,7 +402,7 @@ const TomlPair *toml_find_pair(const TomlSection *sec, const char *key) {
 const TomlPair *toml_require_pair(const TomlSection *sec, const char *key) {
     const TomlPair *pair = toml_find_pair(sec, key);
     if (!pair) {
-        fprintf(stderr, "error: missing required key `%s` in section [%s]\n", key, sec && sec->name ? sec->name : "");
+        print_error("missing required key `%s` in section [%s]", key, sec && sec->name ? sec->name : "");
         exit(1);
     }
     return pair;

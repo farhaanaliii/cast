@@ -9,10 +9,15 @@ and Cast follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- Fetch progress: `Updating index`, `Fetching <dependency>`, and
-  `Checking out <dependency>` print and flush before the actual
+- Cargo-style output throughout: right-aligned status verbs on
+  stderr (`Compiling`, `Finished`, `Running`, `Creating`, `Removed`,
+  cyan `Updating`, `Fetching`, and `Downloading`), bold red
+  `error:`, yellow `warning:`, and cyan `note:` and `help:` labels
+  on a terminal, plain when piped or when `NO_COLOR` is set or
+  `TERM=dumb`. Fetch progress prints and flushes before the actual
   clone, fetch, or checkout work, so a build never sits silent
-  during network work. Cache hits and warm builds print none of it.
+  during network work. Cache hits and warm builds print none of it,
+  and a fresh build prints only `Finished`.
 - Platform profile sections (`[platforms.<os>.profile.debug]` and
   `[platforms.<os>.profile.release]`) append `flags` and `ldflags` for one
   OS and profile in native manifests and recipes, and profiles gain their

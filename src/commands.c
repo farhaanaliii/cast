@@ -22,29 +22,31 @@ bool cast_cmd_load_manifest(const char *cwd, Manifest *manifest, String *manifes
         string_free(&err);
         return true;
     }
-    fprintf(stderr, "error: %s\n", err.data);
+    print_error("%s", err.data);
     string_free(&err);
     return false;
 }
 
 bool cast_cmd_build_project(Manifest *manifest, const char *cwd, bool release, bool verbose, size_t jobs, bool offline, BuildResult *out_res, ResolvedDependencies *out_resolved) {
+    double start_time = cast_monotonic_seconds();
     String err = string_create(NULL);
     if (!dependencies_resolve(manifest, cwd, release, verbose, jobs, true, offline, out_resolved, &err)) {
-        fprintf(stderr, "error: %s\n", err.data);
+        print_error("%s", err.data);
         string_free(&err);
         return false;
     }
 
     Builder b;
     if (!builder_init(&b, manifest, cwd, release, verbose, jobs, out_resolved, &err)) {
-        fprintf(stderr, "error: %s\n", err.data);
+        print_error("%s", err.data);
         string_free(&err);
         return false;
     }
 
+    b.elapsed_before = cast_monotonic_seconds() - start_time;
     bool ok = builder_build(&b, out_res, &err);
     if (!ok) {
-        fprintf(stderr, "error: %s\n", err.data);
+        print_error("%s", err.data);
     }
     builder_free(&b);
     string_free(&err);
@@ -97,7 +99,7 @@ bool cmd_run(bool release, bool verbose, size_t jobs, bool offline, const Array 
 
     if (string_equals(&manifest.package.target_type, "staticlib") ||
         string_equals(&manifest.package.target_type, "dylib")) {
-        fprintf(stderr, "error: cannot run library targets directly\n");
+        print_error("cannot run library targets directly");
         manifest_free(&manifest);
         string_free(&cwd);
         string_free(&manifest_path);
@@ -114,18 +116,19 @@ bool cmd_run(bool release, bool verbose, size_t jobs, bool offline, const Array 
         return false;
     }
 
-    print_status("Running", COLOR_BOLD_GREEN, "`%s`", build_res.target_path.data);
-
     String rel_target = string_create(NULL);
     fs_path_relative_to_cwd(build_res.target_path.data, &rel_target);
+    String formatted = process_format_cmd(rel_target.data, args);
+    print_status("Running", COLOR_BOLD_GREEN, "`%s`", formatted.data);
+    string_free(&formatted);
     int exit_code = process_spawn_interactive(rel_target.data, args);
     string_free(&rel_target);
     bool success = true;
     if (exit_code != 0) {
         if (exit_code > 0) {
-            fprintf(stderr, "error: process exited with code %d\n", exit_code);
+            print_error("process exited with code %d", exit_code);
         } else {
-            fprintf(stderr, "error: process failed to run\n");
+            print_error("process failed to run");
         }
         success = false;
     }
@@ -152,10 +155,11 @@ bool cmd_check(bool release, bool verbose, size_t jobs, bool offline) {
         return false;
     }
 
+    double start_time = cast_monotonic_seconds();
     ResolvedDependencies resolved;
     String err = string_create(NULL);
     if (!dependencies_resolve(&manifest, cwd.data, release, verbose, jobs, false, offline, &resolved, &err)) {
-        fprintf(stderr, "error: %s\n", err.data);
+        print_error("%s", err.data);
         dependencies_free(&resolved);
         manifest_free(&manifest);
         string_free(&cwd);
@@ -166,7 +170,7 @@ bool cmd_check(bool release, bool verbose, size_t jobs, bool offline) {
 
     Builder b;
     if (!builder_init(&b, &manifest, cwd.data, release, verbose, jobs, &resolved, &err)) {
-        fprintf(stderr, "error: %s\n", err.data);
+        print_error("%s", err.data);
         dependencies_free(&resolved);
         manifest_free(&manifest);
         string_free(&cwd);
@@ -175,9 +179,10 @@ bool cmd_check(bool release, bool verbose, size_t jobs, bool offline) {
         return false;
     }
 
+    b.elapsed_before = cast_monotonic_seconds() - start_time;
     bool res = builder_check(&b, &err);
     if (!res) {
-        fprintf(stderr, "error: %s\n", err.data);
+        print_error("%s", err.data);
     }
 
     builder_free(&b);
@@ -206,12 +211,14 @@ bool cmd_update(const char *name, bool offline) {
     String err = string_create(NULL);
     bool ok = registry_collect(&manifest, cwd.data, offline, REGISTRY_UPDATE, name, &resolution, &changes, &err);
     if (!ok) {
-        fprintf(stderr, "error: %s\n", err.data);
+        print_error("%s", err.data);
     } else if (changes.len == 0) {
-        printf("All dependencies are up to date.\n");
+        print_status("Finished", COLOR_BOLD_GREEN, "all dependencies are up to date");
     } else {
         for (size_t i = 0; i < changes.len; i++) {
-            printf("%s\n", string_array_get(&changes, i));
+            const char *change = string_array_get(&changes, i);
+            if (strncmp(change, "Updating ", 9) == 0) change += 9;
+            print_status("Updating", COLOR_BOLD_CYAN, "%s", change);
         }
     }
     string_array_free(&changes);
@@ -242,7 +249,7 @@ bool cmd_clean(void) {
     if (!target || *target == '\0' || strcmp(target, ".") == 0 ||
         strcmp(target, "/") == 0 || strstr(target, "..") != NULL ||
         target[0] == '/' || target[0] == '\\') {
-        fprintf(stderr, "error: invalid or unsafe `target_dir` in Cast.toml\n");
+        print_error("invalid or unsafe `target_dir` in Cast.toml");
         manifest_free(&manifest);
         string_free(&cwd);
         string_free(&manifest_path);
@@ -252,11 +259,25 @@ bool cmd_clean(void) {
     String target_dir = string_create(NULL);
     fs_path_join(cwd.data, target, &target_dir);
 
+    size_t files = 0;
+    uint64_t bytes = 0;
     if (fs_exists(target_dir.data)) {
-        fs_remove_all(target_dir.data);
-        print_status("Removed", COLOR_BOLD_GREEN, "removed `%s`", target_dir.data);
+        fs_tree_stats(target_dir.data, &files, &bytes);
+        if (!fs_remove_all(target_dir.data)) {
+            print_error("failed to remove `%s`", target_dir.data);
+            string_free(&target_dir);
+            manifest_free(&manifest);
+            string_free(&cwd);
+            string_free(&manifest_path);
+            return false;
+        }
+    }
+    if (bytes >= 1024 * 1024) {
+        print_status("Removed", COLOR_BOLD_GREEN, "%zu files, %.1fMiB total", files, (double)bytes / (1024.0 * 1024.0));
+    } else if (bytes >= 1024) {
+        print_status("Removed", COLOR_BOLD_GREEN, "%zu files, %.1fKiB total", files, (double)bytes / 1024.0);
     } else {
-        print_status("Clean", COLOR_BOLD_GREEN, "directory is already clean");
+        print_status("Removed", COLOR_BOLD_GREEN, "%zu files, %lluB total", files, (unsigned long long)bytes);
     }
 
     string_free(&target_dir);
@@ -280,7 +301,7 @@ bool cmd_fmt(bool check_only) {
 
     String clang_fmt = string_create(NULL);
     if (!fs_which("clang-format", &clang_fmt)) {
-        fprintf(stderr, "error: `clang-format` not found on PATH\n");
+        print_error("`clang-format` not found on PATH");
         manifest_free(&manifest);
         string_free(&cwd);
         string_free(&manifest_path);
@@ -291,7 +312,7 @@ bool cmd_fmt(bool check_only) {
     Array files;
     String err = string_create(NULL);
     if (!sources_resolve(&manifest, cwd.data, false, &files, &err)) {
-        fprintf(stderr, "error: %s\n", err.data);
+        print_error("%s", err.data);
         string_free(&err);
         string_array_free(&files);
         manifest_free(&manifest);
@@ -317,7 +338,7 @@ bool cmd_fmt(bool check_only) {
     array_dedup_strings(&files);
 
     if (files.len == 0) {
-        print_status("Formatting", COLOR_BOLD_GREEN, "no C/C++ files found to format");
+        print_warning("no C/C++ files found to format");
         string_array_free(&files);
         manifest_free(&manifest);
         string_free(&cwd);
@@ -328,11 +349,9 @@ bool cmd_fmt(bool check_only) {
 
     Array args = string_array_create();
     if (check_only) {
-        print_status("Formatting", COLOR_BOLD_GREEN, "checking code format for %zu files", files.len);
         string_array_push(&args, "--dry-run");
         string_array_push(&args, "--Werror");
     } else {
-        print_status("Formatting", COLOR_BOLD_GREEN, "formatting %zu files", files.len);
         string_array_push(&args, "-i");
     }
 
@@ -346,10 +365,12 @@ bool cmd_fmt(bool check_only) {
     ProcessResult res = process_run(clang_fmt.data, &args);
     bool ok = (res.exit_code == 0);
     if (!ok) {
+        if (res.stdout_buf.len > 0) fprintf(stderr, "%s\n", res.stdout_buf.data);
+        if (res.stderr_buf.len > 0) fprintf(stderr, "%s\n", res.stderr_buf.data);
         if (check_only) {
-            fprintf(stderr, "error: code formatting issues detected\n");
+            print_error("code formatting issues detected");
         } else {
-            fprintf(stderr, "error: `clang-format` execution failed\n");
+            print_error("`clang-format` execution failed");
         }
     }
 
@@ -378,7 +399,7 @@ bool cmd_info(bool json) {
     Compiler compiler;
     String err = string_create(NULL);
     if (!compiler_discover(&manifest, &compiler, &err)) {
-        fprintf(stderr, "error: %s\n", err.data);
+        print_error("%s", err.data);
         manifest_free(&manifest);
         string_free(&cwd);
         string_free(&manifest_path);
@@ -391,7 +412,7 @@ bool cmd_info(bool json) {
 
     Array source_files;
     if (!sources_resolve(&manifest, cwd.data, false, &source_files, &err)) {
-        fprintf(stderr, "error: %s\n", err.data);
+        print_error("%s", err.data);
         string_array_free(&source_files);
         compiler_free(&compiler);
         manifest_free(&manifest);

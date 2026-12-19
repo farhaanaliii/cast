@@ -5,6 +5,7 @@
 #include "manifest.h"
 #include "compiler.h"
 #include "fs.h"
+#include "colors.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -295,6 +296,11 @@ int main(void) {
     test_atomic_write();
     test_relative_path();
     test_mkdir_p();
+    CHECK(colors_env_allows(NULL, "xterm-256color"), "color allowed on terminal");
+    CHECK(!colors_env_allows("", "xterm-256color"), "NO_COLOR empty disables color");
+    CHECK(!colors_env_allows("1", NULL), "NO_COLOR disables color");
+    CHECK(!colors_env_allows(NULL, "dumb"), "TERM dumb disables color");
+    CHECK(colors_env_allows(NULL, NULL), "color allowed without TERM");
     printf("unit: %d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

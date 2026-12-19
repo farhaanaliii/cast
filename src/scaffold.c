@@ -200,12 +200,12 @@ static bool create_project_files(const char *dir_path, const char *name, bool is
 
 bool cmd_new(const char *name, bool is_cpp, const char *target_type) {
     if (fs_exists(name)) {
-        fprintf(stderr, "error: destination `%s` already exists\n", name);
+        print_error("destination `%s` already exists", name);
         return false;
     }
 
     if (!fs_mkdir_p(name)) {
-        fprintf(stderr, "error: failed to create directory `%s`\n", name);
+        print_error("failed to create directory `%s`", name);
         return false;
     }
 
@@ -214,7 +214,7 @@ bool cmd_new(const char *name, bool is_cpp, const char *target_type) {
     String package_name = sanitize_package_name(base.data);
 
     if (!create_project_files(name, package_name.data, is_cpp, target_type)) {
-        fprintf(stderr, "error: failed to create project files for `%s`\n", name);
+        print_error("failed to create project files for `%s`", name);
         string_free(&base);
         string_free(&package_name);
         return false;
@@ -227,7 +227,8 @@ bool cmd_new(const char *name, bool is_cpp, const char *target_type) {
         target_kind = "static library (a/lib)";
     }
 
-    print_status("Created", COLOR_BOLD_GREEN, "%s `%s` package", target_kind, package_name.data);
+    print_status("Creating", COLOR_BOLD_GREEN, "%s `%s` package", target_kind, package_name.data);
+    print_note("see more `Cast.toml` keys and their definitions in the Cast README");
     string_free(&base);
     string_free(&package_name);
     return true;
@@ -236,7 +237,7 @@ bool cmd_new(const char *name, bool is_cpp, const char *target_type) {
 bool cmd_init(bool is_cpp, const char *target_type) {
     String cwd = string_create(NULL);
     if (!fs_get_cwd(&cwd)) {
-        fprintf(stderr, "error: could not get current working directory\n");
+        print_error("could not get current working directory");
         string_free(&cwd);
         return false;
     }
@@ -244,7 +245,7 @@ bool cmd_init(bool is_cpp, const char *target_type) {
     String cast_toml = string_create(NULL);
     fs_path_join(cwd.data, "Cast.toml", &cast_toml);
     if (fs_exists(cast_toml.data)) {
-        fprintf(stderr, "error: `cast init` cannot be run on existing Cast packages\n");
+        print_error("`cast init` cannot be run on existing Cast packages");
         string_free(&cwd);
         string_free(&cast_toml);
         return false;
@@ -256,7 +257,7 @@ bool cmd_init(bool is_cpp, const char *target_type) {
         String existing = string_create(NULL);
         fs_path_join(cwd.data, scaffold_files[i], &existing);
         bool exists = fs_exists(existing.data);
-        if (exists) fprintf(stderr, "error: `cast init` would overwrite existing `%s`, move it aside first\n", scaffold_files[i]);
+        if (exists) print_error("`cast init` would overwrite existing `%s`, move it aside first", scaffold_files[i]);
         string_free(&existing);
         if (exists) {
             string_free(&cwd);
@@ -269,7 +270,7 @@ bool cmd_init(bool is_cpp, const char *target_type) {
     String package_name = sanitize_package_name(name.data);
 
     if (!create_project_files(cwd.data, package_name.data, is_cpp, target_type)) {
-        fprintf(stderr, "error: failed to initialize package in `%s`\n", cwd.data);
+        print_error("failed to initialize package in `%s`", cwd.data);
         string_free(&cwd);
         string_free(&name);
         string_free(&package_name);
@@ -283,7 +284,8 @@ bool cmd_init(bool is_cpp, const char *target_type) {
         target_kind = "static library (a/lib)";
     }
 
-    print_status("Created", COLOR_BOLD_GREEN, "%s `%s` package", target_kind, package_name.data);
+    print_status("Creating", COLOR_BOLD_GREEN, "%s `%s` package", target_kind, package_name.data);
+    print_note("see more `Cast.toml` keys and their definitions in the Cast README");
     string_free(&cwd);
     string_free(&name);
     string_free(&package_name);

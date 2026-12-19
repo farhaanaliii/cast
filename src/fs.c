@@ -271,6 +271,27 @@ bool fs_remove_all(const char *path) {
     return success;
 }
 
+void fs_tree_stats(const char *path, size_t *out_files, uint64_t *out_bytes) {
+    struct stat st;
+    if (!path || lstat(path, &st) != 0) return;
+    if (S_ISLNK(st.st_mode) || !S_ISDIR(st.st_mode)) {
+        (*out_files)++;
+        if (st.st_size > 0) *out_bytes += (uint64_t)st.st_size;
+        return;
+    }
+    DIR *dir = opendir(path);
+    if (!dir) return;
+    struct dirent *entry;
+    while ((entry = readdir(dir)) != NULL) {
+        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
+        String child = string_create(NULL);
+        fs_path_join(path, entry->d_name, &child);
+        fs_tree_stats(child.data, out_files, out_bytes);
+        string_free(&child);
+    }
+    closedir(dir);
+}
+
 bool fs_read_file(const char *path, String *out_content) {
     FILE *f = fopen(path, "rb");
     if (!f) return false;

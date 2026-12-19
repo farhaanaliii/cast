@@ -16,6 +16,7 @@ bool fs_mkdir_p(const char *path);
 bool fs_mkdir_p_error(const char *path, String *out_error);
 size_t fs_path_root_prefix_len(const char *path);
 bool fs_remove_all(const char *path);
+void fs_tree_stats(const char *path, size_t *out_files, uint64_t *out_bytes);
 bool fs_read_file(const char *path, String *out_content);
 /* Atomic write: content lands in a temp file in the same directory,
  * is flushed to disk, then renamed over the target. A crash leaves
