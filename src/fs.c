@@ -504,7 +504,7 @@ bool fs_which(const char *binary_name, String *out_path) {
     string_clear(out_path);
     if (!binary_name) return false;
 
-    if (strchr(binary_name, '/')) {
+    if (strchr(binary_name, '/') || strchr(binary_name, '\\')) {
         if (access(binary_name, X_OK) == 0) {
             string_append_str(out_path, binary_name);
             return true;

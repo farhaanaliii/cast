@@ -48,6 +48,15 @@ if ($Release) {
 
 $AllFlags = @("-std=c17") + $WarnFlags + $Defines + $ProfileFlags + $LinkFlags
 
+# Embed the UTF-8 code page and long-path manifest.
+$ResourceObj = $null
+if (Get-Command windres -ErrorAction SilentlyContinue) {
+    $ResourceObj = Join-Path $env:TEMP "cast-manifest.o"
+    & windres windows\cast.rc -O coff -o $ResourceObj
+    if ($LASTEXITCODE -ne 0) { Write-Error "error: windres failed on windows\cast.rc"; exit 1 }
+    $sources = $sources + $ResourceObj
+}
+
 & $CC @sources -o $Out @AllFlags
 
 Write-Host ""

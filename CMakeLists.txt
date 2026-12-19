@@ -6,6 +6,10 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 file(GLOB SOURCES src/*.c)
+if(WIN32)
+    enable_language(RC)
+    list(APPEND SOURCES windows/cast.rc)
+endif()
 
 add_executable(cast ${SOURCES})
 target_include_directories(cast PRIVATE src)

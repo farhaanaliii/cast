@@ -19,6 +19,7 @@ pkg_config = []
 
 [platforms.windows]
 flags = ["-D__USE_MINGW_ANSI_STDIO=1"]
+resources = ["windows/cast.rc"]
 
 [platforms.macos]
 flags = ["-D_DARWIN_C_SOURCE"]
