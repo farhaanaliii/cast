@@ -148,7 +148,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
             string_array_push(&link_objects, build_res.target_path.data);
         }
 
-        ProcessResult link_res = compiler_link_executable(&compiler, &manifest, cwd.data, &link_objects, targets[i].bin.data, release, verbose, &resolved.link_artifacts, &resolved.link_args);
+        ProcessResult link_res = compiler_link_executable(&compiler, &manifest, &link_objects, targets[i].bin.data, release, verbose, &resolved.link_artifacts, &resolved.link_args);
         string_array_free(&link_objects);
 
         if (link_res.exit_code != 0) {

@@ -297,7 +297,7 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
             string_array_push(&link_args, "-Wl,-rpath,@executable_path");
         }
 #endif
-        ProcessResult res = compiler_link_binary(&b->compiler, b->manifest, b->project_dir, &link_objects, bin_path.data, b->release, b->verbose, b->dependencies ? &b->dependencies->link_artifacts : NULL, &link_args);
+        ProcessResult res = compiler_link_binary(&b->compiler, b->manifest, &link_objects, bin_path.data, b->release, b->verbose, b->dependencies ? &b->dependencies->link_artifacts : NULL, &link_args);
         string_array_free(&link_objects);
         string_array_free(&link_args);
         if (res.exit_code != 0) {

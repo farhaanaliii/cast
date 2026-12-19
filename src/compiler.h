@@ -13,18 +13,17 @@ typedef struct {
     bool is_cpp;
 } Compiler;
 
-/* Commit a build of project_dir is made from: CAST_BUILD_COMMIT
- * from the environment (release workflows set it) when it is a
- * commit hash, else the repository HEAD, else "unknown". The
- * ${CAST_GIT_HEAD} token in compile flags and defines expands to
- * it, so a project can embed its own commit. */
-void compiler_build_commit(const char *project_dir, String *out_commit);
+/* Build commit from the CAST_BUILD_COMMIT environment variable
+ * when it is a commit hash, else "unknown". CMake and the
+ * bootstrap scripts embed the same define, falling back to git
+ * HEAD; a Cast self-host build sets the variable itself. */
+void compiler_build_commit(String *out_commit);
 bool compiler_discover(const Manifest *manifest, Compiler *out_compiler, String *out_error);
 void compiler_free(Compiler *compiler);
 
 Array compiler_compile_args(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, const char *out_obj, const char *depfile, bool release, const Array *extra_include_dirs, const Array *extra_flags);
 Array compiler_check_args(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, bool release, const Array *extra_include_dirs, const Array *extra_flags);
-ProcessResult compiler_link_binary(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const Array *objects, const char *out_bin, bool release, bool verbose, const Array *extra_link_inputs, const Array *extra_link_args);
-ProcessResult compiler_link_executable(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const Array *objects, const char *out_bin, bool release, bool verbose, const Array *extra_link_inputs, const Array *extra_link_args);
+ProcessResult compiler_link_binary(const Compiler *compiler, const Manifest *manifest, const Array *objects, const char *out_bin, bool release, bool verbose, const Array *extra_link_inputs, const Array *extra_link_args);
+ProcessResult compiler_link_executable(const Compiler *compiler, const Manifest *manifest, const Array *objects, const char *out_bin, bool release, bool verbose, const Array *extra_link_inputs, const Array *extra_link_args);
 
 #endif

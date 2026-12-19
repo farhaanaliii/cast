@@ -23,10 +23,9 @@ and Cast follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `cast --version` and `cast -V` print detailed build information:
   version, build commit, host target, and profile. The commit is
-  injected by CMake, both bootstrap scripts, and Cast self-hosting
-  from `CAST_BUILD_COMMIT` or git HEAD, with `unknown` when neither
-  is available. Projects can embed their own commit with the
-  `${CAST_GIT_HEAD}` token in compile flags and defines.
+  injected from the `CAST_BUILD_COMMIT` environment variable by
+  CMake, both bootstrap scripts, and Cast self-hosting, with
+  `unknown` when it is not set.
 
 - Cargo-style output throughout: right-aligned status verbs on
   stderr (`Compiling`, `Finished`, `Running`, `Creating`, `Removed`,

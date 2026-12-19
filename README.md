@@ -155,12 +155,23 @@ host: x86_64-pc-windows-gnu
 profile: release
 ```
 
-The commit comes from `CAST_BUILD_COMMIT` when the build sets it (release
-workflows do), else the git HEAD of the source tree, else `unknown`. A
-project can embed its own commit the same way: the `${CAST_GIT_HEAD}` token
-in `flags`, `cflags`, `cxxflags`, `defines`, or profile flags expands to
-`CAST_BUILD_COMMIT` or the project repository HEAD, for example
-`defines = ["APP_COMMIT=\"${CAST_GIT_HEAD}\""]`.
+The commit comes from the `CAST_BUILD_COMMIT` environment variable when
+the build sets it (release and CI workflows set it from the workflow
+commit). CMake and bootstrap builds fall back to the git HEAD of the
+source tree. A Cast self-host build sets it explicitly:
+
+```sh
+CAST_BUILD_COMMIT=$(git rev-parse HEAD) cast build --release
+```
+
+```powershell
+$env:CAST_BUILD_COMMIT = git rev-parse HEAD
+cast build --release
+```
+
+Without it the commit prints `unknown`. The same variable becomes a
+`CAST_BUILD_COMMIT` define in any Cast build, so a project can embed
+its commit the same way.
 
 | Command | What it does | Key options |
 | --- | --- | --- |

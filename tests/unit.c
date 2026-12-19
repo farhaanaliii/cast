@@ -339,14 +339,14 @@ int main(void) {
 #else
         setenv("CAST_BUILD_COMMIT", "0123456789abcdef0123456789abcdef01234567", 1);
 #endif
-        compiler_build_commit(".", &commit);
+        compiler_build_commit(&commit);
         CHECK(strcmp(commit.data, "0123456789abcdef0123456789abcdef01234567") == 0, "build commit from env");
 #ifdef _WIN32
         _putenv_s("CAST_BUILD_COMMIT", "not-a-hash!");
 #else
         setenv("CAST_BUILD_COMMIT", "not-a-hash!", 1);
 #endif
-        compiler_build_commit("/nonexistent-cast-dir", &commit);
+        compiler_build_commit(&commit);
         CHECK(strcmp(commit.data, "unknown") == 0, "build commit invalid env falls back unknown");
 #ifdef _WIN32
         _putenv_s("CAST_BUILD_COMMIT", "");

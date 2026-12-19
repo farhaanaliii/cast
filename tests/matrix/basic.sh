@@ -115,7 +115,7 @@ else
     cat "$work/style.err" >"$log"; fail "cargo-style fresh build has no compiling line"
 fi
 (cd "$work/styleapp" && "$cast_bin" clean) >"$work/style.out" 2>"$work/style.err"
-if grep -qE '^     Removed [0-9]+ files, [0-9.]+(B|KiB|MiB) total$' "$work/style.err"; then
+if grep -qE '^     Removed [0-9]+ files, [0-9.]+ (B|KiB|MiB) total$' "$work/style.err"; then
     pass "cargo-style clean removed line"
 else
     cat "$work/style.err" >"$log"; fail "cargo-style clean removed line"
@@ -136,12 +136,12 @@ else
 fi
 [ "$("$cast_bin" -V)" = "$("$cast_bin" --version)" ]
 verdict "version -V matches --version" $?
-# ${CAST_GIT_HEAD} in defines expands to CAST_BUILD_COMMIT.
+# CAST_BUILD_COMMIT from the environment becomes a define.
 new_app commitapp --c
-sed_file "$work/commitapp/Cast.toml" 's|^compiler = "auto"|compiler = "auto"\ndefines = ["APP_COMMIT=\\"${CAST_GIT_HEAD}\\""]|'
-putf "$work/commitapp/src/main.c" '#include <stdio.h>\nint main(void) { printf("commit=%%s\\n", APP_COMMIT); return 0; }\n'
-check_out_env_in "CAST_GIT_HEAD token expands" "commit=0123456789abcdef0123456789abcdef01234567" commitapp CAST_BUILD_COMMIT=0123456789abcdef0123456789abcdef01234567 run
-check_out_env_in "CAST_GIT_HEAD token fingerprint moves" "commit=89abcdef0123456789abcdef0123456789abcdef" commitapp CAST_BUILD_COMMIT=89abcdef0123456789abcdef0123456789abcdef run
+putf "$work/commitapp/src/main.c" '#include <stdio.h>\n#ifndef CAST_BUILD_COMMIT\n#define CAST_BUILD_COMMIT "unknown"\n#endif\nint main(void) { printf("commit=%%s\\n", CAST_BUILD_COMMIT); return 0; }\n'
+check_out_env_in "CAST_BUILD_COMMIT env define" "commit=0123456789abcdef0123456789abcdef01234567" commitapp CAST_BUILD_COMMIT=0123456789abcdef0123456789abcdef01234567 run
+check_out_env_in "CAST_BUILD_COMMIT fingerprint moves" "commit=89abcdef0123456789abcdef0123456789abcdef" commitapp CAST_BUILD_COMMIT=89abcdef0123456789abcdef0123456789abcdef run
+check_out_env_in "CAST_BUILD_COMMIT invalid is unknown" "commit=unknown" commitapp CAST_BUILD_COMMIT=not-a-hash run
 
 # Jobs
 for i in 1 2 3 4 5 6 7 8; do

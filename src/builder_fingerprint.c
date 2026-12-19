@@ -85,26 +85,13 @@ bool cast_builder_compute_fingerprint(const Builder *b, const Array *sources, St
     hash = fingerprint_hash(hash, profile_text.data);
     string_free(&profile_text);
     hash = fingerprint_hash_array(hash, &profile->flags);
-    /* A ${CAST_GIT_HEAD} token expands to the current commit, so
-     * the fingerprint must move when the commit does. */
+    /* CAST_BUILD_COMMIT becomes a define, so the fingerprint
+     * must move when it does. */
     {
-        const Array *token_arrays[] = { &m->build.flags, &m->build.cflags, &m->build.cxxflags,
-                                        &m->build.defines, &m->build.public_defines, &profile->flags };
-        bool uses_token = false;
-        for (size_t a = 0; a < sizeof(token_arrays) / sizeof(token_arrays[0]) && !uses_token; a++) {
-            for (size_t i = 0; i < token_arrays[a]->len; i++) {
-                if (strstr((const char *)array_get(token_arrays[a], i), "${CAST_GIT_HEAD}")) {
-                    uses_token = true;
-                    break;
-                }
-            }
-        }
-        if (uses_token) {
-            String commit = string_create(NULL);
-            compiler_build_commit(b->project_dir, &commit);
-            hash = fingerprint_hash(hash, commit.data);
-            string_free(&commit);
-        }
+        String commit = string_create(NULL);
+        compiler_build_commit(&commit);
+        hash = fingerprint_hash(hash, commit.data);
+        string_free(&commit);
     }
     hash = fingerprint_hash_array(hash, &profile->ldflags);
     hash = fingerprint_hash_array(hash, &m->build.pkg_config);

@@ -17,67 +17,46 @@ static bool is_commit_hash(const char *text) {
     return true;
 }
 
-void compiler_build_commit(const char *project_dir, String *out_commit) {
+void compiler_build_commit(String *out_commit) {
     string_clear(out_commit);
     const char *env_commit = getenv("CAST_BUILD_COMMIT");
     if (env_commit && is_commit_hash(env_commit)) {
         string_append_str(out_commit, env_commit);
         return;
     }
-    String git_path = string_create(NULL);
-    if (project_dir && fs_which("git", &git_path)) {
-        Array args = string_array_create();
-        string_array_push_many(&args, "-C", project_dir, "rev-parse", "HEAD", NULL);
-        ProcessResult res = process_run(git_path.data, &args);
-        string_array_free(&args);
-        if (res.exit_code == 0) {
-            string_trim(&res.stdout_buf);
-            if (is_commit_hash(res.stdout_buf.data)) {
-                string_append_str(out_commit, res.stdout_buf.data);
-            }
-        }
-        process_result_free(&res);
-    }
-    string_free(&git_path);
-    if (out_commit->len == 0) string_append_str(out_commit, "unknown");
+    string_append_str(out_commit, "unknown");
 }
 
-void cast_compiler_push_expanded_flag(Array *args, const char *flag, const char *project_dir) {
-    const char *token = "${CAST_GIT_HEAD}";
-    const char *hit = strstr(flag, token);
-    if (!hit) {
-        string_array_push(args, flag);
-        return;
-    }
-    String commit = string_create(NULL);
-    compiler_build_commit(project_dir, &commit);
-    String expanded = string_create(NULL);
-    const char *cursor = flag;
-    while (hit) {
-        for (const char *p = cursor; p < hit; p++) string_append_char(&expanded, *p);
-        string_append_str(&expanded, commit.data);
-        cursor = hit + strlen(token);
-        hit = strstr(cursor, token);
-    }
-    string_append_str(&expanded, cursor);
-    string_array_push(args, expanded.data);
-    string_free(&expanded);
-    string_free(&commit);
-}
-
-void cast_compiler_push_expanded_flags(Array *args, const Array *flags, const char *project_dir) {
+static void push_flags(Array *args, const Array *flags) {
     for (size_t i = 0; i < flags->len; i++) {
-        cast_compiler_push_expanded_flag(args, (const char *)array_get(flags, i), project_dir);
+        string_array_push(args, (const char *)array_get(flags, i));
     }
 }
 
-static void push_define_flags(Array *args, const Array *defines, const char *project_dir) {
+static void push_define_flags(Array *args, const Array *defines) {
     for (size_t i = 0; i < defines->len; i++) {
         String flag = string_create(NULL);
         string_append_fmt(&flag, "-D%s", string_array_get(defines, i));
-        cast_compiler_push_expanded_flag(args, flag.data, project_dir);
+        string_array_push(args, flag.data);
         string_free(&flag);
     }
+}
+
+/* CAST_BUILD_COMMIT from the environment becomes a define, so a
+ * self-host build can embed its commit with
+ * CAST_BUILD_COMMIT=$(git rev-parse HEAD) cast build --release.
+ * No env, no define: version output falls back to "unknown".
+ * Pushed before manifest defines so a project define wins. */
+static void push_build_commit_define(Array *args) {
+    String commit = string_create(NULL);
+    compiler_build_commit(&commit);
+    if (strcmp(commit.data, "unknown") != 0) {
+        String flag = string_create(NULL);
+        string_append_fmt(&flag, "-DCAST_BUILD_COMMIT=\"%s\"", commit.data);
+        string_array_push(args, flag.data);
+        string_free(&flag);
+    }
+    string_free(&commit);
 }
 
 void compiler_free(Compiler *compiler) {
@@ -308,10 +287,11 @@ static void apply_common_flags(Array *args, const Compiler *compiler, const Mani
         }
     }
 
-    cast_compiler_push_expanded_flags(args, &manifest->build.flags, project_dir);
+    push_flags(args, &manifest->build.flags);
 
-    push_define_flags(args, &manifest->build.defines, project_dir);
-    push_define_flags(args, &manifest->build.public_defines, project_dir);
+    push_build_commit_define(args);
+    push_define_flags(args, &manifest->build.defines);
+    push_define_flags(args, &manifest->build.public_defines);
 
     if (extra_flags) {
         for (size_t i = 0; i < extra_flags->len; i++) {
@@ -320,9 +300,9 @@ static void apply_common_flags(Array *args, const Compiler *compiler, const Mani
     }
 
     if (compiler->is_cpp) {
-        cast_compiler_push_expanded_flags(args, &manifest->build.cxxflags, project_dir);
+        push_flags(args, &manifest->build.cxxflags);
     } else {
-        cast_compiler_push_expanded_flags(args, &manifest->build.cflags, project_dir);
+        push_flags(args, &manifest->build.cflags);
     }
 
     const ProfileConfig *profile = release ? &manifest->profile_release : &manifest->profile_debug;
@@ -331,7 +311,7 @@ static void apply_common_flags(Array *args, const Compiler *compiler, const Mani
     string_array_push(args, opt_flag.data);
     string_free(&opt_flag);
 
-    cast_compiler_push_expanded_flags(args, &profile->flags, project_dir);
+    push_flags(args, &profile->flags);
 }
 
 Array cast_compiler_args_with_prefix(const Compiler *compiler) {

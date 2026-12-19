@@ -7,7 +7,7 @@ target_type = "bin"
 
 [build]
 compiler = "auto"
-defines = ["CAST_BUILD_COMMIT=\"${CAST_GIT_HEAD}\""]
+defines = []
 flags = ["-Wall", "-Wextra", "-Wpedantic", "-Wshadow", "-Wconversion", "-Wsign-conversion", "-Wdouble-promotion", "-Wformat=2", "-Wundef", "-Wuninitialized", "-Wunused", "-Wstrict-prototypes", "-Wmissing-prototypes", "-Wmissing-declarations", "-Wredundant-decls", "-Wnested-externs", "-Wold-style-definition", "-Wwrite-strings", "-Wcast-qual", "-Wcast-align", "-Wpointer-arith", "-Wswitch-enum", "-Wmissing-field-initializers", "-Wnull-dereference", "-Wimplicit-fallthrough", "-D_POSIX_C_SOURCE=200809L", "-D_XOPEN_SOURCE=700", "-Werror"]
 cflags = []
 cxxflags = []

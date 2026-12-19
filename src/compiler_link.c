@@ -35,12 +35,14 @@ static void append_link_args(Array *args, const Manifest *manifest, const char *
 }
 
 static ProcessResult finish_link(Array *args, const Compiler *compiler, const Manifest *manifest,
-                                 const char *project_dir, const char *out_bin, bool release, bool verbose,
+                                 const char *out_bin, bool release, bool verbose,
                                  const Array *extra_link_inputs, const Array *extra_link_args) {
     append_link_args(args, manifest, out_bin, extra_link_inputs, extra_link_args);
 
     const ProfileConfig *profile = release ? &manifest->profile_release : &manifest->profile_debug;
-    cast_compiler_push_expanded_flags(args, &profile->flags, project_dir);
+    for (size_t i = 0; i < profile->flags.len; i++) {
+        string_array_push(args, (const char *)array_get(&profile->flags, i));
+    }
     for (size_t i = 0; i < profile->ldflags.len; i++) {
         cast_compiler_push_maybe_relative_flag(args, (const char *)array_get(&profile->ldflags, i), out_bin);
     }
@@ -52,7 +54,7 @@ static ProcessResult finish_link(Array *args, const Compiler *compiler, const Ma
     return res;
 }
 
-ProcessResult compiler_link_binary(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const Array *objects, const char *out_bin, bool release, bool verbose, const Array *extra_link_inputs, const Array *extra_link_args) {
+ProcessResult compiler_link_binary(const Compiler *compiler, const Manifest *manifest, const Array *objects, const char *out_bin, bool release, bool verbose, const Array *extra_link_inputs, const Array *extra_link_args) {
     const char *target_type = manifest->package.target_type.data;
 
     if (strcmp(target_type, "staticlib") == 0) {
@@ -109,15 +111,15 @@ ProcessResult compiler_link_binary(const Compiler *compiler, const Manifest *man
 
     push_objects(&args, objects);
 
-    return finish_link(&args, compiler, manifest, project_dir, out_bin, release, verbose, extra_link_inputs, extra_link_args);
+    return finish_link(&args, compiler, manifest, out_bin, release, verbose, extra_link_inputs, extra_link_args);
 }
 
-ProcessResult compiler_link_executable(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const Array *objects, const char *out_bin, bool release, bool verbose, const Array *extra_link_inputs, const Array *extra_link_args) {
+ProcessResult compiler_link_executable(const Compiler *compiler, const Manifest *manifest, const Array *objects, const char *out_bin, bool release, bool verbose, const Array *extra_link_inputs, const Array *extra_link_args) {
     Array args = cast_compiler_args_with_prefix(compiler);
     string_array_push(&args, "-o");
     cast_compiler_push_path_arg(&args, out_bin);
 
     push_objects(&args, objects);
 
-    return finish_link(&args, compiler, manifest, project_dir, out_bin, release, verbose, extra_link_inputs, extra_link_args);
+    return finish_link(&args, compiler, manifest, out_bin, release, verbose, extra_link_inputs, extra_link_args);
 }
