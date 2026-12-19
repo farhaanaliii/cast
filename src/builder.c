@@ -1,4 +1,5 @@
 #include "builder.h"
+#include "depfile.h"
 #include "fs.h"
 #include "sources.h"
 #include "colors.h"
@@ -169,75 +170,6 @@ static bool compute_fingerprint(const Builder *b, const Array *sources, String *
     return true;
 }
 
-static bool parse_depfile(const char *depfile_path, Array *out_deps) {
-    String content = string_create(NULL);
-    if (!fs_read_file(depfile_path, &content)) {
-        string_free(&content);
-        return false;
-    }
-
-    const char *p = content.data;
-    bool found_rule = false;
-    while (*p) {
-        if (*p == '\\' && p[1] != '\0') {
-            p += 2;
-            continue;
-        }
-        if (*p == ':' && (p[1] == ' ' || p[1] == '\t' || p[1] == '\n' || p[1] == '\r' || (p[1] == '\\' && (p[2] == '\n' || p[2] == '\r')))) {
-            p++;
-            found_rule = true;
-            break;
-        }
-        p++;
-    }
-
-    if (!found_rule) {
-        string_free(&content);
-        return false;
-    }
-
-    String token = string_create(NULL);
-    while (*p) {
-        if (*p == '\\' && (p[1] == '\n' || p[1] == '\r')) {
-            p++;
-            while (*p == '\n' || *p == '\r') p++;
-            continue;
-        }
-        if (isspace((unsigned char)*p)) {
-            if (token.len > 0) {
-                if (token.data[token.len - 1] != ':') {
-                    string_array_push(out_deps, token.data);
-                }
-                string_clear(&token);
-            }
-            p++;
-            continue;
-        }
-        if (*p == '\\' && p[1] != '\0') {
-            if (p[1] == ' ' || p[1] == '\t' || p[1] == '#' || p[1] == ':' || p[1] == '$' || p[1] == '\\') {
-                string_append_char(&token, p[1]);
-                p += 2;
-            } else {
-                string_append_char(&token, *p);
-                p++;
-            }
-            continue;
-        }
-        if (*p == '$' && p[1] == '$') {
-            string_append_char(&token, '$');
-            p += 2;
-            continue;
-        }
-        string_append_char(&token, *p);
-        p++;
-    }
-    if (token.len > 0 && token.data[token.len - 1] != ':') {
-        string_array_push(out_deps, token.data);
-    }
-    string_free(&token);
-    string_free(&content);
-    return out_deps->len > 0;
-}
 
 static bool is_recompile_needed(const char *src, const char *obj, const char *depfile, bool force) {
     if (force) return true;
@@ -252,7 +184,7 @@ static bool is_recompile_needed(const char *src, const char *obj, const char *de
     if (src_mtime > obj_mtime) return true;
 
     Array deps = string_array_create();
-    if (!parse_depfile(depfile, &deps)) {
+    if (!cast_depfile_parse_file(depfile, &deps)) {
         string_array_free(&deps);
         return true;
     }
