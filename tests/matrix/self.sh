@@ -8,6 +8,9 @@ check_fails_in "clean cache and all conflict rejected" styleapp clean --cache --
 
 mkdir -p "$work/cleanhome/cache/index" "$work/styleapp/target"
 putf "$work/cleanhome/cache/index/entry" 'cached\n'
+# Git pack files are read-only; Windows refuses to delete them
+# until the read-only bit is cleared.
+chmod 444 "$work/cleanhome/cache/index/entry"
 putf "$work/cleanhome/keep.txt" 'keep\n'
 putf "$work/styleapp/target/artifact" 'built\n'
 check_output_contains "clean --cache removes cache only" "from cache" sh -c "cd '$work' && CAST_HOME='$(winpath "$work/cleanhome")' '$cast_bin' clean --cache"

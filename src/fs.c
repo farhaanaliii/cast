@@ -219,18 +219,69 @@ bool fs_mkdir_p(const char *path) {
     return fs_mkdir_p_error(path, NULL);
 }
 
-bool fs_remove_all(const char *path) {
+static void remove_error(String *out_error, const char *path) {
+    if (!out_error || out_error->len > 0) return;
+#ifdef _WIN32
+    DWORD code = GetLastError();
+    char *message = NULL;
+    DWORD written = FormatMessageA(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM |
+                                       FORMAT_MESSAGE_IGNORE_INSERTS,
+                                   NULL, code, 0, (LPSTR)&message, 0, NULL);
+    if (written > 0 && message) {
+        while (written > 0 && (message[written - 1] == '\r' || message[written - 1] == '\n' ||
+                               message[written - 1] == ' ' || message[written - 1] == '.')) {
+            message[--written] = '\0';
+        }
+        string_append_fmt(out_error, "`%s`: %s (error %lu)", path, message, (unsigned long)code);
+        LocalFree(message);
+    } else {
+        string_append_fmt(out_error, "`%s`: Windows error %lu", path, (unsigned long)code);
+    }
+#else
+    string_append_fmt(out_error, "`%s`: %s", path, strerror(errno));
+#endif
+}
+
+/* Git pack files and checkouts are read-only. Windows refuses to
+ * delete a read-only file, and a read-only directory refuses child
+ * deletion on POSIX, so clear that bit before removing. */
+static void clear_readonly(const char *path, bool is_dir) {
+#ifdef _WIN32
+    DWORD attrs = GetFileAttributesA(path);
+    if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_READONLY)) {
+        SetFileAttributesA(path, attrs & ~FILE_ATTRIBUTE_READONLY);
+    }
+    (void)is_dir;
+#else
+    chmod(path, is_dir ? 0700 : 0600);
+#endif
+}
+
+static bool remove_one(const char *path, bool is_dir, String *out_error) {
+    clear_readonly(path, is_dir);
+    if ((is_dir ? rmdir(path) : remove(path)) == 0) return true;
+    clear_readonly(path, is_dir);
+    if ((is_dir ? rmdir(path) : remove(path)) == 0) return true;
+    remove_error(out_error, path);
+    return false;
+}
+
+bool fs_remove_all_error(const char *path, String *out_error) {
     if (!path) return true;
 
     struct stat st;
     if (lstat(path, &st) != 0) return true;
 
     if (S_ISLNK(st.st_mode) || !S_ISDIR(st.st_mode)) {
-        return remove(path) == 0;
+        return remove_one(path, false, out_error);
     }
 
+    clear_readonly(path, true);
     DIR *dir = opendir(path);
-    if (!dir) return false;
+    if (!dir) {
+        remove_error(out_error, path);
+        return false;
+    }
 
     struct dirent *entry;
     bool success = true;
@@ -246,11 +297,12 @@ bool fs_remove_all(const char *path) {
         struct stat cst;
         if (lstat(child.data, &cst) == 0) {
             if (S_ISLNK(cst.st_mode) || !S_ISDIR(cst.st_mode)) {
-                if (remove(child.data) != 0) success = false;
+                if (!remove_one(child.data, false, out_error)) success = false;
             } else {
-                if (!fs_remove_all(child.data)) success = false;
+                if (!fs_remove_all_error(child.data, out_error)) success = false;
             }
-        } else {
+        } else if (errno != ENOENT) {
+            remove_error(out_error, child.data);
             success = false;
         }
 
@@ -258,9 +310,13 @@ bool fs_remove_all(const char *path) {
     }
 
     closedir(dir);
-    if (rmdir(path) != 0) success = false;
+    if (!remove_one(path, true, out_error)) success = false;
 
     return success;
+}
+
+bool fs_remove_all(const char *path) {
+    return fs_remove_all_error(path, NULL);
 }
 
 void fs_tree_stats(const char *path, size_t *out_files, uint64_t *out_bytes) {

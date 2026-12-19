@@ -14,13 +14,13 @@
 
 static void print_removed(size_t files, uint64_t bytes, const char *scope) {
     if (bytes >= 1024 * 1024) {
-        print_status("Removed", COLOR_BOLD_GREEN, "%zu files, %.1fMiB total%s", files,
+        print_status("Removed", COLOR_BOLD_GREEN, "%zu files, %.1f MiB total%s", files,
                      (double)bytes / (1024.0 * 1024.0), scope);
     } else if (bytes >= 1024) {
-        print_status("Removed", COLOR_BOLD_GREEN, "%zu files, %.1fKiB total%s", files,
+        print_status("Removed", COLOR_BOLD_GREEN, "%zu files, %.1f KiB total%s", files,
                      (double)bytes / 1024.0, scope);
     } else {
-        print_status("Removed", COLOR_BOLD_GREEN, "%zu files, %lluB total%s", files,
+        print_status("Removed", COLOR_BOLD_GREEN, "%zu files, %llu B total%s", files,
                      (unsigned long long)bytes, scope);
     }
 }
@@ -30,10 +30,18 @@ static bool remove_tree_report(const char *path, const char *scope) {
     uint64_t bytes = 0;
     if (fs_exists(path)) {
         fs_tree_stats(path, &files, &bytes);
-        if (!fs_remove_all(path) || fs_exists(path)) {
-            print_error("failed to remove `%s`", path);
+        String err = string_create(NULL);
+        bool removed = fs_remove_all_error(path, &err);
+        if (!removed || fs_exists(path)) {
+            if (err.len > 0) {
+                print_error("failed to remove %s", err.data);
+            } else {
+                print_error("failed to remove `%s`", path);
+            }
+            string_free(&err);
             return false;
         }
+        string_free(&err);
     }
     print_removed(files, bytes, scope);
     return true;
