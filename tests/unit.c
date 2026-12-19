@@ -302,21 +302,21 @@ static void test_self_update(void) {
     CHECK(strcmp(hex.data, "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3") == 0, "sha256 multi-block");
     string_free(&hex);
 
-    const char *json =
-        "[{\"tag_name\":\"v0.1.0-beta.3\",\"draft\":true,\"prerelease\":true},"
-        "{\"tag_name\":\"v0.1.0-beta.2\",\"draft\":false,\"prerelease\":true},"
-        "{\"tag_name\":\"v0.1.0\",\"draft\":false,\"prerelease\":false},"
-        "{\"tag_name\":\"v0.2.0-beta.1\",\"draft\":false,\"prerelease\":true}]";
+    const char *tags =
+        "aaaa\trefs/tags/v0.1.0-beta.2\n"
+        "bbbb\trefs/tags/v0.1.0\n"
+        "cccc\trefs/tags/v0.2.0-beta.1\n"
+        "dddd\trefs/tags/v0.2.0-beta.1^{}\n"
+        "eeee\trefs/tags/nightly\n";
     String tag = string_create(NULL);
-    CHECK(cast_self_select_release(json, "0.1.0-beta.1", &tag) &&
+    CHECK(cast_self_select_tag(tags, "0.1.0-beta.1", &tag) &&
               strcmp(tag.data, "v0.2.0-beta.1") == 0,
-          "self update beta channel takes newest prerelease");
-    CHECK(cast_self_select_release(json, "0.1.0", &tag) &&
+          "self update beta channel takes newest prerelease tag");
+    CHECK(cast_self_select_tag(tags, "0.1.0", &tag) &&
               strcmp(tag.data, "v0.1.0") == 0,
-          "self update stable channel skips prereleases");
-    CHECK(!cast_self_select_release("[]", "0.1.0-beta.1", &tag), "self update empty release list");
-    CHECK(!cast_self_select_release("[{\"tag_name\":\"nightly\",\"draft\":false,\"prerelease\":false}]",
-                                    "0.1.0-beta.1", &tag),
+          "self update stable channel skips prerelease tags");
+    CHECK(!cast_self_select_tag("", "0.1.0-beta.1", &tag), "self update empty tag list");
+    CHECK(!cast_self_select_tag("aaaa\trefs/tags/nightly\n", "0.1.0-beta.1", &tag),
           "self update unparseable tag skipped");
     string_free(&tag);
 }

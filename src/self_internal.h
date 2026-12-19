@@ -6,8 +6,9 @@
 
 /* Shared between self.c orchestration and the release download and
  * binary replacement modules split out of it. */
-bool cast_self_select_release(const char *json, const char *current_version, String *out_tag);
-bool cast_self_download(const char *url, const char *dst, bool github_api, String *out_error);
+bool cast_self_select_tag(const char *ls_remote, const char *current_version, String *out_tag);
+bool cast_self_list_tags(const char *repo_url, String *out_tags, String *out_error);
+bool cast_self_download(const char *url, const char *dst, String *out_error);
 void cast_self_join_url(const char *base, const char *child, String *out_url);
 bool cast_self_expected_checksum(const char *sums_path, const char *asset, String *out_hex);
 bool cast_self_extract(const char *archive, const char *dir, String *out_error);

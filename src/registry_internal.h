@@ -1,6 +1,7 @@
 #ifndef CAST_REGISTRY_INTERNAL_H
 #define CAST_REGISTRY_INTERNAL_H
 
+#include "process.h"
 #include "registry.h"
 
 /* Shared between registry.c (graph collection), the package and
@@ -21,6 +22,7 @@ typedef struct {
 } CastCollect;
 
 String cast_hash_hex(const char *text);
+bool cast_run_git(const Array *args, ProcessResult *out_result, String *out_error);
 
 int cast_version_compare(const char *a, const char *b);
 bool cast_version_parseable(const char *text);

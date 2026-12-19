@@ -67,29 +67,37 @@ bool cmd_self_update(bool check_only) {
 
     bool ok = false;
     String tag = string_create(NULL);
-    String api_url = string_create(NULL);
-    if (base) {
-        cast_self_join_url(base, "releases.json", &api_url);
-    } else {
-        string_append_fmt(&api_url, "https://api.github.com/repos/%s/releases?per_page=30", repo);
-    }
-
+    String tags = string_create(NULL);
     print_status("Checking", COLOR_BOLD_CYAN, "for updates");
-    String releases_path = string_create(NULL);
-    fs_path_join(tmp.data, "releases.json", &releases_path);
     err = string_create(NULL);
-    if (!cast_self_download(api_url.data, releases_path.data, base == NULL, &err)) {
-        print_error_string(&err);
-        goto done;
+    if (base) {
+        String tags_url = string_create(NULL);
+        cast_self_join_url(base, "tags.txt", &tags_url);
+        String tags_path = string_create(NULL);
+        fs_path_join(tmp.data, "tags.txt", &tags_path);
+        bool listed = cast_self_download(tags_url.data, tags_path.data, &err) &&
+                      fs_read_file(tags_path.data, &tags);
+        string_free(&tags_url);
+        string_free(&tags_path);
+        if (!listed) {
+            if (err.len == 0) string_append_str(&err, "could not read the release tag list");
+            print_error_string(&err);
+            string_free(&tags);
+            goto done;
+        }
+    } else {
+        String repo_url = string_create(NULL);
+        string_append_fmt(&repo_url, "https://github.com/%s.git", repo);
+        bool listed = cast_self_list_tags(repo_url.data, &tags, &err);
+        string_free(&repo_url);
+        if (!listed) {
+            print_error_string(&err);
+            string_free(&tags);
+            goto done;
+        }
     }
-    String json = string_create(NULL);
-    if (!fs_read_file(releases_path.data, &json)) {
-        print_error("could not read the release list");
-        string_free(&json);
-        goto done;
-    }
-    bool selected = cast_self_select_release(json.data, CAST_VERSION, &tag);
-    string_free(&json);
+    bool selected = cast_self_select_tag(tags.data, CAST_VERSION, &tag);
+    string_free(&tags);
     if (!selected) {
         print_error("no cast release found for this channel");
         goto done;
@@ -123,8 +131,8 @@ bool cmd_self_update(bool check_only) {
     String sums_path = string_create(NULL);
     fs_path_join(tmp.data, "SHA256SUMS.txt", &sums_path);
     string_clear(&err);
-    if (!cast_self_download(asset_url.data, archive_path.data, false, &err) ||
-        !cast_self_download(sums_url.data, sums_path.data, false, &err)) {
+    if (!cast_self_download(asset_url.data, archive_path.data, &err) ||
+        !cast_self_download(sums_url.data, sums_path.data, &err)) {
         print_error_string(&err);
         string_free(&asset_url);
         string_free(&sums_url);
@@ -195,8 +203,6 @@ bool cmd_self_update(bool check_only) {
 
 done:
     string_free(&err);
-    string_free(&releases_path);
-    string_free(&api_url);
     string_free(&tag);
     (void)fs_remove_all(tmp.data);
     string_free(&tmp);

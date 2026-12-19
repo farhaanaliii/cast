@@ -40,14 +40,14 @@ case "$(uname -s)" in
 esac
 self_sum="$(sha256_of "$work/selfbase/v0.1.0-beta.2/$self_asset")"
 putf "$work/selfbase/v0.1.0-beta.2/SHA256SUMS.txt" '%s  %s\n' "$self_sum" "$self_asset"
-putf "$work/selfbase/releases.json" '%s\n' '[{"tag_name":"v0.1.0-beta.3","draft":true,"prerelease":true},{"tag_name":"v0.1.0-beta.2","draft":false,"prerelease":true},{"tag_name":"v0.1.0-beta.1","draft":false,"prerelease":true}]'
+printf 'aaaa\trefs/tags/v0.1.0-beta.2\nbbbb\trefs/tags/v0.1.0-beta.1\ncccc\trefs/tags/nightly\n' > "$work/selfbase/tags.txt"
 self_base_url="$(file_url "$(winpath "$work/selfbase")")"
 cp "$cast_bin" "$work/selfbin/$self_exe"
 check_output_contains "self update --check reports available" "Available cast v0.1.0-beta.2" sh -c "CAST_SELF_UPDATE_BASE='$self_base_url' '$work/selfbin/$self_exe' self update --check"
 "$work/selfbin/$self_exe" --version | grep -q 'cast 0.1.0-beta.1'
 verdict "self update --check leaves binary alone" $?
 mkdir -p "$work/selfbad/v0.1.0-beta.2"
-cp "$work/selfbase/releases.json" "$work/selfbad/releases.json"
+cp "$work/selfbase/tags.txt" "$work/selfbad/tags.txt"
 cp "$work/selfbase/v0.1.0-beta.2/$self_asset" "$work/selfbad/v0.1.0-beta.2/$self_asset"
 putf "$work/selfbad/v0.1.0-beta.2/SHA256SUMS.txt" '%064d  %s\n' 0 "$self_asset"
 self_bad_url="$(file_url "$(winpath "$work/selfbad")")"
@@ -69,7 +69,7 @@ case "$(uname -s)" in
         verdict "self update renames running exe aside on Windows" $?
         ;;
 esac
-putf "$work/selfbase/releases.json" '%s\n' '[{"tag_name":"v0.1.0-beta.1","draft":false,"prerelease":true}]'
+printf 'bbbb\trefs/tags/v0.1.0-beta.1\n' > "$work/selfbase/tags.txt"
 check_output_contains "self update up to date" "cast is up to date" sh -c "CAST_SELF_UPDATE_BASE='$self_base_url' '$cast_bin' self update --check"
 
 # Ctrl+C during parallel compile: children die, partial objects are

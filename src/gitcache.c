@@ -113,7 +113,7 @@ static void set_git_env(void) {
 #endif
 }
 
-static bool run_git(const Array *args, ProcessResult *out_result, String *out_error) {
+bool cast_run_git(const Array *args, ProcessResult *out_result, String *out_error) {
     String git_path = string_create(NULL);
     if (!fs_which("git", &git_path)) {
         string_append_str(out_error, "git not found on PATH, Cast fetches git and registry dependencies with system git");
@@ -143,7 +143,7 @@ static void git_failure(String *out_error, const char *dep_name, const char *act
 static bool run_git_checked(Array *args, const char *dep_name, const char *action, const char *target,
                             const char *remove_path, String *out_error) {
     ProcessResult result;
-    bool ran = run_git(args, &result, out_error);
+    bool ran = cast_run_git(args, &result, out_error);
     string_array_free(args);
     if (!ran) return false;
     bool ok = result.exit_code == 0;
@@ -160,7 +160,7 @@ static bool git_is_repo(const char *path) {
     string_array_push_many(&args, "-C", path, "rev-parse", "--git-dir", NULL);
     ProcessResult result;
     String error = string_create(NULL);
-    bool ran = run_git(&args, &result, &error);
+    bool ran = cast_run_git(&args, &result, &error);
     string_array_free(&args);
     string_free(&error);
     if (!ran) return false;
@@ -202,7 +202,7 @@ static bool resolve_rev_in_bare(const char *bare_path, const char *spec, String 
     string_array_push_many(&args, "-C", bare_path, "rev-parse", "--verify", "--quiet", full_spec.data, NULL);
     ProcessResult result;
     String error = string_create(NULL);
-    bool ran = run_git(&args, &result, &error);
+    bool ran = cast_run_git(&args, &result, &error);
     string_array_free(&args);
     string_free(&full_spec);
     string_free(&error);
@@ -235,7 +235,7 @@ bool cast_list_tags(const char *bare_path, Array *out_tags) {
     string_array_push_many(&args, "-C", bare_path, "tag", "--list", NULL);
     ProcessResult result;
     String error = string_create(NULL);
-    bool ran = run_git(&args, &result, &error);
+    bool ran = cast_run_git(&args, &result, &error);
     string_array_free(&args);
     string_free(&error);
     if (!ran) {
@@ -293,7 +293,7 @@ bool cast_ensure_checkout(const char *dep_name, const char *display_version, con
             string_array_push_many(&checkout_args, "-C", out_path->data, "checkout", "--detach", "--force", "--quiet", rev, NULL);
             ProcessResult checkout_result;
             String checkout_error = string_create(NULL);
-            bool checkout_ran = run_git(&checkout_args, &checkout_result, &checkout_error);
+            bool checkout_ran = cast_run_git(&checkout_args, &checkout_result, &checkout_error);
             string_array_free(&checkout_args);
             string_free(&checkout_error);
             if (checkout_ran && checkout_result.exit_code == 0) {
@@ -350,7 +350,7 @@ bool cast_fetch_index(const char *dep_name, const char *registry_name, const cha
     for (size_t i = 0; i < 2; i++) {
         Array reset_args = string_array_create();
         string_array_push_many(&reset_args, "-C", index_path, "reset", "--hard", "--quiet", refs[i], NULL);
-        ran = run_git(&reset_args, &result, out_error);
+        ran = cast_run_git(&reset_args, &result, out_error);
         string_array_free(&reset_args);
         if (!ran) return false;
         bool ok = result.exit_code == 0;

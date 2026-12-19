@@ -10,63 +10,30 @@
 #include <windows.h>
 #endif
 
-/* Minimal GitHub releases JSON reader: find each "tag_name", then the
- * first "draft" and "prerelease" booleans after it, which GitHub
- * emits before the release body. Channel rule: a prerelease build
- * follows prereleases and stable, a stable build follows stable
- * only, so beta users land on v0.1.0 and never get pushed back onto */
-static bool json_bool_after(const char *from, const char *limit, const char *key, bool *out) {
-    String needle = string_create(NULL);
-    string_append_fmt(&needle, "\"%s\"", key);
-    const char *hit = strstr(from, needle.data);
-    string_free(&needle);
-    if (!hit || (limit && hit >= limit)) return false;
-    const char *colon = strchr(hit, ':');
-    if (!colon || (limit && colon >= limit)) return false;
-    colon++;
-    while (*colon == ' ' || *colon == '\t' || *colon == '\n' || *colon == '\r') colon++;
-    if (strncmp(colon, "true", 4) == 0) {
-        *out = true;
-        return true;
-    }
-    if (strncmp(colon, "false", 5) == 0) {
-        *out = false;
-        return true;
-    }
-    return false;
-}
-
-bool cast_self_select_release(const char *json, const char *current_version, String *out_tag) {
+/* Release discovery uses git ls-remote tags, never the GitHub API:
+ * unauthenticated API calls are rate limited per IP and self update
+ * broke with 403 on a shared address. Channel rule: a prerelease
+ * build follows prerelease and stable tags, a stable build follows
+ * stable tags only, so beta users land on v0.1.0 and never get
+ * pushed back onto a prerelease. A tag whose release assets are not
+ * published yet fails plainly at download. */
+bool cast_self_select_tag(const char *ls_remote, const char *current_version, String *out_tag) {
     string_clear(out_tag);
-    if (!json || !current_version) return false;
+    if (!ls_remote || !current_version) return false;
     bool prerelease_channel = strchr(current_version, '-') != NULL;
-    const char *cursor = json;
+    const char *cursor = ls_remote;
     while (true) {
-        const char *hit = strstr(cursor, "\"tag_name\"");
+        const char *hit = strstr(cursor, "refs/tags/");
         if (!hit) break;
-        const char *colon = strchr(hit, ':');
-        if (!colon) break;
-        const char *quote = strchr(colon, '"');
-        if (!quote) break;
-        const char *end = strchr(quote + 1, '"');
-        if (!end) break;
-        String tag = string_create(NULL);
-        for (const char *p = quote + 1; p < end; p++) string_append_char(&tag, *p);
-        const char *next = strstr(end, "\"tag_name\"");
-        bool draft = false;
-        bool prerelease = false;
-        bool have_draft = json_bool_after(end, next, "draft", &draft);
-        bool have_prerelease = json_bool_after(end, next, "prerelease", &prerelease);
+        const char *start = hit + strlen("refs/tags/");
+        const char *end = start;
+        while (*end && *end != '\n' && *end != '\r' && *end != ' ' && *end != '\t') end++;
         cursor = end;
-        if (!have_draft || !have_prerelease || draft) {
-            string_free(&tag);
-            continue;
-        }
-        if (prerelease && !prerelease_channel) {
-            string_free(&tag);
-            continue;
-        }
-        if (!cast_version_parseable(tag.data)) {
+        if (end - start >= 3 && strncmp(end - 3, "^{}", 3) == 0) continue;
+        String tag = string_create(NULL);
+        for (const char *p = start; p < end; p++) string_append_char(&tag, *p);
+        bool prerelease = strchr(tag.data, '-') != NULL;
+        if ((prerelease && !prerelease_channel) || !cast_version_parseable(tag.data)) {
             string_free(&tag);
             continue;
         }
@@ -77,6 +44,28 @@ bool cast_self_select_release(const char *json, const char *current_version, Str
         string_free(&tag);
     }
     return out_tag->len > 0;
+}
+
+bool cast_self_list_tags(const char *repo_url, String *out_tags, String *out_error) {
+    Array args = string_array_create();
+    string_array_push_many(&args, "ls-remote", "--tags", repo_url, NULL);
+    ProcessResult result;
+    bool ran = cast_run_git(&args, &result, out_error);
+    string_array_free(&args);
+    if (!ran) return false;
+    if (result.exit_code != 0) {
+        String detail = string_clone(&result.stderr_buf);
+        string_trim(&detail);
+        string_append_fmt(out_error, "could not list cast release tags from `%s`", repo_url);
+        if (detail.len > 0) string_append_fmt(out_error, ": %s", detail.data);
+        string_free(&detail);
+        process_result_free(&result);
+        return false;
+    }
+    string_clear(out_tags);
+    string_append_str(out_tags, result.stdout_buf.data);
+    process_result_free(&result);
+    return true;
 }
 
 static bool find_tool(const char *name, String *out_path) {
@@ -99,7 +88,7 @@ static bool find_tool(const char *name, String *out_path) {
     return fs_which(name, out_path);
 }
 
-bool cast_self_download(const char *url, const char *dst, bool github_api, String *out_error) {
+bool cast_self_download(const char *url, const char *dst, String *out_error) {
     String curl = string_create(NULL);
     if (!find_tool("curl", &curl)) {
         string_append_str(out_error, "curl not found on PATH, Cast self update downloads with system curl; install curl or rerun the installer");
@@ -108,10 +97,6 @@ bool cast_self_download(const char *url, const char *dst, bool github_api, Strin
     }
     Array args = string_array_create();
     string_array_push_many(&args, "-LsSf", "--retry", "2", "-A", "cast/" CAST_VERSION, NULL);
-    if (github_api) {
-        string_array_push(&args, "-H");
-        string_array_push(&args, "Accept: application/vnd.github+json");
-    }
     string_array_push_many(&args, "-o", dst, url, NULL);
     ProcessResult result = process_run(curl.data, &args);
     string_array_free(&args);
@@ -121,6 +106,9 @@ bool cast_self_download(const char *url, const char *dst, bool github_api, Strin
         string_trim(&detail);
         string_append_fmt(out_error, "download failed for `%s`", url);
         if (detail.len > 0) string_append_fmt(out_error, ": %s", detail.data);
+        if (strstr(detail.data, "403") != NULL) {
+            string_append_str(out_error, " (GitHub refused the download, rate limit or the release asset is not published yet; try again later or rerun the installer)");
+        }
         string_free(&detail);
         process_result_free(&result);
         return false;

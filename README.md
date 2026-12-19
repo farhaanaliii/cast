@@ -199,8 +199,10 @@ the package library and runs it.
 running binary belongs to: a beta build follows prereleases and the
 stable release after them, a stable build follows stable releases
 only. The archive is verified against the release `SHA256SUMS.txt`
-before anything is replaced, and `--check` only reports. It uses the
-system `curl` and `tar`, like the installers. `cast clean --cache`
+before anything is replaced, and `--check` only reports. Release
+tags are listed with `git ls-remote`, never the rate-limited GitHub
+API, and downloads use the system `curl` and `tar`, like the
+installers. `cast clean --cache`
 removes only the global dependency cache under `CAST_HOME` (default
 `~/.cast/cache`) and works outside a project; `cast clean --all`
 removes the project target directory and the cache.
