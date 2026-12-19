@@ -97,6 +97,15 @@ void string_array_free(Array *arr) {
     array_free_elements(arr, free);
 }
 
+const char *string_array_get(const Array *arr, size_t index) {
+    const char *item = index < arr->len ? (const char *)arr->items[index] : NULL;
+    if (!item) {
+        fprintf(stderr, "error: internal string array index out of bounds\n");
+        exit(1);
+    }
+    return item;
+}
+
 bool string_array_contains(const Array *arr, const char *str) {
     if (!arr->items || !str) return false;
     for (size_t i = 0; i < arr->len; i++) {

@@ -281,9 +281,10 @@ static bool compile_resources(const Builder *b, const char *deps_dir, Array *out
     Array resources = string_array_create();
     for (size_t i = 0; i < b->manifest->build.resources.len; i++) {
         String path = string_create(NULL);
-        fs_path_join(b->project_dir, (const char *)array_get(&b->manifest->build.resources, i), &path);
+        const char *resource = string_array_get(&b->manifest->build.resources, i);
+        fs_path_join(b->project_dir, resource, &path);
         if (!fs_is_file(path.data)) {
-            string_append_fmt(out_error, "resource file `%s` does not exist", (const char *)array_get(&b->manifest->build.resources, i));
+            string_append_fmt(out_error, "resource file `%s` does not exist", resource);
             string_free(&path);
             string_array_free(&resources);
             return false;
