@@ -207,37 +207,31 @@ A scaffolded manifest looks like this:
 [package]
 name = "my_app"
 version = "0.1.0"
-edition = "c++20"
 lang = "cpp"
-target_type = "bin" # "bin", "staticlib", or "dylib"
+edition = "c++20"
+target_type = "bin"
 
 [build]
 compiler = "auto"
-flags = [
-    "-Wall", "-Wextra", "-Wpedantic", "-Wshadow",
-    "-Wconversion", "-Wdouble-promotion", "-Wformat=2",
-    "-Wundef", "-Wuninitialized"
-]
+flags = ["-Wall", "-Wextra", "-Wpedantic", "-Wshadow", "-Wconversion", "-Wdouble-promotion", "-Wformat=2", "-Wundef", "-Wuninitialized"]
+cflags = []
 cxxflags = ["-Wold-style-cast"]
+ldflags = []
 include_dirs = ["include"]
 src_dir = "src"
 target_dir = "target"
-libs = ["m"]
-pkg_config = ["zlib"]
+libs = []
+pkg_config = []
 
 [profile.debug]
 opt_level = 0
 debug_info = true
-flags = ["-g", "-Og", "-D_GLIBCXX_DEBUG",
-         "-fno-omit-frame-pointer", "-fstack-protector-strong"]
+flags = ["-g", "-Og", "-D_GLIBCXX_DEBUG", "-fno-omit-frame-pointer", "-fstack-protector-strong"]
 
 [profile.release]
 opt_level = 3
 debug_info = false
 flags = ["-O3", "-DNDEBUG", "-fstack-protector-strong"]
-
-[dependencies]
-mylib = "../mylib"
 ```
 
 ### `[package]` - all keys required
@@ -248,7 +242,7 @@ mylib = "../mylib"
 | `version` | string | Package version. |
 | `lang` | string | `"c"` or `"cpp"`. |
 | `edition` | string | Language standard, must match `lang`. C: `c89` to `c23` and `gnu*` variants. C++: `c++98` to `c++26` and `gnu++*` variants. |
-| `target_type` | string | `"bin"`, `"staticlib"`, or `"dylib"`. |
+| `target_type` | string | `"bin"`, `"staticlib"`, or `"dylib"` (`"sharedlib"`, `"cdylib"`, and `"dll"` are accepted aliases for `"dylib"`). |
 
 ### `[build]` - all keys optional
 
@@ -686,13 +680,8 @@ Issues and pull requests are welcome on
 [CONTRIBUTING.md](CONTRIBUTING.md) for building, testing, and commit style, and
 [CHANGELOG.md](CHANGELOG.md) for what changed between versions.
 
-Cast's own test suite is black-box shell, uses no network, and reports explicit
-skips with a count when a tool such as `clang-format` is absent:
-
-```bash
-bash tests/smoke.sh ./build/cast
-bash tests/matrix.sh ./build/cast
-```
+Cast's own test suite is black-box shell and uses no network; the exact
+commands are in [CONTRIBUTING.md](CONTRIBUTING.md#testing).
 
 ## License
 

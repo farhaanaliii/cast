@@ -35,23 +35,29 @@ your built binary before opening a pull request:
 
 ```bash
 python3 scripts/check-build-flags.py
+pipx run --spec clang-format==18.1.8 clang-format --dry-run --Werror src/*.c src/*.h tests/unit.c tests/fuzz.c
 CAST_WERROR=1 bash tests/run-unit.sh
 bash tests/smoke.sh ./build/cast
 bash tests/matrix.sh ./build/cast
 ```
 
-The matrix covers every command and feature, including error paths. Tools that
+The matrix covers every command and feature, including error paths. It is
+split by area under `tests/matrix/` behind one runner, with shared check and
+fixture helpers in `tests/matrix/harness.sh`; add new checks to the matching
+area and reuse the helpers instead of copying fixture boilerplate. Tools that
 are absent, such as `clang-format`, report explicit skips with a count. A change
 that adds or alters behaviour needs a matrix check that proves it; a bug fix
 needs a check that fails without the fix.
 
 ## Code style
 
-- C17, four-space indentation, braces on the same line.
+- C17, four-space indentation, braces on the same line. The pinned
+  `clang-format` 18.1.8 with the repo `.clang-format` is the style authority
+  for `src/` and the C tests; CI checks it. Format files you touch with that
+  version, not a different one.
 - Self-documenting code, comments only where the logic is not obvious.
 - Strict contracts: invalid input fails plainly with a useful error. No silent
   defaults, no fallback chains, no swallowing errors into empty values.
-- Match the style of the file you are editing. Do not reformat unrelated code.
 - No build scripts for dependencies, and no new runtime dependencies without
   discussion first.
 
