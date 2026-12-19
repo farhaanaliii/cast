@@ -18,10 +18,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
     String cwd;
     Manifest manifest;
     String manifest_path;
-    if (!cast_cmd_load_cwd_manifest(&cwd, &manifest, &manifest_path)) {
-        cast_cmd_free_cwd_manifest(&cwd, NULL, &manifest_path);
-        return false;
-    }
+    if (!cast_cmd_load_cwd_manifest(&cwd, &manifest, &manifest_path)) return false;
 
     String tests_dir = string_create(NULL);
     fs_path_join(cwd.data, "tests", &tests_dir);
@@ -36,7 +33,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
     BuildResult build_res;
     ResolvedDependencies resolved;
     String err = string_create(NULL);
-    if (!cast_cmd_build_project(&manifest, cwd.data, release, verbose, jobs, offline, &build_res, &resolved)) {
+    if (!cast_cmd_build_project(&manifest, cwd.data, release, verbose, jobs, offline, false, &build_res, &resolved)) {
         cast_cmd_free_resolved_project(&resolved, &cwd, &manifest, &manifest_path);
         string_free(&tests_dir);
         string_free(&err);
@@ -137,6 +134,11 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
     }
     free(compile_jobs);
 
+    bool use_color = colors_use_color();
+    const char *green = use_color ? COLOR_BOLD_GREEN : "";
+    const char *red = use_color ? COLOR_BOLD_RED : "";
+    const char *reset = use_color ? COLOR_RESET : "";
+
     for (size_t i = 0; i < test_sources.len; i++) {
         if (!targets[i].compiled) continue;
 
@@ -165,20 +167,11 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
         print_status("Running", COLOR_BOLD_GREEN, "test `%s` (%s)", targets[i].name.data, rel_bin.data);
         int exit_code = process_spawn_interactive(rel_bin.data, NULL);
         string_free(&rel_bin);
-        bool use_color = colors_use_color();
         if (exit_code == 0) {
-            if (use_color) {
-                printf("test %s ... %sok%s\n", targets[i].name.data, COLOR_BOLD_GREEN, COLOR_RESET);
-            } else {
-                printf("test %s ... ok\n", targets[i].name.data);
-            }
+            printf("test %s ... %sok%s\n", targets[i].name.data, green, reset);
             passed++;
         } else {
-            if (use_color) {
-                printf("test %s ... %sFAILED%s\n", targets[i].name.data, COLOR_BOLD_RED, COLOR_RESET);
-            } else {
-                printf("test %s ... FAILED\n", targets[i].name.data);
-            }
+            printf("test %s ... %sFAILED%s\n", targets[i].name.data, red, reset);
             failed++;
         }
     }
@@ -191,19 +184,10 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
     free(targets);
 
     printf("\n");
-    bool use_color = colors_use_color();
     if (failed == 0) {
-        if (use_color) {
-            printf("test result: %sok%s. %zu passed; %zu failed\n", COLOR_BOLD_GREEN, COLOR_RESET, passed, failed);
-        } else {
-            printf("test result: ok. %zu passed; %zu failed\n", passed, failed);
-        }
+        printf("test result: %sok%s. %zu passed; %zu failed\n", green, reset, passed, failed);
     } else {
-        if (use_color) {
-            printf("test result: %sFAILED%s. %zu passed; %zu failed\n", COLOR_BOLD_RED, COLOR_RESET, passed, failed);
-        } else {
-            printf("test result: FAILED. %zu passed; %zu failed\n", passed, failed);
-        }
+        printf("test result: %sFAILED%s. %zu passed; %zu failed\n", red, reset, passed, failed);
     }
 
     compiler_free(&compiler);

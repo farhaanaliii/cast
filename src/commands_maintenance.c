@@ -72,43 +72,39 @@ static bool clean_project(void) {
  * works outside a project. */
 static bool clean_cache(void) {
     String home = string_create(NULL);
+    String cache_dir = string_create(NULL);
+    String lock_path = string_create(NULL);
     String err = string_create(NULL);
+    FsLock lock;
+    bool locked = false;
+    bool ok = false;
+
     if (!cast_cache_home(&home, &err)) {
         print_error_string(&err);
-        string_free(&err);
-        string_free(&home);
-        return false;
+        goto cleanup;
     }
-    string_free(&err);
-    String cache_dir = string_create(NULL);
     fs_path_join(home.data, "cache", &cache_dir);
     String base = string_create(NULL);
     fs_path_basename(cache_dir.data, &base);
-    if (!string_equals(&base, "cache") || cache_dir.len <= 6) {
-        print_error("refusing to remove unsafe cache path `%s`", cache_dir.data);
-        string_free(&base);
-        string_free(&cache_dir);
-        string_free(&home);
-        return false;
-    }
+    bool unsafe = !string_equals(&base, "cache") || cache_dir.len <= 6;
     string_free(&base);
+    if (unsafe) {
+        print_error("refusing to remove unsafe cache path `%s`", cache_dir.data);
+        goto cleanup;
+    }
 
-    String lock_path = string_create(NULL);
     fs_path_join(home.data, "cache.lock", &lock_path);
-    FsLock lock;
-    err = string_create(NULL);
     if (!fs_lock_acquire(lock_path.data, &lock, &err)) {
         print_error_string(&err);
-        string_free(&err);
-        string_free(&lock_path);
-        string_free(&cache_dir);
-        string_free(&home);
-        return false;
+        goto cleanup;
     }
+    locked = true;
+    ok = remove_tree_report(cache_dir.data, " from cache");
+
+cleanup:
+    if (locked) fs_lock_release(&lock);
     string_free(&err);
     string_free(&lock_path);
-    bool ok = remove_tree_report(cache_dir.data, " from cache");
-    fs_lock_release(&lock);
     string_free(&cache_dir);
     string_free(&home);
     return ok;
@@ -141,10 +137,7 @@ bool cmd_fmt(bool check_only) {
     String cwd;
     Manifest manifest;
     String manifest_path;
-    if (!cast_cmd_load_cwd_manifest(&cwd, &manifest, &manifest_path)) {
-        cast_cmd_free_cwd_manifest(&cwd, NULL, &manifest_path);
-        return false;
-    }
+    if (!cast_cmd_load_cwd_manifest(&cwd, &manifest, &manifest_path)) return false;
 
     String clang_fmt = string_create(NULL);
     if (!fs_which("clang-format", &clang_fmt)) {
@@ -222,14 +215,18 @@ static void print_json_string_array(const char *name, const Array *values, bool 
     printf("  ]%s\n", trailing_comma ? "," : "");
 }
 
+static void print_info_list(const char *label, const Array *values) {
+    printf("%s (%zu):\n", label, values->len);
+    for (size_t i = 0; i < values->len; i++) {
+        printf("  - %s\n", string_array_get(values, i));
+    }
+}
+
 bool cmd_info(bool json) {
     String cwd;
     Manifest manifest;
     String manifest_path;
-    if (!cast_cmd_load_cwd_manifest(&cwd, &manifest, &manifest_path)) {
-        cast_cmd_free_cwd_manifest(&cwd, NULL, &manifest_path);
-        return false;
-    }
+    if (!cast_cmd_load_cwd_manifest(&cwd, &manifest, &manifest_path)) return false;
 
     Compiler compiler;
     String err = string_create(NULL);
@@ -312,14 +309,8 @@ bool cmd_info(bool json) {
         printf("Target Type:  %s\n", manifest.package.target_type.data);
         printf("Compiler:     %s (%s)\n", compiler.path.data, compiler_type);
         printf("Source Dir:   %s\n", src_dir.data);
-        printf("Sources (%zu):\n", source_files.len);
-        for (size_t i = 0; i < source_files.len; i++) {
-            printf("  - %s\n", string_array_get(&source_files, i));
-        }
-        printf("Headers (%zu):\n", header_files.len);
-        for (size_t i = 0; i < header_files.len; i++) {
-            printf("  - %s\n", string_array_get(&header_files, i));
-        }
+        print_info_list("Sources", &source_files);
+        print_info_list("Headers", &header_files);
         printf("Dependencies (%zu):\n", manifest.dependencies.len);
         for (size_t i = 0; i < manifest.dependencies.len; i++) {
             const Dependency *dependency = (const Dependency *)array_get(&manifest.dependencies, i);
@@ -332,10 +323,7 @@ bool cmd_info(bool json) {
                 printf("  - %s = version \"%s\" registry \"%s\"\n", dependency->name.data, dependency->version.data, dependency->registry.data);
             }
         }
-        printf("pkg-config (%zu):\n", manifest.build.pkg_config.len);
-        for (size_t i = 0; i < manifest.build.pkg_config.len; i++) {
-            printf("  - %s\n", string_array_get(&manifest.build.pkg_config, i));
-        }
+        print_info_list("pkg-config", &manifest.build.pkg_config);
     }
 
     compiler_free(&compiler);
