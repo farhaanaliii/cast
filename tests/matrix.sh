@@ -1391,18 +1391,71 @@ case "$(uname -s)" in
         # an encoded command would need iconv to build UTF-16LE
         # base64, and MSYS2 CI images do not ship iconv. The UTF-8
         # BOM makes Windows PowerShell read the script as UTF-8.
+        #
+        # PowerShell itself is not longPathAware, so starting
+        # cast.exe from the plain long directory fails with
+        # "The directory name is invalid" on runners where the
+        # LongPathsEnabled policy is off, before Cast runs. The
+        # extended-length \\?\ form of the same directory bypasses
+        # MAX_PATH for the working directory, so probe with that
+        # first, then the plain form, and only skip when both are
+        # refused by policy. The probe creates nothing, so the
+        # init below runs exactly once, in whichever form worked.
         win_long_dir="$(cygpath -w "$long_dir" | sed "s/'/''/g")"
+        case "$win_long_dir" in
+            \\\\*) win_long_ext="\\\\?\\UNC\\${win_long_dir#\\\\}" ;;
+            *) win_long_ext="\\\\?\\$win_long_dir" ;;
+        esac
         win_cast_bin="$(cygpath -w "$cast_bin" | sed "s/'/''/g")"
+        long_ps_mode=ext
         long_ps() {
-            printf '\357\273\277$ErrorActionPreference = %s; Set-Location -LiteralPath %s; & %s %s; exit $LASTEXITCODE\n' \
-                "'Stop'" "'$win_long_dir'" "'$win_cast_bin'" "$1" >"$work/long-path.ps1"
+            case "$long_ps_mode" in
+                ext) ps_dir="$win_long_ext" ;;
+                *) ps_dir="$win_long_dir" ;;
+            esac
+            # SetCurrentDirectory sets the Win32 working directory
+            # directly; the PowerShell file-system provider does
+            # not accept extended-length paths reliably.
+            printf '\357\273\277$ErrorActionPreference = %s; [System.IO.Directory]::SetCurrentDirectory(%s); & %s %s; exit $LASTEXITCODE\n' \
+                "'Stop'" "'$ps_dir'" "'$win_cast_bin'" "$1" >"$work/long-path.ps1"
             powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass \
                 -File "$(cygpath -w "$work/long-path.ps1")"
         }
-        if long_ps "init --c" >"$log" 2>&1; then
-            pass "long path init"
-            check_output_contains "long path runs" "Hello, World!" long_ps "run"
-        elif grep -qiE "too long|long path" "$log"; then
+        long_blocked=0
+        if long_ps "--version" >"$log" 2>&1; then
+            long_ps_mode=ext
+        elif grep -qiE "too long|long path|directory name is invalid" "$log"; then
+            cp "$log" "$work/long-path-ext.log"
+            long_ps_mode=plain
+            if long_ps "--version" >"$log" 2>&1; then
+                long_ps_mode=plain
+            elif grep -qiE "too long|long path|directory name is invalid" "$log"; then
+                long_blocked=1
+            else
+                cat "$work/long-path-ext.log" >>"$log"
+                long_blocked=2
+            fi
+        else
+            long_blocked=2
+        fi
+        if [ "$long_blocked" -eq 0 ]; then
+            if long_ps "init --c" >"$log" 2>&1; then
+                pass "long path init"
+                if long_ps "run" >"$log" 2>&1 && grep -q "Hello, World!" "$log"; then
+                    pass "long path runs"
+                elif grep -qiE "too long|long path|directory name is invalid" "$log"; then
+                    skip "long path runs" "runner policy blocks long working directories"
+                else
+                    fail "long path runs"
+                fi
+            elif grep -qiE "too long|long path|directory name is invalid" "$log"; then
+                skip "long path init" "runner policy blocks long working directories"
+                skip "long path runs" "runner policy blocks long working directories"
+            else
+                fail "long path init"
+                fail "long path runs"
+            fi
+        elif [ "$long_blocked" -eq 1 ]; then
             skip "long path init" "runner policy blocks long working directories"
             skip "long path runs" "runner policy blocks long working directories"
         else
