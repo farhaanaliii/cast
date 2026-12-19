@@ -1,6 +1,6 @@
 #include "commands.h"
 #include "self.h"
-#include "version.h"
+#include "main_internal.h"
 #include "colors.h"
 #include "array.h"
 #include "process.h"
@@ -9,186 +9,12 @@
 #include <stdlib.h>
 #include <ctype.h>
 
-#ifndef CAST_BUILD_COMMIT
-#define CAST_BUILD_COMMIT "unknown"
-#endif
-
-static const char *build_host(void) {
-#if defined(_WIN32) && defined(__x86_64__) && defined(__MINGW32__)
-    return "x86_64-pc-windows-gnu";
-#elif defined(_WIN32) && defined(__aarch64__) && defined(__MINGW32__)
-    return "aarch64-pc-windows-gnu";
-#elif defined(_WIN32) && defined(_M_X64)
-    return "x86_64-pc-windows-msvc";
-#elif defined(_WIN32) && defined(_M_ARM64)
-    return "aarch64-pc-windows-msvc";
-#elif defined(__APPLE__) && defined(__x86_64__)
-    return "x86_64-apple-darwin";
-#elif defined(__APPLE__) && defined(__aarch64__)
-    return "aarch64-apple-darwin";
-#elif defined(__linux__) && defined(__x86_64__)
-    return "x86_64-unknown-linux-gnu";
-#elif defined(__linux__) && defined(__aarch64__)
-    return "aarch64-unknown-linux-gnu";
-#elif defined(__linux__) && defined(__i386__)
-    return "i686-unknown-linux-gnu";
-#elif defined(__linux__) && defined(__arm__)
-    return "arm-unknown-linux-gnueabihf";
-#else
-    return "unknown";
-#endif
-}
-
-static void print_version(void) {
-    printf("cast %s\n", CAST_VERSION);
-    printf("commit: %s\n", CAST_BUILD_COMMIT);
-    printf("host: %s\n", build_host());
-#ifdef NDEBUG
-    printf("profile: release\n");
-#else
-    printf("profile: debug\n");
-#endif
-}
-
-static void print_main_help(void) {
-    printf("Cast is a build tool for C and C++ projects. It automates compiler toolchain detection, manifest configuration via `Cast.toml`, incremental compilation tracking source and header modifications, test runner execution, syntax validation, and code formatting.\n\n");
-    print_help_usage("cast [OPTIONS] <COMMAND>");
-    print_help_heading("Commands:");
-    printf("  new    Create a new C or C++ project directory\n");
-    printf("  init   Create a new C or C++ project in the current working directory\n");
-    printf("  build  Compile the C/C++ project package\n");
-    printf("  run    Build and execute the binary target\n");
-    printf("  test   Discover, build, and execute unit tests under `tests/`\n");
-    printf("  check  Check project code for compilation and syntax errors without linking\n");
-    printf("  update Update git and registry dependencies in Cast.lock\n");
-    printf("  clean  Remove target build directory, or the global cache with --cache\n");
-    printf("  self   Manage the cast binary itself\n");
-    printf("  fmt    Format source code files using `clang-format`\n");
-    printf("  info   Inspect project package metadata and toolchain configuration\n");
-    printf("  help   Print this message or the help of the given subcommand\n\n");
-    print_help_heading("Options:");
-    printf("  -v, --verbose  Use verbose output\n");
-    printf("  -h, --help     Print help\n");
-    printf("  -V, --version  Print version\n");
-}
-
 static bool is_command(const char *cmd) {
     const char *commands[] = { "new", "init", "build", "run", "test", "check", "update", "clean", "fmt", "info", "self", "help" };
     for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
         if (strcmp(cmd, commands[i]) == 0) return true;
     }
     return false;
-}
-
-static void print_command_help(const char *cmd) {
-    if (strcmp(cmd, "new") == 0) {
-        printf("Create a new C or C++ project directory.\n\n");
-        print_help_usage("cast new [OPTIONS] <PATH>");
-        print_help_heading("Arguments:");
-        printf("  <PATH>  Directory to create the project in\n\n");
-        print_help_heading("Options:");
-        printf("      --c       Create a C project\n");
-        printf("      --cpp     Create a C++ project (default)\n");
-        printf("      --cxx     Alias for --cpp\n");
-        printf("      --lib     Create a static library project\n");
-        printf("      --dylib   Create a dynamic library project\n");
-        printf("      --shared  Alias for --dylib\n");
-        printf("  -v, --verbose Use verbose output\n");
-        printf("  -h, --help    Print help\n");
-    } else if (strcmp(cmd, "init") == 0) {
-        printf("Create a new C or C++ project in the current working directory.\n\n");
-        print_help_usage("cast init [OPTIONS]");
-        print_help_heading("Options:");
-        printf("      --c       Create a C project\n");
-        printf("      --cpp     Create a C++ project (default)\n");
-        printf("      --cxx     Alias for --cpp\n");
-        printf("      --lib     Create a static library project\n");
-        printf("      --dylib   Create a dynamic library project\n");
-        printf("      --shared  Alias for --dylib\n");
-        printf("  -v, --verbose Use verbose output\n");
-        printf("  -h, --help    Print help\n");
-    } else if (strcmp(cmd, "build") == 0) {
-        printf("Compile the C/C++ project package.\n\n");
-        print_help_usage("cast build [OPTIONS]");
-        print_help_heading("Options:");
-        printf("  -r, --release Build in release mode\n");
-        printf("  -j, --jobs <N> Compile with N parallel jobs (default: CPU count)\n");
-        printf("      --offline Use only the dependency cache, no fetching\n");
-        printf("  -v, --verbose Use verbose output\n");
-        printf("  -h, --help    Print help\n");
-    } else if (strcmp(cmd, "run") == 0) {
-        printf("Build and execute the binary target.\n\n");
-        print_help_usage("cast run [OPTIONS] [-- <ARGS>...]");
-        print_help_heading("Arguments:");
-        printf("  <ARGS>...  Arguments passed to the program, after `--`\n\n");
-        print_help_heading("Options:");
-        printf("  -r, --release Build in release mode\n");
-        printf("  -j, --jobs <N> Compile with N parallel jobs (default: CPU count)\n");
-        printf("      --offline Use only the dependency cache, no fetching\n");
-        printf("  -v, --verbose Use verbose output\n");
-        printf("  -h, --help    Print help\n");
-    } else if (strcmp(cmd, "test") == 0) {
-        printf("Discover, build, and execute unit tests under `tests/`.\n\n");
-        print_help_usage("cast test [OPTIONS]");
-        print_help_heading("Options:");
-        printf("  -r, --release Build in release mode\n");
-        printf("  -j, --jobs <N> Compile with N parallel jobs (default: CPU count)\n");
-        printf("      --offline Use only the dependency cache, no fetching\n");
-        printf("  -v, --verbose Use verbose output\n");
-        printf("  -h, --help    Print help\n");
-    } else if (strcmp(cmd, "check") == 0) {
-        printf("Check project code for compilation and syntax errors without linking.\n\n");
-        print_help_usage("cast check [OPTIONS]");
-        print_help_heading("Options:");
-        printf("  -r, --release Check in release mode\n");
-        printf("  -j, --jobs <N> Check with N parallel jobs (default: CPU count)\n");
-        printf("      --offline Use only the dependency cache, no fetching\n");
-        printf("  -v, --verbose Use verbose output\n");
-        printf("  -h, --help    Print help\n");
-    } else if (strcmp(cmd, "update") == 0) {
-        printf("Update git and registry dependencies in Cast.lock.\n\n");
-        print_help_usage("cast update [OPTIONS] [NAME]");
-        print_help_heading("Arguments:");
-        printf("  [NAME]  Update only this dependency\n\n");
-        print_help_heading("Options:");
-        printf("      --offline Use only the dependency cache, no fetching\n");
-        printf("  -v, --verbose Use verbose output\n");
-        printf("  -h, --help    Print help\n");
-    } else if (strcmp(cmd, "clean") == 0) {
-        printf("Remove the target build directory, the global dependency cache, or both.\n\n");
-        print_help_usage("cast clean [OPTIONS]");
-        print_help_heading("Options:");
-        printf("      --cache   Remove only the global dependency cache (CAST_HOME/cache)\n");
-        printf("      --all     Remove the target build directory and the global cache\n");
-        printf("  -v, --verbose Use verbose output\n");
-        printf("  -h, --help    Print help\n");
-    } else if (strcmp(cmd, "fmt") == 0) {
-        printf("Format source code files using `clang-format`.\n\n");
-        print_help_usage("cast fmt [OPTIONS]");
-        print_help_heading("Options:");
-        printf("      --check   Check formatting without changing files\n");
-        printf("  -v, --verbose Use verbose output\n");
-        printf("  -h, --help    Print help\n");
-    } else if (strcmp(cmd, "info") == 0) {
-        printf("Inspect project package metadata and toolchain configuration.\n\n");
-        print_help_usage("cast info [OPTIONS]");
-        print_help_heading("Options:");
-        printf("      --json    Print machine-readable JSON\n");
-        printf("  -v, --verbose Use verbose output\n");
-        printf("  -h, --help    Print help\n");
-    } else if (strcmp(cmd, "self") == 0) {
-        printf("Manage the cast binary itself.\n\n");
-        print_help_usage("cast self update [OPTIONS]");
-        print_help_heading("Commands:");
-        printf("  update  Update cast to the newest release on its channel\n\n");
-        print_help_heading("Options:");
-        printf("      --check   Only report whether an update is available\n");
-        printf("  -v, --verbose Use verbose output\n");
-        printf("  -h, --help    Print help\n");
-    } else if (strcmp(cmd, "help") == 0) {
-        printf("Print help for Cast or for one subcommand.\n\n");
-        print_help_usage("cast help [COMMAND]");
-    }
 }
 
 static int error_unexpected(const char *cmd, const char *arg) {
@@ -217,7 +43,7 @@ static int parse_scaffold_options(const char *cmd, int argc, char **argv, int st
     for (int i = start; i < argc; i++) {
         const char *arg = argv[i];
         if (is_help_flag(arg)) {
-            print_command_help(cmd);
+            cast_print_command_help(cmd);
             return -1;
         } else if (is_verbose_flag(arg)) {
             continue;
@@ -297,7 +123,7 @@ static int parse_build_options(const char *cmd, int argc, char **argv, int start
     for (int i = start; i < argc; i++) {
         const char *arg = argv[i];
         if (is_help_flag(arg)) {
-            print_command_help(cmd);
+            cast_print_command_help(cmd);
             return -1;
         } else if (strcmp(arg, "-r") == 0 || strcmp(arg, "--release") == 0) {
             options->release = true;
@@ -316,7 +142,7 @@ static int parse_build_options(const char *cmd, int argc, char **argv, int start
 
 static int cast_main(int argc, char **argv) {
     if (argc < 2) {
-        print_main_help();
+        cast_print_main_help();
         return 1;
     }
 
@@ -328,10 +154,10 @@ static int cast_main(int argc, char **argv) {
         if (is_verbose_flag(arg)) {
             verbose = true;
         } else if (is_help_flag(arg)) {
-            print_main_help();
+            cast_print_main_help();
             return 0;
         } else if (strcmp(arg, "-V") == 0 || strcmp(arg, "--version") == 0) {
-            print_version();
+            cast_print_version();
             return 0;
         } else if (arg[0] == '-') {
             print_error("unexpected argument `%s`", arg);
@@ -345,7 +171,7 @@ static int cast_main(int argc, char **argv) {
     }
 
     if (cmd_index == -1) {
-        print_main_help();
+        cast_print_main_help();
         return 1;
     }
 
@@ -361,7 +187,7 @@ static int cast_main(int argc, char **argv) {
 
     if (strcmp(cmd, "help") == 0) {
         if (args_start == argc) {
-            print_main_help();
+            cast_print_main_help();
             return 0;
         }
         if (argc - args_start > 1) {
@@ -372,7 +198,7 @@ static int cast_main(int argc, char **argv) {
             print_help_hint("try `cast --help` for more information");
             return 1;
         }
-        print_command_help(argv[args_start]);
+        cast_print_command_help(argv[args_start]);
         return 0;
     }
 
@@ -416,7 +242,7 @@ static int cast_main(int argc, char **argv) {
             } else if (strcmp(arg, "--") == 0) {
                 after_separator = true;
             } else if (is_help_flag(arg)) {
-                print_command_help(cmd);
+                cast_print_command_help(cmd);
                 string_array_free(&trailing_args);
                 return 0;
             } else if (strcmp(arg, "-r") == 0 || strcmp(arg, "--release") == 0) {
@@ -451,7 +277,7 @@ static int cast_main(int argc, char **argv) {
         for (int i = args_start; i < argc; i++) {
             const char *arg = argv[i];
             if (is_help_flag(arg)) {
-                print_command_help(cmd);
+                cast_print_command_help(cmd);
                 return 0;
             } else if (strcmp(arg, "--offline") == 0) {
                 offline = true;
@@ -471,7 +297,7 @@ static int cast_main(int argc, char **argv) {
         bool all = false;
         for (int i = args_start; i < argc; i++) {
             if (is_help_flag(argv[i])) {
-                print_command_help(cmd);
+                cast_print_command_help(cmd);
                 return 0;
             } else if (strcmp(argv[i], "--cache") == 0) {
                 cache_only = true;
@@ -498,7 +324,7 @@ static int cast_main(int argc, char **argv) {
             return 1;
         }
         if (is_help_flag(argv[args_start])) {
-            print_command_help(cmd);
+            cast_print_command_help(cmd);
             return 0;
         }
         if (strcmp(argv[args_start], "update") != 0) {
@@ -510,7 +336,7 @@ static int cast_main(int argc, char **argv) {
         bool check_only = false;
         for (int i = args_start + 1; i < argc; i++) {
             if (is_help_flag(argv[i])) {
-                print_command_help(cmd);
+                cast_print_command_help(cmd);
                 return 0;
             } else if (strcmp(argv[i], "--check") == 0) {
                 check_only = true;
@@ -528,7 +354,7 @@ static int cast_main(int argc, char **argv) {
         bool check_only = false;
         for (int i = args_start; i < argc; i++) {
             if (is_help_flag(argv[i])) {
-                print_command_help(cmd);
+                cast_print_command_help(cmd);
                 return 0;
             } else if (strcmp(argv[i], "--check") == 0) {
                 check_only = true;
@@ -543,7 +369,7 @@ static int cast_main(int argc, char **argv) {
         bool json = false;
         for (int i = args_start; i < argc; i++) {
             if (is_help_flag(argv[i])) {
-                print_command_help(cmd);
+                cast_print_command_help(cmd);
                 return 0;
             } else if (strcmp(argv[i], "--json") == 0) {
                 json = true;
