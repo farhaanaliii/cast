@@ -32,6 +32,7 @@ bool string_equals(const String *str, const char *other);
 bool string_ends_with(const String *str, const char *suffix);
 String string_clone(const String *str);
 void string_trim(String *str);
+void string_to_lower(String *str);
 void string_replace_char(String *str, char old_ch, char new_ch);
 
 #endif

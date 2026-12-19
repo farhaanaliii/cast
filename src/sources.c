@@ -9,9 +9,7 @@ static const char *source_exts[] = { "cpp", "cxx", "cc", "c", "c++" };
 static bool has_source_extension(const char *path) {
     String ext = string_create(NULL);
     fs_path_extension(path, &ext);
-    for (size_t i = 0; i < ext.len; i++) {
-        ext.data[i] = (char)tolower((unsigned char)ext.data[i]);
-    }
+    string_to_lower(&ext);
     bool known = false;
     for (size_t i = 0; i < sizeof(source_exts) / sizeof(source_exts[0]); i++) {
         if (strcmp(ext.data, source_exts[i]) == 0) known = true;
@@ -91,17 +89,11 @@ static bool resolve_exact(const Manifest *manifest, const char *project_dir, boo
             return false;
         }
         if (is_generated) {
-            String generated_dir = string_create(NULL);
-            fs_path_join(project_dir, manifest->build.target_dir.data, &generated_dir);
-            String profile_dir = string_create(NULL);
-            fs_path_join(generated_dir.data, release ? "release" : "debug", &profile_dir);
             String generated_root = string_create(NULL);
-            fs_path_join(profile_dir.data, "generated", &generated_root);
+            fs_path_generated_dir(project_dir, manifest->build.target_dir.data, release, &generated_root);
             string_free(&full);
             full = string_create(NULL);
             fs_path_join(generated_root.data, rel, &full);
-            string_free(&generated_dir);
-            string_free(&profile_dir);
             string_free(&generated_root);
         } else if (!fs_is_file(full.data)) {
             string_append_fmt(out_error, "source file `%s` listed in [build] `sources` does not exist", rel);

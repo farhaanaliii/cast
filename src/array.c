@@ -1,4 +1,5 @@
 #include "array.h"
+#include "str.h"
 #include "colors.h"
 #include <stdlib.h>
 #include <string.h>
@@ -107,6 +108,17 @@ void string_array_append_unique(Array *dst, const char *str) {
 void string_array_merge_unique(Array *dst, const Array *src) {
     for (size_t i = 0; i < src->len; i++) {
         string_array_append_unique(dst, (const char *)array_get(src, i));
+    }
+}
+
+void string_array_push_lib(Array *dst, const char *lib) {
+    if (lib[0] == '-') {
+        string_array_push(dst, lib);
+    } else {
+        String flag = string_create(NULL);
+        string_append_fmt(&flag, "-l%s", lib);
+        string_array_push(dst, flag.data);
+        string_free(&flag);
     }
 }
 

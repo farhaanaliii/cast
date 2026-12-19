@@ -96,9 +96,7 @@ void compiler_free(Compiler *compiler) {
 static bool is_msvc_name(const char *name) {
     String base = string_create(NULL);
     fs_path_basename(name, &base);
-    for (size_t i = 0; i < base.len; i++) {
-        base.data[i] = (char)tolower((unsigned char)base.data[i]);
-    }
+    string_to_lower(&base);
     bool msvc = strcmp(base.data, "cl") == 0 || strcmp(base.data, "cl.exe") == 0 ||
                 strcmp(base.data, "clang-cl") == 0 || strcmp(base.data, "clang-cl.exe") == 0;
     string_free(&base);
@@ -156,9 +154,7 @@ bool compiler_discover(const Manifest *manifest, Compiler *out_compiler, String 
     out_compiler->prefix_args = string_array_create();
     out_compiler->is_cpp = false;
     String lang_lower = string_clone(&manifest->package.lang);
-    for (size_t i = 0; i < lang_lower.len; i++) {
-        lang_lower.data[i] = (char)tolower((unsigned char)lang_lower.data[i]);
-    }
+    string_to_lower(&lang_lower);
     bool is_cpp = !string_equals(&lang_lower, "c");
     string_free(&lang_lower);
 
@@ -293,15 +289,9 @@ static void apply_common_flags(Array *args, const Compiler *compiler, const Mani
     }
 
     if (manifest->build.generate_file.len > 0) {
-        String generated_dir = string_create(NULL);
-        fs_path_join(project_dir, manifest->build.target_dir.data, &generated_dir);
-        String profile_dir = string_create(NULL);
-        fs_path_join(generated_dir.data, release ? "release" : "debug", &profile_dir);
         String include_dir = string_create(NULL);
-        fs_path_join(profile_dir.data, "generated", &include_dir);
+        fs_path_generated_dir(project_dir, manifest->build.target_dir.data, release, &include_dir);
         cast_compiler_push_prefixed_path_arg(args, "-I", include_dir.data);
-        string_free(&generated_dir);
-        string_free(&profile_dir);
         string_free(&include_dir);
     }
 

@@ -23,6 +23,8 @@ void string_array_push(Array *arr, const char *str);
 void string_array_append_all(Array *dst, const Array *src);
 void string_array_append_unique(Array *dst, const char *str);
 void string_array_merge_unique(Array *dst, const Array *src);
+/* Push a manifest lib entry: "-lfoo" as-is, "foo" as "-lfoo". */
+void string_array_push_lib(Array *dst, const char *lib);
 void string_array_pop(Array *arr);
 void string_array_free(Array *arr);
 bool string_array_contains(const Array *arr, const char *str);

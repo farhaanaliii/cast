@@ -25,15 +25,7 @@ static void append_link_args(Array *args, const Manifest *manifest, const char *
     }
 
     for (size_t i = 0; i < manifest->build.libs.len; i++) {
-        const char *lib = (const char *)array_get(&manifest->build.libs, i);
-        if (lib[0] == '-') {
-            string_array_push(args, lib);
-        } else {
-            String lib_flag = string_create(NULL);
-            string_append_fmt(&lib_flag, "-l%s", lib);
-            string_array_push(args, lib_flag.data);
-            string_free(&lib_flag);
-        }
+        string_array_push_lib(args, (const char *)array_get(&manifest->build.libs, i));
     }
 
     if (extra_link_args) {

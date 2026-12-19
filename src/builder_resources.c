@@ -42,12 +42,8 @@ static void parent_dir_or(const char *path, const char *fallback, String *out_pa
  * Lines are opaque; the generated directory is on the include path. */
 bool cast_builder_write_generated(const Builder *b, String *out_error) {
     if (b->manifest->build.generate_file.len == 0) return true;
-    String dir = string_create(NULL);
-    fs_path_join(b->project_dir, b->manifest->build.target_dir.data, &dir);
-    String profile_dir = string_create(NULL);
-    fs_path_join(dir.data, b->release ? "release" : "debug", &profile_dir);
     String generated_dir = string_create(NULL);
-    fs_path_join(profile_dir.data, "generated", &generated_dir);
+    fs_path_generated_dir(b->project_dir, b->manifest->build.target_dir.data, b->release, &generated_dir);
     String path = string_create(NULL);
     fs_path_join(generated_dir.data, b->manifest->build.generate_file.data, &path);
     String parent = string_create(NULL);
@@ -60,8 +56,7 @@ bool cast_builder_write_generated(const Builder *b, String *out_error) {
     if (ok) {
         String content = string_create(NULL);
         for (size_t i = 0; i < b->manifest->build.generate_lines.len; i++) {
-            string_append_str(&content, (const char *)array_get(&b->manifest->build.generate_lines, i));
-            string_append_char(&content, '\n');
+            string_append_line(&content, (const char *)array_get(&b->manifest->build.generate_lines, i));
         }
         String existing = string_create(NULL);
         bool same = fs_read_file(path.data, &existing) && string_equals(&existing, content.data);
@@ -74,8 +69,6 @@ bool cast_builder_write_generated(const Builder *b, String *out_error) {
     if (!ok && dir_ok) {
         string_append_fmt(out_error, "could not write generated file `%s`", path.data);
     }
-    string_free(&dir);
-    string_free(&profile_dir);
     string_free(&generated_dir);
     string_free(&path);
     string_free(&parent);

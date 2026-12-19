@@ -136,15 +136,9 @@ static bool resolve_dependency_tree(const char *name, const char *canonical_dir,
         string_free(&inc_dir);
     }
     if (dep_manifest->build.generate_file.len > 0) {
-        String generated_dir = string_create(NULL);
-        fs_path_join(canonical_dir, dep_manifest->build.target_dir.data, &generated_dir);
-        String profile_dir = string_create(NULL);
-        fs_path_join(generated_dir.data, resolver->release ? "release" : "debug", &profile_dir);
         String include_dir = string_create(NULL);
-        fs_path_join(profile_dir.data, "generated", &include_dir);
+        fs_path_generated_dir(canonical_dir, dep_manifest->build.target_dir.data, resolver->release, &include_dir);
         string_array_append_unique(&exposed.include_dirs, include_dir.data);
-        string_free(&generated_dir);
-        string_free(&profile_dir);
         string_free(&include_dir);
     }
     string_array_merge_unique(&exposed.include_dirs, &dep_resolved.include_dirs);
@@ -210,15 +204,7 @@ static bool resolve_dependency_tree(const char *name, const char *canonical_dir,
 
     string_array_append_all(&exposed.link_artifacts, &dep_resolved.link_artifacts);
     for (size_t i = 0; i < dep_manifest->build.libs.len; i++) {
-        const char *lib = (const char *)array_get(&dep_manifest->build.libs, i);
-        if (lib[0] == '-') {
-            string_array_push(&exposed.link_args, lib);
-        } else {
-            String lib_flag = string_create(NULL);
-            string_append_fmt(&lib_flag, "-l%s", lib);
-            string_array_push(&exposed.link_args, lib_flag.data);
-            string_free(&lib_flag);
-        }
+        string_array_push_lib(&exposed.link_args, (const char *)array_get(&dep_manifest->build.libs, i));
     }
     for (size_t i = 0; i < dep_manifest->build.ldflags.len; i++) {
         string_array_push(&exposed.link_args, (const char *)array_get(&dep_manifest->build.ldflags, i));

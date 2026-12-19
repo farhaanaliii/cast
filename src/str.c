@@ -133,6 +133,12 @@ void string_trim(String *str) {
     str->data[str->len] = '\0';
 }
 
+void string_to_lower(String *str) {
+    for (size_t i = 0; i < str->len; i++) {
+        str->data[i] = (char)tolower((unsigned char)str->data[i]);
+    }
+}
+
 void string_replace_char(String *str, char old_ch, char new_ch) {
     if (!str->data) return;
     for (size_t i = 0; i < str->len; i++) {

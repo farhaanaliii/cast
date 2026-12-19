@@ -156,22 +156,6 @@ static bool git_is_repo(const char *path) {
     return ok;
 }
 
-static bool ensure_parent(const char *path, String *out_error) {
-    String parent = string_create(NULL);
-    if (fs_path_parent(path, &parent)) {
-        String reason = string_create(NULL);
-        if (!fs_mkdir_p_error(parent.data, &reason)) {
-            string_append_fmt(out_error, "could not create cache directory %s", reason.data);
-            string_free(&reason);
-            string_free(&parent);
-            return false;
-        }
-        string_free(&reason);
-    }
-    string_free(&parent);
-    return true;
-}
-
 bool cast_ensure_bare(const char *dep_name, const char *url, bool offline, String *out_path, String *out_error) {
     if (!cast_cache_path("git", dep_name, url, out_path, out_error)) return false;
     if (fs_exists(out_path->data)) {
@@ -183,7 +167,7 @@ bool cast_ensure_bare(const char *dep_name, const char *url, bool offline, Strin
         string_append_fmt(out_error, "dependency `%s` is not in the cache at `%s` and --offline forbids fetching it", dep_name, out_path->data);
         return false;
     }
-    if (!ensure_parent(out_path->data, out_error)) return false;
+    if (!fs_ensure_parent_dir(out_path->data, "cache", out_error)) return false;
     print_downloading_once();
     Array args = string_array_create();
     string_array_push(&args, "clone");
@@ -354,7 +338,7 @@ bool cast_ensure_checkout(const char *dep_name, const char *display_version, con
         }
         fs_remove_all(out_path->data);
     }
-    if (!ensure_parent(out_path->data, out_error)) return false;
+    if (!fs_ensure_parent_dir(out_path->data, "cache", out_error)) return false;
     print_downloading_once();
     Array args = string_array_create();
     string_array_push(&args, "clone");
@@ -407,7 +391,7 @@ bool cast_ensure_index(const char *dep_name, const char *registry_name, const ch
         string_append_fmt(out_error, "dependency `%s` needs registry `%s`, which is not in the cache at `%s`, and --offline forbids fetching it", dep_name, registry_name, out_path->data);
         return false;
     }
-    if (!ensure_parent(out_path->data, out_error)) return false;
+    if (!fs_ensure_parent_dir(out_path->data, "cache", out_error)) return false;
     print_status("Updating", COLOR_BOLD_CYAN, "`%s` index", registry_name);
     Array args = string_array_create();
     string_array_push(&args, "clone");

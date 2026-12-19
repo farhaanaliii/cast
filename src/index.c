@@ -178,7 +178,7 @@ bool cast_index_load(const char *index_dir, const char *dep_name, CastIndex *out
         entry->version = string_create(version);
         entry->tag = string_create(tag ? tag : "");
         entry->rev = string_create(rev ? rev : "");
-        for (size_t j = 0; j < entry->rev.len; j++) entry->rev.data[j] = (char)tolower((unsigned char)entry->rev.data[j]);
+        string_to_lower(&entry->rev);
         entry->line = sec->line;
         if (!recipe_parse_section(sec, context.data, &entry->recipe, out_error)) {
             string_free(&entry->version);

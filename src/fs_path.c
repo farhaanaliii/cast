@@ -44,6 +44,31 @@ void fs_path_join(const char *base, const char *child, String *out_path) {
     }
 }
 
+void fs_path_generated_dir(const char *project_dir, const char *target_dir, bool release, String *out_path) {
+    String profile_dir = string_create(NULL);
+    fs_path_join(project_dir, target_dir, &profile_dir);
+    String target = string_create(NULL);
+    fs_path_join(profile_dir.data, release ? "release" : "debug", &target);
+    string_free(&profile_dir);
+    fs_path_join(target.data, "generated", out_path);
+    string_free(&target);
+}
+
+bool fs_ensure_parent_dir(const char *path, const char *kind, String *out_error) {
+    String parent = string_create(NULL);
+    bool ok = true;
+    if (fs_path_parent(path, &parent)) {
+        String reason = string_create(NULL);
+        if (!fs_mkdir_p_error(parent.data, &reason)) {
+            string_append_fmt(out_error, "could not create %s directory %s", kind, reason.data);
+            ok = false;
+        }
+        string_free(&reason);
+    }
+    string_free(&parent);
+    return ok;
+}
+
 bool fs_path_parent(const char *path, String *out_parent) {
     string_clear(out_parent);
     if (!path) return false;
@@ -119,9 +144,7 @@ static void walk_dir_recursive(const char *dir_path, const char **ext_filter, si
                 String ext = string_create(NULL);
                 fs_path_extension(child_path.data, &ext);
 
-                for (size_t i = 0; i < ext.len; i++) {
-                    ext.data[i] = (char)tolower((unsigned char)ext.data[i]);
-                }
+                string_to_lower(&ext);
 
                 for (size_t i = 0; i < ext_count; i++) {
                     if (strcmp(ext.data, ext_filter[i]) == 0) {

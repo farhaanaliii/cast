@@ -39,6 +39,11 @@ void fs_lock_release(FsLock *lock);
 bool fs_get_mtime_ns(const char *path, int64_t *out_mtime_ns);
 
 void fs_path_join(const char *base, const char *child, String *out_path);
+/* <project_dir>/<target_dir>/<release|debug>/generated */
+void fs_path_generated_dir(const char *project_dir, const char *target_dir, bool release, String *out_path);
+/* Create path's parent directory when it has one. Errors read
+ * "could not create <kind> directory <reason>". */
+bool fs_ensure_parent_dir(const char *path, const char *kind, String *out_error);
 bool fs_path_parent(const char *path, String *out_parent);
 long fs_process_id(void);
 void fs_path_basename(const char *path, String *out_base);

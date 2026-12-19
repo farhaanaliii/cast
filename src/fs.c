@@ -431,19 +431,10 @@ bool fs_lock_acquire(const char *lock_path, FsLock *out_lock, String *out_error)
     out_lock->fd = -1;
     out_lock->handle = NULL;
     out_lock->path = string_create(lock_path);
-    String parent = string_create(NULL);
-    if (fs_path_parent(lock_path, &parent)) {
-        String reason = string_create(NULL);
-        if (!fs_mkdir_p_error(parent.data, &reason)) {
-            string_append_fmt(out_error, "could not create lock directory %s", reason.data);
-            string_free(&reason);
-            string_free(&parent);
-            string_free(&out_lock->path);
-            return false;
-        }
-        string_free(&reason);
+    if (!fs_ensure_parent_dir(lock_path, "lock", out_error)) {
+        string_free(&out_lock->path);
+        return false;
     }
-    string_free(&parent);
 #ifdef _WIN32
     HANDLE handle = CreateFileA(lock_path, GENERIC_READ | GENERIC_WRITE,
                                 FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
