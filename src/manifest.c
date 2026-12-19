@@ -80,10 +80,13 @@ const Registry *manifest_find_registry(const Manifest *manifest, const char *nam
     return NULL;
 }
 
+bool cast_is_dylib_target(const char *target_type) {
+    return strcmp(target_type, "dylib") == 0 || strcmp(target_type, "sharedlib") == 0 ||
+           strcmp(target_type, "cdylib") == 0 || strcmp(target_type, "dll") == 0;
+}
+
 bool cast_is_library_target(const char *target_type) {
-    return strcmp(target_type, "staticlib") == 0 || strcmp(target_type, "dylib") == 0 ||
-           strcmp(target_type, "sharedlib") == 0 || strcmp(target_type, "cdylib") == 0 ||
-           strcmp(target_type, "dll") == 0;
+    return strcmp(target_type, "staticlib") == 0 || cast_is_dylib_target(target_type);
 }
 
 bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String *out_path, String *out_error) {

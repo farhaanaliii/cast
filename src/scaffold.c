@@ -1,5 +1,6 @@
 #include "commands.h"
 #include "manifest.h"
+#include "manifest_internal.h"
 #include "fs.h"
 #include "colors.h"
 #include "str.h"
@@ -70,7 +71,7 @@ static bool create_project_files(const char *dir_path, const char *name, bool is
     if (!gitignore_ok) { string_free(&gitignore_path); string_free(&src_dir); string_free(&inc_dir); return false; }
     string_free(&gitignore_path);
 
-    bool is_dylib = (strcmp(target_type, "dylib") == 0 || strcmp(target_type, "sharedlib") == 0);
+    bool is_dylib = cast_is_dylib_target(target_type);
     bool is_lib = (is_dylib || strcmp(target_type, "staticlib") == 0);
 
     String name_safe = string_create(name);
@@ -198,6 +199,12 @@ static bool create_project_files(const char *dir_path, const char *name, bool is
     return true;
 }
 
+static const char *target_kind_name(const char *target_type) {
+    if (cast_is_dylib_target(target_type)) return "dynamic library (so/dll)";
+    if (strcmp(target_type, "staticlib") == 0) return "static library (a/lib)";
+    return "binary (application)";
+}
+
 bool cmd_new(const char *name, bool is_cpp, const char *target_type) {
     if (fs_exists(name)) {
         print_error("destination `%s` already exists", name);
@@ -220,12 +227,7 @@ bool cmd_new(const char *name, bool is_cpp, const char *target_type) {
         return false;
     }
 
-    const char *target_kind = "binary (application)";
-    if (strcmp(target_type, "dylib") == 0 || strcmp(target_type, "sharedlib") == 0) {
-        target_kind = "dynamic library (so/dll)";
-    } else if (strcmp(target_type, "staticlib") == 0) {
-        target_kind = "static library (a/lib)";
-    }
+    const char *target_kind = target_kind_name(target_type);
 
     print_status("Creating", COLOR_BOLD_GREEN, "%s `%s` package", target_kind, package_name.data);
     print_note("see more `Cast.toml` keys and their definitions in the Cast README");
@@ -277,12 +279,7 @@ bool cmd_init(bool is_cpp, const char *target_type) {
         return false;
     }
 
-    const char *target_kind = "binary (application)";
-    if (strcmp(target_type, "dylib") == 0 || strcmp(target_type, "sharedlib") == 0) {
-        target_kind = "dynamic library (so/dll)";
-    } else if (strcmp(target_type, "staticlib") == 0) {
-        target_kind = "static library (a/lib)";
-    }
+    const char *target_kind = target_kind_name(target_type);
 
     print_status("Creating", COLOR_BOLD_GREEN, "%s `%s` package", target_kind, package_name.data);
     print_note("see more `Cast.toml` keys and their definitions in the Cast README");
