@@ -7,6 +7,13 @@ and Cast follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Automatic formatting: a `.githooks/pre-commit` hook formats
+  staged C files with the pinned clang-format and restages them,
+  and CI commits formatting back on push to `main` with a
+  `[skip ci]` guard. Pull requests are format-checked.
+
 ### Fixed
 
 - Adding a dependency to `Cast.toml` by hand no longer fails the

@@ -14,6 +14,13 @@ cmake --build build --config Release
 
 Once you have a `cast` binary, Cast builds itself with `cast build --release`.
 
+Enable the repo hooks once per clone, so staged C files are formatted
+automatically at commit time:
+
+```bash
+git config core.hooksPath .githooks
+```
+
 Build flags have one source of truth: `scripts/build-flags.txt`. CMake and
 the unit test runner read it directly. `Cast.toml`
 carries a copy because a manifest cannot include another file; run
@@ -27,9 +34,7 @@ The test suite is black-box shell and uses no network. Run both scripts against
 your built binary before opening a pull request:
 
 ```bash
-uv run scripts/format.py
 python3 scripts/check-build-flags.py
-python3 scripts/format.py --check
 CAST_WERROR=1 bash tests/run-unit.sh
 bash tests/smoke.sh ./build/cast
 bash tests/matrix.sh ./build/cast
@@ -47,8 +52,12 @@ needs a check that fails without the fix.
 
 - C17, four-space indentation, braces on the same line. The pinned
   `clang-format` 18.1.8 with the repo `.clang-format` is the style authority
-  for `src/` and the C tests; CI checks it. Run `uv run scripts/format.py`
-  before committing; it formats the whole tree with the pinned version.
+  for `src/` and the C tests. Formatting is automatic: the pre-commit hook
+  formats staged C files and restages them, CI checks pull requests, and a
+  push to `main` that is unformatted gets a `style: auto-format C sources
+  [skip ci]` commit pushed back. `uv run scripts/format.py` still formats
+  the whole tree on demand. A staged C file with unstaged changes on top
+  stops the hook plainly, so unstaged work is never swept into a commit.
 - Self-documenting code, comments only where the logic is not obvious.
 - Strict contracts: invalid input fails plainly with a useful error. No silent
   defaults, no fallback chains, no swallowing errors into empty values.

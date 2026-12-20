@@ -11,6 +11,8 @@ on:
       - "scripts/read-build-flags.sh"
       - "scripts/check-build-flags.py"
       - "scripts/bump-version.py"
+      - "scripts/format.py"
+      - ".githooks/**"
       - "install.sh"
       - "install.ps1"
       - ".clang-format"
@@ -28,6 +30,8 @@ on:
       - "scripts/read-build-flags.sh"
       - "scripts/check-build-flags.py"
       - "scripts/bump-version.py"
+      - "scripts/format.py"
+      - ".githooks/**"
       - "install.sh"
       - "install.ps1"
       - ".clang-format"
@@ -38,8 +42,47 @@ on:
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
+permissions:
+  contents: read
 jobs:
+  # Formatting is automatic: pull requests are checked, pushes to
+  # main are formatted and committed back with [skip ci] so the
+  # fix commit never retriggers CI. A GITHUB_TOKEN push would not
+  # retrigger workflows anyway; the marker is the explicit guard.
+  format:
+    name: format
+    if: ${{ github.event_name == 'pull_request' || !contains(github.event.head_commit.message, '[skip ci]') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'push'
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+      - name: Format check
+        if: github.event_name == 'pull_request'
+        run: python3 scripts/format.py --check
+      - name: Auto-format and commit back
+        if: github.event_name == 'push'
+        run: |
+          python3 scripts/format.py
+          if git diff --quiet; then
+            echo "Already formatted."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add src tests/unit.c tests/fuzz.c
+          git commit -m "style: auto-format C sources [skip ci]"
+          git fetch origin "${{ github.ref_name }}"
+          git rebase "origin/${{ github.ref_name }}"
+          git push origin "HEAD:${{ github.ref_name }}"
   build:
+    needs: format
     env:
       CAST_BUILD_COMMIT: ${{ github.sha }}
     name: ${{ matrix.os }}
@@ -60,9 +103,6 @@ jobs:
           msystem: MINGW64
           update: true
           install: mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja git
-      - name: Format check
-        if: matrix.os == 'ubuntu-latest'
-        run: python3 scripts/format.py --check
       - name: Build flag parity
         if: matrix.os == 'ubuntu-latest'
         run: python3 scripts/check-build-flags.py

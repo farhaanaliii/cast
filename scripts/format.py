@@ -5,8 +5,11 @@
 # ///
 """Format Cast C sources with the pinned clang-format.
 
-Usage: uv run scripts/format.py [--check]
-   or: python3 scripts/format.py [--check]
+Usage: uv run scripts/format.py [--check] [--] [files...]
+   or: python3 scripts/format.py [--check] [--] [files...]
+
+With no files, formats every C source under src/ plus the C tests.
+The pre-commit hook passes only the staged C files.
 
 With uv, the inline dependency above provides the exact formatter.
 Without uv, this script uses pipx, or a local clang-format only when
@@ -40,14 +43,38 @@ def formatter_command() -> list[str]:
     raise SystemExit(1)
 
 
-def main(argv: list[str]) -> int:
-    if argv[1:] not in ([], ["--check"]):
-        print(f"usage: {argv[0]} [--check]", file=sys.stderr)
-        return 1
+def default_files() -> list[Path]:
     files = sorted((ROOT / "src").glob("*.c")) + sorted((ROOT / "src").glob("*.h"))
     files += [ROOT / "tests" / "unit.c", ROOT / "tests" / "fuzz.c"]
-    args = ["--dry-run", "--Werror"] if argv[1:] == ["--check"] else ["-i"]
-    result = subprocess.run(formatter_command() + args + [str(path) for path in files], cwd=ROOT, check=False)
+    return files
+
+
+def main(argv: list[str]) -> int:
+    args = argv[1:]
+    check = False
+    if args[:1] == ["--check"]:
+        check = True
+        args = args[1:]
+    if args[:1] == ["--"]:
+        args = args[1:]
+    if any(arg.startswith("-") for arg in args):
+        print(f"usage: {argv[0]} [--check] [--] [files...]", file=sys.stderr)
+        return 1
+    if args:
+        files = []
+        for name in args:
+            path = Path(name)
+            if not path.is_absolute():
+                path = Path.cwd() / path
+            if path.suffix not in (".c", ".h") or not path.is_file():
+                print(f"error: not a C source file: {name}", file=sys.stderr)
+                return 1
+            if path not in files:
+                files.append(path)
+    else:
+        files = default_files()
+    mode = ["--dry-run", "--Werror"] if check else ["-i"]
+    result = subprocess.run(formatter_command() + mode + [str(path) for path in files], cwd=ROOT, check=False)
     return result.returncode
 
 

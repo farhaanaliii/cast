@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Auto-format staged C files with the pinned clang-format and
+# restage them, so formatting never has to be remembered.
+# Enable once per clone: git config core.hooksPath .githooks
+set -eu
+
+mapfile -d '' staged < <(git diff --cached --name-only -z --diff-filter=ACMR -- \
+    'src/*.c' 'src/*.h' 'tests/unit.c' 'tests/fuzz.c')
+if [ "${#staged[@]}" -eq 0 ]; then
+    exit 0
+fi
+
+# Formatting rewrites the working-tree file and restages it. A file
+# with unstaged changes on top of the staged ones would sweep those
+# changes into the commit, so refuse plainly instead.
+for file in "${staged[@]}"; do
+    if ! git diff --quiet -- "$file"; then
+        echo "error: $file has unstaged changes; stage or stash them before committing" >&2
+        exit 1
+    fi
+done
+
+if command -v uv >/dev/null 2>&1; then
+    uv run scripts/format.py -- "${staged[@]}"
+elif command -v python3 >/dev/null 2>&1; then
+    python3 scripts/format.py -- "${staged[@]}"
+elif command -v python >/dev/null 2>&1; then
+    python scripts/format.py -- "${staged[@]}"
+else
+    echo "error: install uv or Python 3.11+ to run the pinned clang-format" >&2
+    exit 1
+fi
+
+git add -- "${staged[@]}"
