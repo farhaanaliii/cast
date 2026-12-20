@@ -200,13 +200,13 @@ const CastIndexEntry *cast_index_find(const CastIndex *index, const char *versio
     return NULL;
 }
 
-bool cast_index_highest_version(const CastIndex *index, String *out_version) {
-    string_clear(out_version);
+String cast_index_highest_version(const CastIndex *index) {
+    String highest = string_create(NULL);
     for (size_t i = 0; i < index->entries.len; i++) {
         const CastIndexEntry *entry = (const CastIndexEntry *)array_get(&index->entries, i);
-        if (out_version->len == 0 || cast_version_compare(entry->version.data, out_version->data) == 1) {
-            string_assign(out_version, entry->version.data);
+        if (highest.len == 0 || cast_version_compare(entry->version.data, highest.data) == 1) {
+            string_assign(&highest, entry->version.data);
         }
     }
-    return out_version->len > 0;
+    return highest;
 }

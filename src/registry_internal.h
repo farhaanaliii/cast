@@ -59,7 +59,8 @@ typedef struct {
 void cast_index_free(CastIndex *index);
 bool cast_index_load(const char *index_dir, const char *dep_name, CastIndex *out_index, String *out_error);
 const CastIndexEntry *cast_index_find(const CastIndex *index, const char *version);
-bool cast_index_highest_version(const CastIndex *index, String *out_version);
+/* Highest version in the index, empty when it has no entries. */
+String cast_index_highest_version(const CastIndex *index);
 
 typedef struct {
     String name;

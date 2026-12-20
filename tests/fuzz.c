@@ -74,8 +74,7 @@ static void exercise_version(const char *a, const char *b) {
     String prefix = string_create(NULL);
     String version = string_create(NULL);
     if (cast_tag_version_parts(a, &prefix, &version)) {
-        String joined = string_create(prefix.data);
-        string_append_str(&joined, version.data);
+        String joined = string_create_fmt("%s%s", prefix.data, version.data);
         if (strcmp(joined.data, a) != 0) {
             fprintf(stderr, "fuzz invariant: tag parts do not reconstruct\n");
             abort();

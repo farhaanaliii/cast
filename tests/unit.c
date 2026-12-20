@@ -289,14 +289,13 @@ static void test_mkdir_p(void) {
 }
 
 static void test_self_update(void) {
-    String hex = string_create(NULL);
-    cast_sha256_hex((const unsigned char *)"", 0, &hex);
+    String hex = cast_sha256_hex((const unsigned char *)"", 0);
     CHECK(strcmp(hex.data, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") == 0, "sha256 empty");
-    cast_sha256_hex((const unsigned char *)"abc", 3, &hex);
+    string_replace(&hex, cast_sha256_hex((const unsigned char *)"abc", 3));
     CHECK(strcmp(hex.data, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") == 0, "sha256 abc");
     char long_input[1000];
     memset(long_input, 'a', sizeof(long_input));
-    cast_sha256_hex((const unsigned char *)long_input, sizeof(long_input), &hex);
+    string_replace(&hex, cast_sha256_hex((const unsigned char *)long_input, sizeof(long_input)));
     CHECK(strcmp(hex.data, "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3") == 0, "sha256 multi-block");
     string_free(&hex);
 
@@ -331,20 +330,19 @@ int main(void) {
     test_relative_path();
     test_mkdir_p();
     {
-        String commit = string_create(NULL);
 #ifdef _WIN32
         _putenv_s("CAST_BUILD_COMMIT", "0123456789abcdef0123456789abcdef01234567");
 #else
         setenv("CAST_BUILD_COMMIT", "0123456789abcdef0123456789abcdef01234567", 1);
 #endif
-        compiler_build_commit(&commit);
+        String commit = compiler_build_commit();
         CHECK(strcmp(commit.data, "0123456789abcdef0123456789abcdef01234567") == 0, "build commit from env");
 #ifdef _WIN32
         _putenv_s("CAST_BUILD_COMMIT", "not-a-hash!");
 #else
         setenv("CAST_BUILD_COMMIT", "not-a-hash!", 1);
 #endif
-        compiler_build_commit(&commit);
+        string_replace(&commit, compiler_build_commit());
         CHECK(strcmp(commit.data, "unknown") == 0, "build commit invalid env falls back unknown");
 #ifdef _WIN32
         _putenv_s("CAST_BUILD_COMMIT", "");

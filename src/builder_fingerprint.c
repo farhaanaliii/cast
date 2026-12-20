@@ -85,8 +85,7 @@ bool cast_builder_compute_fingerprint(const Builder *b, const Array *sources, St
     /* CAST_BUILD_COMMIT becomes a define, so the fingerprint
      * must move when it does. */
     {
-        String commit = string_create(NULL);
-        compiler_build_commit(&commit);
+        String commit = compiler_build_commit();
         hash = fingerprint_hash(hash, commit.data);
         string_free(&commit);
     }

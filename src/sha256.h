@@ -5,7 +5,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-void cast_sha256_hex(const unsigned char *data, size_t len, String *out_hex);
+String cast_sha256_hex(const unsigned char *data, size_t len);
 bool cast_sha256_file_hex(const char *path, String *out_hex);
 
 #endif

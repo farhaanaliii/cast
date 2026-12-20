@@ -6,8 +6,7 @@
 /* Raise chosen to the highest index version above it; an empty
  * chosen takes the highest version in the index. */
 static void choose_highest_version(const CastIndex *index, String *chosen) {
-    String highest = string_create(NULL);
-    cast_index_highest_version(index, &highest);
+    String highest = cast_index_highest_version(index);
     if (chosen->len == 0 || cast_version_compare(highest.data, chosen->data) == 1) {
         string_assign(chosen, highest.data);
     }

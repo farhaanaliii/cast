@@ -17,7 +17,7 @@ typedef struct {
  * when it is a commit hash, else "unknown". CMake embeds the same
  * define, falling back to git HEAD; a Cast self-host build sets
  * the variable itself. */
-void compiler_build_commit(String *out_commit);
+String compiler_build_commit(void);
 bool compiler_discover(const Manifest *manifest, Compiler *out_compiler, String *out_error);
 void compiler_free(Compiler *compiler);
 

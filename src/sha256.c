@@ -119,14 +119,19 @@ static void sha256_final(Sha256 *ctx, unsigned char digest[32]) {
     }
 }
 
-void cast_sha256_hex(const unsigned char *data, size_t len, String *out_hex) {
+static String digest_hex(Sha256 *ctx) {
+    unsigned char digest[32];
+    sha256_final(ctx, digest);
+    String hex = string_create(NULL);
+    for (int i = 0; i < 32; i++) string_append_fmt(&hex, "%02x", digest[i]);
+    return hex;
+}
+
+String cast_sha256_hex(const unsigned char *data, size_t len) {
     Sha256 ctx;
     sha256_init(&ctx);
     sha256_update(&ctx, data, len);
-    unsigned char digest[32];
-    sha256_final(&ctx, digest);
-    string_clear(out_hex);
-    for (int i = 0; i < 32; i++) string_append_fmt(out_hex, "%02x", digest[i]);
+    return digest_hex(&ctx);
 }
 
 bool cast_sha256_file_hex(const char *path, String *out_hex) {
@@ -140,9 +145,6 @@ bool cast_sha256_file_hex(const char *path, String *out_hex) {
     bool ok = ferror(f) == 0;
     fclose(f);
     if (!ok) return false;
-    unsigned char digest[32];
-    sha256_final(&ctx, digest);
-    string_clear(out_hex);
-    for (int i = 0; i < 32; i++) string_append_fmt(out_hex, "%02x", digest[i]);
+    string_replace(out_hex, digest_hex(&ctx));
     return true;
 }

@@ -66,9 +66,12 @@ bool registry_lookup_version(const Manifest *manifest, const char *registry_name
             string_append_fmt(out_error, "dependency `%s` version %s is not in registry `%s`", package, requested_version, registry_name);
             ok = false;
         }
-    } else if (!cast_index_highest_version(&index, out_version)) {
-        string_append_fmt(out_error, "dependency `%s` has no versions in registry `%s`", package, registry_name);
-        ok = false;
+    } else {
+        string_replace(out_version, cast_index_highest_version(&index));
+        if (out_version->len == 0) {
+            string_append_fmt(out_error, "dependency `%s` has no versions in registry `%s`", package, registry_name);
+            ok = false;
+        }
     }
     cast_index_free(&index);
     return ok;
@@ -137,8 +140,7 @@ bool registry_search(const Manifest *manifest, const char *registry_name, const 
         }
         RegistrySearchResult *result = malloc(sizeof(RegistrySearchResult));
         result->name = name;
-        result->version = string_create(NULL);
-        cast_index_highest_version(&index, &result->version);
+        result->version = cast_index_highest_version(&index);
         result->upstream = string_clone(&index.upstream);
         cast_index_free(&index);
         array_push(out_results, result);

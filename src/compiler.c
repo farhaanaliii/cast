@@ -17,14 +17,9 @@ static bool is_commit_hash(const char *text) {
     return true;
 }
 
-void compiler_build_commit(String *out_commit) {
-    string_clear(out_commit);
+String compiler_build_commit(void) {
     const char *env_commit = getenv("CAST_BUILD_COMMIT");
-    if (env_commit && is_commit_hash(env_commit)) {
-        string_append_str(out_commit, env_commit);
-        return;
-    }
-    string_append_str(out_commit, "unknown");
+    return string_create(env_commit && is_commit_hash(env_commit) ? env_commit : "unknown");
 }
 
 static void push_flags(Array *args, const Array *flags) {
@@ -45,8 +40,7 @@ static void push_define_flags(Array *args, const Array *defines) {
  * No env, no define: version output falls back to "unknown".
  * Pushed before manifest defines so a project define wins. */
 static void push_build_commit_define(Array *args) {
-    String commit = string_create(NULL);
-    compiler_build_commit(&commit);
+    String commit = compiler_build_commit();
     if (strcmp(commit.data, "unknown") != 0) {
         string_array_push_fmt(args, "-DCAST_BUILD_COMMIT=\"%s\"", commit.data);
     }
