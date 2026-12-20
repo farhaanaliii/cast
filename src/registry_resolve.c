@@ -48,7 +48,7 @@ PinnedPackage *cast_registry_resolve_registry(CastCollect *collect, const Manife
     index_path = ensured_path;
 
     bool fetched = false;
-    if (selected && !collect->offline) {
+    if (selected && collect->mode == REGISTRY_UPDATE && !collect->offline) {
         if (!cast_fetch_index(dep->name.data, registry->name.data, index_path.data, registry->url.data, out_error)) {
             string_free(&source);
             string_free(&index_path);

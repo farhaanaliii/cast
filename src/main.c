@@ -10,7 +10,7 @@
 #include <ctype.h>
 
 static bool is_command(const char *cmd) {
-    const char *commands[] = { "new", "init", "build", "run", "test", "check", "update", "clean", "fmt", "info", "self", "help" };
+    const char *commands[] = { "new", "init", "build", "run", "test", "check", "update", "add", "remove", "tree", "search", "clean", "fmt", "info", "self", "help" };
     for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
         if (strcmp(cmd, commands[i]) == 0) return true;
     }
@@ -187,6 +187,55 @@ static int parse_flag_options(const char *label, const char *help_cmd, int argc,
     return 0;
 }
 
+/* add/remove/search/tree arguments: one positional (none for tree),
+ * --registry <name> for add/search, --offline for add/tree/search. */
+typedef struct {
+    const char *positional;
+    const char *registry;
+    bool offline;
+} DependencyOptions;
+
+static int parse_dependency_options(const char *cmd, int argc, char **argv, int start, DependencyOptions *options) {
+    bool positional_required = strcmp(cmd, "tree") != 0;
+    bool registry_allowed = strcmp(cmd, "add") == 0 || strcmp(cmd, "search") == 0;
+    bool offline_allowed = strcmp(cmd, "remove") != 0;
+    for (int i = start; i < argc; i++) {
+        const char *arg = argv[i];
+        if (is_help_flag(arg)) {
+            cast_print_command_help(cmd);
+            return -1;
+        } else if (registry_allowed && strcmp(arg, "--registry") == 0) {
+            if (i + 1 >= argc || argv[i + 1][0] == '\0') {
+                print_error("`--registry` requires a registry name for `cast %s`", cmd);
+                return 1;
+            }
+            options->registry = argv[++i];
+        } else if (registry_allowed && strncmp(arg, "--registry=", 11) == 0) {
+            if (arg[11] == '\0') {
+                print_error("`--registry` requires a registry name for `cast %s`", cmd);
+                return 1;
+            }
+            options->registry = arg + 11;
+        } else if (offline_allowed && strcmp(arg, "--offline") == 0) {
+            options->offline = true;
+        } else if (is_verbose_flag(arg)) {
+            continue;
+        } else if (positional_required && arg[0] != '-' && arg[0] != '\0' && !options->positional) {
+            options->positional = arg;
+        } else {
+            return error_unexpected(cmd, cmd, arg);
+        }
+    }
+    if (positional_required && !options->positional) {
+        print_error("the following required argument was not provided: <%s>",
+                    strcmp(cmd, "search") == 0 ? "QUERY" : "NAME");
+        return print_usage_hint(strcmp(cmd, "add") == 0 ? "cast add [OPTIONS] <NAME[@VERSION]>" :
+                                strcmp(cmd, "search") == 0 ? "cast search [OPTIONS] <QUERY>" :
+                                                             "cast remove [OPTIONS] <NAME>", NULL);
+    }
+    return 0;
+}
+
 static int cast_main(int argc, char **argv) {
     if (argc < 2) {
         cast_print_main_help();
@@ -303,6 +352,17 @@ static int cast_main(int argc, char **argv) {
             }
         }
         return cmd_update(name, offline) ? 0 : 1;
+    }
+
+    if (strcmp(cmd, "add") == 0 || strcmp(cmd, "remove") == 0 ||
+        strcmp(cmd, "tree") == 0 || strcmp(cmd, "search") == 0) {
+        DependencyOptions options = { .positional = NULL, .registry = NULL, .offline = false };
+        int parsed = parse_dependency_options(cmd, argc, argv, args_start, &options);
+        if (parsed != 0) return parsed < 0 ? 0 : parsed;
+        if (strcmp(cmd, "add") == 0) return cmd_add(options.positional, options.registry, options.offline) ? 0 : 1;
+        if (strcmp(cmd, "remove") == 0) return cmd_remove(options.positional) ? 0 : 1;
+        if (strcmp(cmd, "tree") == 0) return cmd_tree(options.offline) ? 0 : 1;
+        return cmd_search(options.positional, options.registry, options.offline) ? 0 : 1;
     }
 
     if (strcmp(cmd, "clean") == 0) {

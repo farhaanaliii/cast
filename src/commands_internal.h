@@ -19,6 +19,12 @@ void cast_cmd_free_resolved_project(ResolvedDependencies *resolved, String *cwd,
 /* Build, or only check when check_only (dependencies are resolved
  * without building them and out_res is unused). The caller frees
  * out_resolved either way. */
+/* Print "Updating name old -> new" and "Removing name version"
+ * change lines from registry_collect in Cargo status style. */
+void cast_cmd_print_registry_changes(const Array *changes);
+/* Line-based Cast.toml dependency edits preserving user text. */
+bool cast_manifest_text_add_dependency(String *content, const char *name, const char *version, const char *registry_name);
+bool cast_manifest_text_remove_dependency(String *content, const char *name);
 bool cast_cmd_build_project(Manifest *manifest, const char *cwd, bool release, bool verbose, size_t jobs, bool offline, bool check_only, BuildResult *out_res, ResolvedDependencies *out_resolved);
 
 #endif

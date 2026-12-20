@@ -140,6 +140,19 @@ bool cmd_check(bool release, bool verbose, size_t jobs, bool offline) {
     return ok;
 }
 
+void cast_cmd_print_registry_changes(const Array *changes) {
+    for (size_t i = 0; i < changes->len; i++) {
+        const char *change = string_array_get(changes, i);
+        if (strncmp(change, "Updating ", 9) == 0) {
+            print_status("Updating", COLOR_BOLD_CYAN, "%s", change + 9);
+        } else if (strncmp(change, "Removing ", 9) == 0) {
+            print_status("Removing", COLOR_BOLD_CYAN, "%s", change + 9);
+        } else {
+            print_status("Updating", COLOR_BOLD_CYAN, "%s", change);
+        }
+    }
+}
+
 bool cmd_update(const char *name, bool offline) {
     String cwd;
     Manifest manifest;
@@ -155,11 +168,7 @@ bool cmd_update(const char *name, bool offline) {
     } else if (changes.len == 0) {
         print_status("Finished", COLOR_BOLD_GREEN, "all dependencies are up to date");
     } else {
-        for (size_t i = 0; i < changes.len; i++) {
-            const char *change = string_array_get(&changes, i);
-            if (strncmp(change, "Updating ", 9) == 0) change += 9;
-            print_status("Updating", COLOR_BOLD_CYAN, "%s", change);
-        }
+        cast_cmd_print_registry_changes(&changes);
     }
     string_array_free(&changes);
     registry_resolution_free(&resolution);

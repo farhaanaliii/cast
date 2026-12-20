@@ -56,6 +56,10 @@ void cast_print_main_help(void) {
     printf("  test   Discover, build, and execute unit tests under `tests/`\n");
     printf("  check  Check project code for compilation and syntax errors without linking\n");
     printf("  update Update git and registry dependencies in Cast.lock\n");
+    printf("  add    Add a registry dependency to Cast.toml\n");
+    printf("  remove Remove a dependency from Cast.toml\n");
+    printf("  tree   Display the dependency tree\n");
+    printf("  search Search the registry index for packages\n");
     printf("  clean  Remove target build directory, or the global cache with --cache\n");
     printf("  self   Manage the cast binary itself\n");
     printf("  fmt    Format source code files using `clang-format`\n");
@@ -105,6 +109,10 @@ static const CommandHelp command_help[] = {
     { "test", "Discover, build, and execute unit tests under `tests/`.", "cast test [OPTIONS]", NULL, NULL, build_help_options },
     { "check", "Check project code for compilation and syntax errors without linking.", "cast check [OPTIONS]", NULL, NULL, check_help_options },
     { "update", "Update git and registry dependencies in Cast.lock.", "cast update [OPTIONS] [NAME]", "Arguments:", "  [NAME]  Update only this dependency", "      --offline Use only the dependency cache, no fetching\n" },
+    { "add", "Add a registry dependency to Cast.toml and Cast.lock.", "cast add [OPTIONS] <NAME[@VERSION]>", "Arguments:", "  <NAME[@VERSION]>  Package name, optionally with an exact version", "      --registry <NAME> Registry to add from (default: cast)\n      --offline Use only the dependency cache, no fetching\n" },
+    { "remove", "Remove a dependency from Cast.toml and Cast.lock.", "cast remove [OPTIONS] <NAME>", "Arguments:", "  <NAME>  Dependency to remove", NULL },
+    { "tree", "Display the dependency tree.", "cast tree [OPTIONS]", NULL, NULL, "      --offline Use only the dependency cache, no fetching\n" },
+    { "search", "Search the registry index for packages.", "cast search [OPTIONS] <QUERY>", "Arguments:", "  <QUERY>  Package name substring to search for", "      --registry <NAME> Registry to search (default: cast)\n      --offline Use only the dependency cache, no fetching\n" },
     { "clean", "Remove the target build directory, the global dependency cache, or both.", "cast clean [OPTIONS]", NULL, NULL, "      --cache   Remove only the global dependency cache (CAST_HOME/cache)\n      --all     Remove the target build directory and the global cache\n" },
     { "fmt", "Format source code files using `clang-format`.", "cast fmt [OPTIONS]", NULL, NULL, "      --check   Check formatting without changing files\n" },
     { "info", "Inspect project package metadata and toolchain configuration.", "cast info [OPTIONS]", NULL, NULL, "      --json    Print machine-readable JSON\n" },
