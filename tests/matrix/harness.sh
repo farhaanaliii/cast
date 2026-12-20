@@ -122,6 +122,50 @@ sha256_of() {
     fi
 }
 
+# make_zip_archive OUTPUT DIR FILE...: create a zip holding FILEs
+# from DIR at the archive root. Windows runners do not guarantee
+# zip or python3 on the MSYS2 path, so prefer PowerShell there;
+# elsewhere use the first Python launcher that exists, then zip.
+make_zip_archive() {
+    zip_output="$1"; zip_dir="$2"; shift 2
+    case "$(uname -s)" in
+        MINGW*|MSYS*|CYGWIN*)
+            ps_cmd=""
+            for ps_candidate in powershell.exe pwsh.exe pwsh \
+                /c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe; do
+                if command -v "$ps_candidate" >/dev/null 2>&1 || [ -x "$ps_candidate" ]; then
+                    ps_cmd="$ps_candidate"
+                    break
+                fi
+            done
+            if [ -n "$ps_cmd" ]; then
+                CAST_ZIP_DIR="$(winpath "$zip_dir")" \
+                CAST_ZIP_OUTPUT="$(winpath "$zip_output")" \
+                CAST_ZIP_FILES="$(printf '%s\n' "$@")" \
+                "$ps_cmd" -NoProfile -NonInteractive -Command \
+                    '$files = $env:CAST_ZIP_FILES -split "`n" | ForEach-Object { Join-Path $env:CAST_ZIP_DIR $_ }; Compress-Archive -LiteralPath $files -DestinationPath $env:CAST_ZIP_OUTPUT -Force'
+                return
+            fi
+            ;;
+    esac
+    for py_cmd in python3 python; do
+        if command -v "$py_cmd" >/dev/null 2>&1; then
+            (cd "$zip_dir" && "$py_cmd" -m zipfile -c "$zip_output" "$@")
+            return
+        fi
+    done
+    if command -v py >/dev/null 2>&1; then
+        (cd "$zip_dir" && py -3 -m zipfile -c "$zip_output" "$@")
+        return
+    fi
+    if command -v zip >/dev/null 2>&1; then
+        (cd "$zip_dir" && zip -q "$zip_output" "$@")
+        return
+    fi
+    echo "error: no PowerShell, Python, or zip found to build $zip_output" >&2
+    return 1
+}
+
 # check_greps NAME FILE [--not] PATTERN...: every pattern before
 # --not must match FILE, every pattern after it must not.
 check_greps() {

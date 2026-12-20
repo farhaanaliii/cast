@@ -31,7 +31,7 @@ putf "$work/selfstage/LICENSE" 'fake license\n'
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*)
         self_asset="cast-x86_64-pc-windows-gnu.zip"
-        (cd "$work/selfstage" && python3 -m zipfile -c "$work/selfbase/v0.1.0-beta.2/$self_asset" "$self_exe" README.md LICENSE)
+        make_zip_archive "$work/selfbase/v0.1.0-beta.2/$self_asset" "$work/selfstage" "$self_exe" README.md LICENSE >"$log" 2>&1 || { cat "$log"; exit 1; }
         ;;
     *)
         self_asset="cast-x86_64-unknown-linux-gnu.tar.gz"
