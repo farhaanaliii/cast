@@ -20,6 +20,8 @@ bool fs_remove_all(const char *path);
  * On failure out_error gets the first failing path and OS reason. */
 bool fs_remove_all_error(const char *path, String *out_error);
 void fs_tree_stats(const char *path, size_t *out_files, uint64_t *out_bytes);
+/* Remove and count in one walk; clean used to scan twice. */
+bool fs_remove_all_stats(const char *path, String *out_error, size_t *out_files, uint64_t *out_bytes);
 bool fs_read_file(const char *path, String *out_content);
 /* Atomic write: content lands in a temp file in the same directory,
  * is flushed to disk, then renamed over the target. A crash leaves

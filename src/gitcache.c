@@ -9,6 +9,15 @@
 #include <stdint.h>
 
 static bool downloading_printed = false;
+/* One fetch per cache path per process: update selected every
+ * dependency and refetched the same index once per dependency. */
+static Array fetched_paths = { .items = NULL, .len = 0, .cap = 0 };
+static bool fetch_once(const char *path) {
+    if (string_array_contains(&fetched_paths, path)) return false;
+    if (fetched_paths.cap == 0) fetched_paths = string_array_create();
+    string_array_push(&fetched_paths, path);
+    return true;
+}
 
 static void print_downloading_once(void) {
     if (downloading_printed) return;
@@ -235,6 +244,7 @@ bool cast_ensure_bare(const char *dep_name, const char *url, bool offline, Strin
 }
 
 bool cast_fetch_bare(const char *dep_name, const char *bare_path, const char *url, String *out_error) {
+    if (!fetch_once(bare_path)) return true;
     print_downloading_once();
     Array args = string_array_create();
     string_array_push_many(&args, "-C", bare_path, "fetch", "--force", "--tags", "--quiet", "origin", NULL);
@@ -386,6 +396,7 @@ bool cast_ensure_index(const char *dep_name, const char *registry_name, const ch
 }
 
 bool cast_fetch_index(const char *dep_name, const char *registry_name, const char *index_path, const char *url, String *out_error) {
+    if (!fetch_once(index_path)) return true;
     print_status("Updating", COLOR_BOLD_CYAN, "`%s` index", registry_name);
     Array args = string_array_create();
     string_array_push_many(&args, "-C", index_path, "fetch", "--quiet", "origin", NULL);

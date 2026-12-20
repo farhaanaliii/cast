@@ -166,6 +166,7 @@ static bool mkdir_one(const char *path, String *out_error) {
 
 bool fs_mkdir_p_error(const char *path, String *out_error) {
     if (!path || path[0] == '\0') return true;
+    if (fs_is_dir(path)) return true;
 
     char *temp = strdup(path);
     if (!temp) {
@@ -241,73 +242,74 @@ static void remove_error(String *out_error, const char *path) {
 /* Git pack files and checkouts are read-only. Windows refuses to
  * delete a read-only file, and a read-only directory refuses child
  * deletion on POSIX, so clear that bit before removing. */
-static void clear_readonly(const char *path, bool is_dir) {
+static void clear_readonly(const char *path, bool is_dir, mode_t mode) {
 #ifdef _WIN32
     DWORD attrs = GetFileAttributesA(path);
     if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_READONLY)) {
         SetFileAttributesA(path, attrs & ~(DWORD)FILE_ATTRIBUTE_READONLY);
     }
     (void)is_dir;
+    (void)mode;
 #else
-    chmod(path, is_dir ? 0700 : 0600);
+    if ((mode & 0200) == 0 || (is_dir && (mode & 0100) == 0)) chmod(path, is_dir ? 0700 : 0600);
 #endif
 }
 
-static bool remove_one(const char *path, bool is_dir, String *out_error) {
-    clear_readonly(path, is_dir);
+static bool remove_one(const char *path, bool is_dir, mode_t mode, String *out_error) {
+    clear_readonly(path, is_dir, mode);
     if ((is_dir ? rmdir(path) : remove(path)) == 0) return true;
-    clear_readonly(path, is_dir);
+    clear_readonly(path, is_dir, 0);
     if ((is_dir ? rmdir(path) : remove(path)) == 0) return true;
     remove_error(out_error, path);
     return false;
 }
 
-bool fs_remove_all_error(const char *path, String *out_error) {
+static bool remove_all_stats(const char *path, String *out_error, size_t *out_files, uint64_t *out_bytes) {
     if (!path) return true;
-
     struct stat st;
     if (lstat(path, &st) != 0) return true;
-
     if (S_ISLNK(st.st_mode) || !S_ISDIR(st.st_mode)) {
-        return remove_one(path, false, out_error);
+        if (out_files) (*out_files)++;
+        if (out_bytes && st.st_size > 0) *out_bytes += (uint64_t)st.st_size;
+        return remove_one(path, false, st.st_mode, out_error);
     }
-
-    clear_readonly(path, true);
+    clear_readonly(path, true, st.st_mode);
     DIR *dir = opendir(path);
     if (!dir) {
         remove_error(out_error, path);
         return false;
     }
-
     struct dirent *entry;
     bool success = true;
-
     while ((entry = readdir(dir)) != NULL) {
-        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
-            continue;
-        }
-
+        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
         String child = fs_path_join(path, entry->d_name);
-
         struct stat cst;
         if (lstat(child.data, &cst) == 0) {
             if (S_ISLNK(cst.st_mode) || !S_ISDIR(cst.st_mode)) {
-                if (!remove_one(child.data, false, out_error)) success = false;
-            } else {
-                if (!fs_remove_all_error(child.data, out_error)) success = false;
+                if (out_files) (*out_files)++;
+                if (out_bytes && cst.st_size > 0) *out_bytes += (uint64_t)cst.st_size;
+                if (!remove_one(child.data, false, cst.st_mode, out_error)) success = false;
+            } else if (!remove_all_stats(child.data, out_error, out_files, out_bytes)) {
+                success = false;
             }
         } else if (errno != ENOENT) {
             remove_error(out_error, child.data);
             success = false;
         }
-
         string_free(&child);
     }
-
     closedir(dir);
-    if (!remove_one(path, true, out_error)) success = false;
-
+    if (!remove_one(path, true, st.st_mode, out_error)) success = false;
     return success;
+}
+
+bool fs_remove_all_error(const char *path, String *out_error) {
+    return remove_all_stats(path, out_error, NULL, NULL);
+}
+
+bool fs_remove_all_stats(const char *path, String *out_error, size_t *out_files, uint64_t *out_bytes) {
+    return remove_all_stats(path, out_error, out_files, out_bytes);
 }
 
 bool fs_remove_all(const char *path) {

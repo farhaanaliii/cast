@@ -33,12 +33,16 @@ static void enable_virtual_terminal(FILE *stream) {
 #endif
 
 bool colors_use_color_for(FILE *stream) {
-    if (!colors_env_allows(getenv("NO_COLOR"), getenv("TERM"))) return false;
-    if (!stream_is_tty(stream)) return false;
+    static int cached_stdout = -1;
+    static int cached_stderr = -1;
+    int *cached = stream == stdout ? &cached_stdout : stream == stderr ? &cached_stderr : NULL;
+    if (cached && *cached >= 0) return *cached != 0;
+    bool ok = colors_env_allows(getenv("NO_COLOR"), getenv("TERM")) && stream_is_tty(stream);
 #ifdef _WIN32
-    enable_virtual_terminal(stream);
+    if (ok) enable_virtual_terminal(stream);
 #endif
-    return true;
+    if (cached) *cached = ok ? 1 : 0;
+    return ok;
 }
 
 bool colors_use_color(void) {
@@ -48,9 +52,10 @@ bool colors_use_color(void) {
 /* Cargo sends status to stderr, keeping stdout for the program or
  * machine-readable output. Headers are right-aligned in 12 columns. */
 static void print_colored(FILE *stream, const char *color, int width, const char *prefix, const char *suffix, const char *fmt, va_list args) {
-    if (colors_use_color_for(stream)) fprintf(stream, "%s", color);
+    bool color_ok = colors_use_color_for(stream);
+    if (color_ok) fprintf(stream, "%s", color);
     fprintf(stream, "%*s", width, prefix);
-    if (colors_use_color_for(stream)) fprintf(stream, "%s", COLOR_RESET);
+    if (color_ok) fprintf(stream, "%s", COLOR_RESET);
     fprintf(stream, "%s", suffix);
     vfprintf(stream, fmt, args);
     fputc('\n', stream);

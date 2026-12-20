@@ -29,9 +29,8 @@ static bool remove_tree_report(const char *path, const char *scope) {
     size_t files = 0;
     uint64_t bytes = 0;
     if (fs_exists(path)) {
-        fs_tree_stats(path, &files, &bytes);
         String err = string_create(NULL);
-        bool removed = fs_remove_all_error(path, &err);
+        bool removed = fs_remove_all_stats(path, &err, &files, &bytes);
         if (!removed || fs_exists(path)) {
             if (err.len > 0) {
                 print_error("failed to remove %s", err.data);
