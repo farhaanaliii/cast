@@ -329,8 +329,14 @@ PinnedPackage *cast_registry_resolve_git(CastCollect *collect, const Dependency 
 
     String resolved = string_create(NULL);
     String fetch_error = string_create(NULL);
-    bool resolved_ok = cast_resolve_rev_with_fetch(dep->name.data, bare_path.data, dep->git.data, target_spec.data,
-                                                   collect->offline, &resolved, &fetch_error);
+    bool resolved_ok;
+    if (lock_used && collect->mode == REGISTRY_BUILD && expected_rev.len > 0) {
+        string_append_str(&resolved, expected_rev.data);
+        resolved_ok = true;
+    } else {
+        resolved_ok = cast_resolve_rev_with_fetch(dep->name.data, bare_path.data, dep->git.data, target_spec.data,
+                                                  collect->offline, &resolved, &fetch_error);
+    }
     if (!resolved_ok) {
         if (dep->tag.len > 0) {
             string_append_fmt(out_error, "dependency `%s`: tag `%s` not found in `%s`", dep->name.data, target_tag.data, dep->git.data);

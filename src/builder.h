@@ -32,5 +32,7 @@ void builder_free(Builder *b);
 double cast_monotonic_seconds(void);
 bool builder_build(const Builder *b, BuildResult *out_res, String *out_error);
 bool builder_check(const Builder *b, String *out_error);
+/* Depfile freshness shared by build, check, and test compiles. */
+bool cast_builder_recompile_needed(const char *src, const char *obj, const char *depfile, bool force);
 
 #endif

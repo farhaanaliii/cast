@@ -4,6 +4,7 @@
 #include "manifest_internal.h"
 #include <string.h>
 #include <ctype.h>
+#include <stdlib.h>
 
 static void split_flags(const char *text, Array *out_flags) {
     String token = string_create(NULL);
@@ -50,9 +51,19 @@ static void pkg_config_entry_parts(const char *entry, String *out_name, String *
     }
 }
 
+typedef struct {
+    String key;
+    String cflags;
+    String libs;
+} PkgConfigCache;
+static PkgConfigCache *pkg_cache = NULL;
+static size_t pkg_cache_len = 0;
+
 bool cast_dependencies_resolve_pkg_config(const Manifest *manifest, ResolvedDependencies *out, String *out_error) {
     if (manifest->build.pkg_config.len == 0) return true;
 
+    String cache_key = string_create(NULL);
+    String mode_output[2] = { string_create(NULL), string_create(NULL) };
     Array names = string_array_create();
     Array hints = string_array_create();
     String pkg_config_path = string_create(NULL);
@@ -71,6 +82,19 @@ bool cast_dependencies_resolve_pkg_config(const Manifest *manifest, ResolvedDepe
         string_array_push(&hints, hint.data);
         string_free(&name);
         string_free(&hint);
+    }
+
+    for (size_t i = 0; i < names.len; i++) string_append_fmt(&cache_key, "%s\n", string_array_get(&names, i));
+    for (size_t i = 0; i < pkg_cache_len; i++) {
+        if (string_equals(&pkg_cache[i].key, cache_key.data)) {
+            split_flags(pkg_cache[i].cflags.data, &out->compile_flags);
+            split_flags(pkg_cache[i].libs.data, &out->link_args);
+            string_append_line(&out->fingerprint_input, pkg_cache[i].cflags.data);
+            string_append_line(&out->fingerprint_input, pkg_cache[i].libs.data);
+            string_free(&cache_key);
+            ok = true;
+            goto done;
+        }
     }
 
     if (!fs_which("pkg-config", &pkg_config_path)) {
@@ -119,13 +143,22 @@ bool cast_dependencies_resolve_pkg_config(const Manifest *manifest, ResolvedDepe
             }
             goto done;
         }
+        string_append_str(&mode_output[mode], res.stdout_buf.data);
         split_flags(res.stdout_buf.data, mode == 0 ? &out->compile_flags : &out->link_args);
         string_append_line(&out->fingerprint_input, res.stdout_buf.data);
         process_result_free(&res);
     }
 
+    pkg_cache = realloc(pkg_cache, (pkg_cache_len + 1) * sizeof(PkgConfigCache));
+    pkg_cache[pkg_cache_len].key = string_clone(&cache_key);
+    pkg_cache[pkg_cache_len].cflags = string_clone(&mode_output[0]);
+    pkg_cache[pkg_cache_len].libs = string_clone(&mode_output[1]);
+    pkg_cache_len++;
     ok = true;
 done:
+    string_free(&cache_key);
+    string_free(&mode_output[0]);
+    string_free(&mode_output[1]);
     string_free(&pkg_config_path);
     string_array_free(&names);
     string_array_free(&hints);

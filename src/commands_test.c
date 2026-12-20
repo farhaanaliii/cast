@@ -79,10 +79,15 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
         String name;
         String bin;
         String obj;
+        String depfile;
+        String args_stamp;
         bool compiled;
+        bool needs_compile;
     } TestTarget;
     TestTarget *targets = calloc(test_sources.len, sizeof(TestTarget));
     ProcessJob *compile_jobs = calloc(test_sources.len, sizeof(ProcessJob));
+    size_t *job_targets = calloc(test_sources.len, sizeof(size_t));
+    size_t compile_job_count = 0;
 
     for (size_t i = 0; i < test_sources.len; i++) {
         const char *test_src = (const char *)array_get(&test_sources, i);
@@ -102,28 +107,45 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
         targets[i].obj = string_create(NULL);
         string_replace(&targets[i].obj, fs_path_join(test_bin_dir.data, obj_name.data));
         string_free(&obj_name);
+        targets[i].depfile = string_create_fmt("%s.d", targets[i].obj.data);
+        targets[i].args_stamp = string_create_fmt("%s.args", targets[i].obj.data);
 
-        print_status("Compiling", COLOR_BOLD_GREEN, "test `%s`", targets[i].name.data);
-        Array args = compiler_compile_args(&compiler, &manifest, cwd.data, test_src, targets[i].obj.data, NULL, release, &resolved.include_dirs, &resolved.compile_flags);
-        if (verbose) process_print_command(compiler.path.data, &args);
-        compile_jobs[i] = process_job_create(compiler.path.data, &args);
+        Array args = compiler_compile_args(&compiler, &manifest, cwd.data, test_src, targets[i].obj.data, targets[i].depfile.data, release, &resolved.include_dirs, &resolved.compile_flags);
+        /* Args stamp catches flag and dependency changes depfile
+         * mtimes cannot see; depfile catches source/header edits. */
+        String args_text = string_create(compiler.path.data);
+        for (size_t j = 0; j < args.len; j++) string_append_fmt(&args_text, "\n%s", string_array_get(&args, j));
+        String stored_args = string_create(NULL);
+        bool args_same = fs_read_file(targets[i].args_stamp.data, &stored_args) && string_equals(&stored_args, args_text.data);
+        string_free(&stored_args);
+        targets[i].needs_compile = !args_same || cast_builder_recompile_needed(test_src, targets[i].obj.data, targets[i].depfile.data, false);
+        if (targets[i].needs_compile) {
+            print_status("Compiling", COLOR_BOLD_GREEN, "test `%s`", targets[i].name.data);
+            if (verbose) process_print_command(compiler.path.data, &args);
+            job_targets[compile_job_count] = i;
+            compile_jobs[compile_job_count++] = process_job_create(compiler.path.data, &args);
+            fs_write_file(targets[i].args_stamp.data, args_text.data);
+        }
+        string_free(&args_text);
         string_array_free(&args);
     }
 
-    process_run_jobs(compile_jobs, test_sources.len, jobs > 0 ? jobs : process_default_jobs());
+    process_run_jobs(compile_jobs, compile_job_count, jobs > 0 ? jobs : process_default_jobs());
 
-    for (size_t i = 0; i < test_sources.len; i++) {
-        if (process_job_failed(&compile_jobs[i])) {
-            process_print_captured(&compile_jobs[i].result.stderr_buf);
+    for (size_t i = 0; i < test_sources.len; i++) targets[i].compiled = !targets[i].needs_compile;
+    for (size_t j = 0; j < compile_job_count; j++) {
+        size_t i = job_targets[j];
+        if (process_job_failed(&compile_jobs[j])) {
+            process_print_captured(&compile_jobs[j].result.stderr_buf);
             print_error("failed to compile test `%s`", targets[i].name.data);
-            targets[i].compiled = false;
             failed++;
         } else {
             targets[i].compiled = true;
         }
-        process_job_free(&compile_jobs[i]);
+        process_job_free(&compile_jobs[j]);
     }
     free(compile_jobs);
+    free(job_targets);
 
     bool use_color = colors_use_color();
     const char *green = use_color ? COLOR_BOLD_GREEN : "";
@@ -139,6 +161,14 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
             string_array_push(&link_objects, build_res.target_path.data);
         }
 
+        int64_t bin_mtime = 0, obj_mtime = 0, artifact_mtime = 0;
+        bool link_fresh = !targets[i].needs_compile && fs_get_mtime_ns(targets[i].bin.data, &bin_mtime) &&
+                          fs_get_mtime_ns(targets[i].obj.data, &obj_mtime) && bin_mtime >= obj_mtime &&
+                          (string_equals(&manifest.package.target_type, "bin") ||
+                           (fs_get_mtime_ns(build_res.target_path.data, &artifact_mtime) && bin_mtime >= artifact_mtime));
+        if (link_fresh) {
+            string_array_free(&link_objects);
+        } else {
         ProcessResult link_res = compiler_link_executable(&compiler, &manifest, &link_objects, targets[i].bin.data, release, verbose, &resolved.link_artifacts, &resolved.link_args);
         string_array_free(&link_objects);
 
@@ -150,6 +180,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
             continue;
         }
         process_result_free(&link_res);
+        }
 
         String rel_bin = fs_path_relative_to_cwd(targets[i].bin.data);
         print_status("Running", COLOR_BOLD_GREEN, "test `%s` (%s)", targets[i].name.data, rel_bin.data);
@@ -168,6 +199,8 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
         string_free(&targets[i].name);
         string_free(&targets[i].bin);
         string_free(&targets[i].obj);
+        string_free(&targets[i].depfile);
+        string_free(&targets[i].args_stamp);
     }
     free(targets);
 

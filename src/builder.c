@@ -131,7 +131,6 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
 
     if (!cast_builder_write_generated(b, out_error)) goto done;
     if (!sources_resolve(b->manifest, b->project_dir, b->release, &sources, out_error)) goto done;
-    if (!cast_builder_write_compile_commands(b, &sources, out_error)) goto done;
     if (!cast_builder_compute_fingerprint(b, &sources, &fingerprint, out_error)) goto done;
 
     string_replace(&fingerprint_path, fs_path_join(out_dir.data, ".cast-fingerprint"));
@@ -142,6 +141,13 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
         fingerprint_matches = string_equals(&stored_fingerprint, fingerprint.data);
     }
     string_free(&stored_fingerprint);
+    /* Warm no-op: fingerprint covers flags, sources, deps, so an
+     * existing compile_commands.json is already exact. Rebuilding
+     * the JSON per run was O(sources x flags) for nothing. */
+    String compile_commands_path = fs_path_join(b->project_dir, "compile_commands.json");
+    bool skip_compile_commands = fingerprint_matches && fs_exists(compile_commands_path.data);
+    string_free(&compile_commands_path);
+    if (!skip_compile_commands && !cast_builder_write_compile_commands(b, &sources, out_error)) goto done;
     bool force_recompile = !fingerprint_matches;
 
     typedef struct {
@@ -369,11 +375,6 @@ bool builder_check(const Builder *b, String *out_error) {
         return false;
     }
 
-    if (!cast_builder_write_compile_commands(b, &sources, out_error)) {
-        string_array_free(&sources);
-        return false;
-    }
-
     /* Incremental check, same shape as build: a stamp per source
      * plus the compiler depfile, gated by the build fingerprint.
      * Warm check spawns no compiler at all; a touched source or
@@ -410,6 +411,16 @@ bool builder_check(const Builder *b, String *out_error) {
         force = !string_equals(&stored, fingerprint.data);
     }
     string_free(&stored);
+    String compile_commands_path = fs_path_join(b->project_dir, "compile_commands.json");
+    bool skip_compile_commands = !force && fs_exists(compile_commands_path.data);
+    string_free(&compile_commands_path);
+    if (!skip_compile_commands && !cast_builder_write_compile_commands(b, &sources, out_error)) {
+        string_free(&fingerprint);
+        string_free(&fingerprint_path);
+        string_free(&check_dir);
+        string_array_free(&sources);
+        return false;
+    }
 
     typedef struct {
         const char *src;
