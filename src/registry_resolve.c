@@ -168,10 +168,14 @@ PinnedPackage *cast_registry_resolve_registry(CastCollect *collect, const Manife
     String bare_path = string_create(NULL);
     PinnedPackage *pkg = NULL;
     bool bare_ok = cast_ensure_bare(dep->name.data, git_url.data, collect->offline, &bare_path, out_error);
-    /* No upfront bare fetch on update/add: the index pins the rev,
-     * resolve below fetches only when the rev or tag is missing
-     * locally. Fetching every upstream repo made update network
-     * bound per dependency, Cargo fetches the index only. */
+    /* No upfront bare fetch on update/add when the index pins the
+     * rev: resolve below fetches only on a local miss. Fetching
+     * every upstream repo made update network bound per
+     * dependency, Cargo fetches the index only. Tag-only entries
+     * pin no rev, so update must fetch to see a moved tag. */
+    if (bare_ok && selected && !collect->offline && rev.len == 0) {
+        bare_ok = cast_fetch_bare(dep->name.data, bare_path.data, git_url.data, out_error);
+    }
     if (bare_ok) {
         String spec = string_create(NULL);
         if (tag.len > 0) {
