@@ -63,6 +63,7 @@ def main(argv: list[str]) -> int:
     sub(texts, readme, r"CAST_VERSION=v[0-9][^`,]*", f"CAST_VERSION=v{version}")
     sub(texts, readme, r"^cast \d+\.\d+\.\d+(?:-\w+\.\d+)?$", f"cast {version}")
     sub(texts, matrix_basic, r'check_out "version output" "cast [^"]+"', f'check_out "version output" "cast {version}"')
+    sub(texts, matrix_basic, r"grep -qE '\^cast [^']+'", "grep -qE '^cast " + version.replace(".", r"\.") + "$'")
     sub(texts, bug_template, r'placeholder: "cast [^"]+"', f'placeholder: "cast {version}"')
     sentence = f"Cast is currently {stage} (`{version}`), not stable yet." if stage else f"Cast is currently stable (`{version}`)."
     sub(texts, readme, r"Cast is currently \w+ \(`[^`]+`\)(?:, not stable yet)?\.", sentence)

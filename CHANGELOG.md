@@ -7,6 +7,8 @@ and Cast follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.0-beta.2] - 2026-12-20
+
 ### Added
 
 - The public package index is built in as the default `cast`
@@ -163,5 +165,6 @@ C++.
 - Unit tests for the TOML, depfile, and version parsers and Windows argument
   quoting, plus deterministic parser fuzzing in CI.
 
-[Unreleased]: https://github.com/farhaanaliii/cast/compare/v0.1.0-beta.1...HEAD
+[Unreleased]: https://github.com/farhaanaliii/cast/compare/v0.1.0-beta.2...HEAD
+[0.1.0-beta.2]: https://github.com/farhaanaliii/cast/releases/tag/v0.1.0-beta.2
 [0.1.0-beta.1]: https://github.com/farhaanaliii/cast/releases/tag/v0.1.0-beta.1
