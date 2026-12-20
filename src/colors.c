@@ -47,94 +47,64 @@ bool colors_use_color(void) {
 
 /* Cargo sends status to stderr, keeping stdout for the program or
  * machine-readable output. Headers are right-aligned in 12 columns. */
+static void print_colored(FILE *stream, const char *color, int width, const char *prefix, const char *suffix, const char *fmt, va_list args) {
+    if (colors_use_color_for(stream)) fprintf(stream, "%s", color);
+    fprintf(stream, "%*s", width, prefix);
+    if (colors_use_color_for(stream)) fprintf(stream, "%s", COLOR_RESET);
+    fprintf(stream, "%s", suffix);
+    vfprintf(stream, fmt, args);
+    fputc('\n', stream);
+    fflush(stream);
+}
+
 void print_status(const char *header, const char *color, const char *fmt, ...) {
-    if (colors_use_color_for(stderr)) {
-        fprintf(stderr, "%s%12s%s ", color, header, COLOR_RESET);
-    } else {
-        fprintf(stderr, "%12s ", header);
-    }
     va_list args;
     va_start(args, fmt);
-    vfprintf(stderr, fmt, args);
+    print_colored(stderr, color, 12, header, " ", fmt, args);
     va_end(args);
-    fputc('\n', stderr);
-    fflush(stderr);
 }
 
 static void print_label(const char *label, const char *color, const char *fmt, va_list args) {
-    if (colors_use_color_for(stderr)) {
-        fprintf(stderr, "%s%s%s: ", color, label, COLOR_RESET);
-    } else {
-        fprintf(stderr, "%s: ", label);
-    }
-    vfprintf(stderr, fmt, args);
-    fputc('\n', stderr);
-    fflush(stderr);
+    print_colored(stderr, color, 0, label, ": ", fmt, args);
 }
 
-void print_error(const char *fmt, ...) {
-    va_list args;
-    va_start(args, fmt);
-    print_label("error", COLOR_BOLD_RED, fmt, args);
-    va_end(args);
-}
+#define PRINT_LABEL(name, label, color) \
+    void name(const char *fmt, ...) { \
+        va_list args; \
+        va_start(args, fmt); \
+        print_label(label, color, fmt, args); \
+        va_end(args); \
+    }
+PRINT_LABEL(print_error, "error", COLOR_BOLD_RED)
+PRINT_LABEL(print_warning, "warning", COLOR_BOLD_YELLOW)
+PRINT_LABEL(print_note, "note", COLOR_BOLD_CYAN)
+PRINT_LABEL(print_help_hint, "help", COLOR_BOLD_CYAN)
+#undef PRINT_LABEL
 
 void print_error_string(const String *error) {
     print_error("%s", error->data);
 }
 
-void print_warning(const char *fmt, ...) {
-    va_list args;
-    va_start(args, fmt);
-    print_label("warning", COLOR_BOLD_YELLOW, fmt, args);
-    va_end(args);
-}
-
-void print_note(const char *fmt, ...) {
-    va_list args;
-    va_start(args, fmt);
-    print_label("note", COLOR_BOLD_CYAN, fmt, args);
-    va_end(args);
-}
-
-void print_help_hint(const char *fmt, ...) {
-    va_list args;
-    va_start(args, fmt);
-    print_label("help", COLOR_BOLD_CYAN, fmt, args);
-    va_end(args);
+static void print_usage_to(FILE *stream, const char *fmt, va_list args) {
+    print_colored(stream, COLOR_BOLD_UNDERLINE, 0, "Usage:", " ", fmt, args);
 }
 
 void print_usage(const char *fmt, ...) {
-    if (colors_use_color_for(stderr)) {
-        fprintf(stderr, "%sUsage:%s ", COLOR_BOLD_UNDERLINE, COLOR_RESET);
-    } else {
-        fprintf(stderr, "Usage: ");
-    }
     va_list args;
     va_start(args, fmt);
-    vfprintf(stderr, fmt, args);
+    print_usage_to(stderr, fmt, args);
     va_end(args);
-    fputc('\n', stderr);
-    fflush(stderr);
 }
 
 void print_help_heading(const char *heading) {
-    if (colors_use_color_for(stdout)) {
-        printf("%s%s%s\n", COLOR_BOLD_UNDERLINE, heading, COLOR_RESET);
-    } else {
-        printf("%s\n", heading);
-    }
+    if (colors_use_color_for(stdout)) printf("%s%s%s\n", COLOR_BOLD_UNDERLINE, heading, COLOR_RESET);
+    else printf("%s\n", heading);
 }
 
 void print_help_usage(const char *fmt, ...) {
-    if (colors_use_color_for(stdout)) {
-        printf("%sUsage:%s ", COLOR_BOLD_UNDERLINE, COLOR_RESET);
-    } else {
-        printf("Usage: ");
-    }
     va_list args;
     va_start(args, fmt);
-    vprintf(fmt, args);
+    print_usage_to(stdout, fmt, args);
     va_end(args);
-    printf("\n\n");
+    printf("\n");
 }

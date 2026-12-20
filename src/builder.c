@@ -193,10 +193,8 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
         const char *first_failed_src = NULL;
         const char *first_missing_depfile = NULL;
         for (size_t i = 0; i < task_count; i++) {
-            if (!jobs[i].finished || jobs[i].result.exit_code != 0) {
-                if (jobs[i].result.stderr_buf.len > 0) {
-                    fprintf(stderr, "%s\n", jobs[i].result.stderr_buf.data);
-                }
+            if (process_job_failed(&jobs[i])) {
+                process_print_captured(&jobs[i].result.stderr_buf);
                 if (!first_failed_src) first_failed_src = tasks[i].src.data;
             } else if (!fs_exists(tasks[i].depfile.data)) {
                 if (!first_missing_depfile) first_missing_depfile = tasks[i].depfile.data;
@@ -210,7 +208,7 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
             /* Remove partial objects and depfiles from failed or
              * interrupted jobs so the next build cannot trust them. */
             for (size_t i = 0; i < task_count; i++) {
-                if (!jobs[i].finished || jobs[i].result.exit_code != 0) {
+                if (process_job_failed(&jobs[i])) {
                     fs_remove_file(tasks[i].obj.data);
                     fs_remove_file(tasks[i].depfile.data);
                 }
@@ -297,9 +295,7 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
         string_array_free(&link_objects);
         string_array_free(&link_args);
         if (res.exit_code != 0) {
-            if (res.stderr_buf.len > 0) {
-                fprintf(stderr, "%s\n", res.stderr_buf.data);
-            }
+            process_print_captured(&res.stderr_buf);
             string_append_fmt(out_error, "linking target `%s` failed", bin_path.data);
             process_result_free(&res);
             goto done;
@@ -400,10 +396,8 @@ bool builder_check(const Builder *b, String *out_error) {
 
     const char *first_failed_src = NULL;
     for (size_t i = 0; i < sources.len; i++) {
-        if (!jobs[i].finished || jobs[i].result.exit_code != 0) {
-            if (jobs[i].result.stderr_buf.len > 0) {
-                fprintf(stderr, "%s\n", jobs[i].result.stderr_buf.data);
-            }
+        if (process_job_failed(&jobs[i])) {
+            process_print_captured(&jobs[i].result.stderr_buf);
             if (!first_failed_src) first_failed_src = (const char *)array_get(&sources, i);
         }
         process_job_free(&jobs[i]);

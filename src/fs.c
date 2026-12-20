@@ -119,6 +119,30 @@ static void mkdir_error(String *out_error, const char *path, const char *reason)
     if (out_error) string_append_fmt(out_error, "`%s`: %s", path, reason);
 }
 
+/* Append "`path`: <OS reason>" for a captured error code: a Windows
+ * error code on Windows, errno elsewhere. Callers capture the code
+ * immediately after the failing call. */
+static void append_os_error(String *out_error, const char *path, unsigned long code) {
+#ifdef _WIN32
+    char *message = NULL;
+    DWORD written = FormatMessageA(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM |
+                                       FORMAT_MESSAGE_IGNORE_INSERTS,
+                                   NULL, (DWORD)code, 0, (LPSTR)&message, 0, NULL);
+    if (written > 0 && message) {
+        while (written > 0 && (message[written - 1] == '\r' || message[written - 1] == '\n' ||
+                               message[written - 1] == ' ' || message[written - 1] == '.')) {
+            message[--written] = '\0';
+        }
+        string_append_fmt(out_error, "`%s`: %s (error %lu)", path, message, code);
+        LocalFree(message);
+    } else {
+        string_append_fmt(out_error, "`%s`: Windows error %lu", path, code);
+    }
+#else
+    string_append_fmt(out_error, "`%s`: %s", path, strerror((int)code));
+#endif
+}
+
 static bool mkdir_one(const char *path, String *out_error) {
     if (fs_is_dir(path)) return true;
     if (fs_exists(path)) {
@@ -129,26 +153,13 @@ static bool mkdir_one(const char *path, String *out_error) {
     if (CreateDirectoryA(path, NULL)) return true;
     DWORD code = GetLastError();
     if (code == ERROR_ALREADY_EXISTS && fs_is_dir(path)) return true;
-    char *message = NULL;
-    DWORD written = FormatMessageA(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM |
-                                       FORMAT_MESSAGE_IGNORE_INSERTS,
-                                   NULL, code, 0, (LPSTR)&message, 0, NULL);
-    if (written > 0 && message) {
-        while (written > 0 && (message[written - 1] == '\r' || message[written - 1] == '\n' ||
-                               message[written - 1] == ' ' || message[written - 1] == '.')) {
-            message[--written] = '\0';
-        }
-        if (out_error) string_append_fmt(out_error, "`%s`: %s (error %lu)", path, message, (unsigned long)code);
-        LocalFree(message);
-    } else if (out_error) {
-        string_append_fmt(out_error, "`%s`: Windows error %lu", path, (unsigned long)code);
-    }
+    if (out_error) append_os_error(out_error, path, (unsigned long)code);
     return false;
 #else
     if (mkdir(path, 0755) == 0) return true;
     int code = errno;
     if (code == EEXIST && fs_is_dir(path)) return true;
-    if (out_error) string_append_fmt(out_error, "`%s`: %s", path, strerror(code));
+    if (out_error) append_os_error(out_error, path, (unsigned long)code);
     return false;
 #endif
 }
@@ -221,23 +232,9 @@ bool fs_mkdir_p(const char *path) {
 static void remove_error(String *out_error, const char *path) {
     if (!out_error || out_error->len > 0) return;
 #ifdef _WIN32
-    DWORD code = GetLastError();
-    char *message = NULL;
-    DWORD written = FormatMessageA(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM |
-                                       FORMAT_MESSAGE_IGNORE_INSERTS,
-                                   NULL, code, 0, (LPSTR)&message, 0, NULL);
-    if (written > 0 && message) {
-        while (written > 0 && (message[written - 1] == '\r' || message[written - 1] == '\n' ||
-                               message[written - 1] == ' ' || message[written - 1] == '.')) {
-            message[--written] = '\0';
-        }
-        string_append_fmt(out_error, "`%s`: %s (error %lu)", path, message, (unsigned long)code);
-        LocalFree(message);
-    } else {
-        string_append_fmt(out_error, "`%s`: Windows error %lu", path, (unsigned long)code);
-    }
+    append_os_error(out_error, path, (unsigned long)GetLastError());
 #else
-    string_append_fmt(out_error, "`%s`: %s", path, strerror(errno));
+    append_os_error(out_error, path, (unsigned long)errno);
 #endif
 }
 

@@ -194,8 +194,8 @@ bool cmd_fmt(bool check_only) {
     ProcessResult res = process_run(clang_fmt.data, &args);
     bool ok = (res.exit_code == 0);
     if (!ok) {
-        if (res.stdout_buf.len > 0) fprintf(stderr, "%s\n", res.stdout_buf.data);
-        if (res.stderr_buf.len > 0) fprintf(stderr, "%s\n", res.stderr_buf.data);
+        process_print_captured(&res.stdout_buf);
+        process_print_captured(&res.stderr_buf);
         if (check_only) {
             print_error("code formatting issues detected");
         } else {

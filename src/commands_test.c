@@ -115,10 +115,8 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
     process_run_jobs(compile_jobs, test_sources.len, jobs > 0 ? jobs : process_default_jobs());
 
     for (size_t i = 0; i < test_sources.len; i++) {
-        if (!compile_jobs[i].finished || compile_jobs[i].result.exit_code != 0) {
-            if (compile_jobs[i].result.stderr_buf.len > 0) {
-                fprintf(stderr, "%s\n", compile_jobs[i].result.stderr_buf.data);
-            }
+        if (process_job_failed(&compile_jobs[i])) {
+            process_print_captured(&compile_jobs[i].result.stderr_buf);
             print_error("failed to compile test `%s`", targets[i].name.data);
             targets[i].compiled = false;
             failed++;
@@ -147,9 +145,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
         string_array_free(&link_objects);
 
         if (link_res.exit_code != 0) {
-            if (link_res.stderr_buf.len > 0) {
-                fprintf(stderr, "%s\n", link_res.stderr_buf.data);
-            }
+            process_print_captured(&link_res.stderr_buf);
             print_error("failed to link test `%s`", targets[i].name.data);
             process_result_free(&link_res);
             failed++;

@@ -16,6 +16,13 @@ bool cast_platform_is_empty(const PlatformConfig *platform);
 bool cast_parse_platform_section(const TomlSection *sec, const char *context, bool allow_generate_lines, PlatformConfig *out_platform, String *out_error);
 bool cast_parse_platform_profile_section(const TomlSection *sec, const char *context, Array *out_flags, Array *out_ldflags, String *out_error);
 bool cast_value_in(const char *value, const char *const *options, size_t count);
+/* cast_value_in with the option list inline: CAST_VALUE_IN(v, "a", "b"). */
+#define CAST_VALUE_IN(value, ...) \
+    cast_value_in((value), (const char *const[]){ __VA_ARGS__ }, sizeof((const char *const[]){ __VA_ARGS__ }) / sizeof(const char *))
+/* Match "<platform>" or "<platform>.<suffix>" at the start of rest
+ * (the text after "platforms."). Returns the platform index or -1,
+ * and points out_suffix at the "." or the terminating NUL. */
+int cast_platform_prefix(const char *rest, const char **out_suffix);
 const char *cast_toml_type_name(TomlType type);
 bool cast_valid_lang_edition_target(const char *lang, const char *edition, const char *target_type,
                                     const char *context, int lang_line, int edition_line, int target_line,

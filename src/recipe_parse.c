@@ -293,22 +293,12 @@ bool recipe_parse_subsection(const TomlSection *sec, const char *prefix, const c
         return true;
     }
     if (strncmp(rest, "platforms.", 10) == 0) {
-        const char *platform_rest = rest + 10;
-        int platform = -1;
-        size_t platform_len = 0;
-        for (int i = 0; i < 3; i++) {
-            const char *name = recipe_platform_name(i);
-            size_t len = strlen(name);
-            if (strncmp(platform_rest, name, len) == 0 && (platform_rest[len] == '\0' || platform_rest[len] == '.')) {
-                platform = i;
-                platform_len = len;
-            }
-        }
+        const char *suffix = NULL;
+        int platform = cast_platform_prefix(rest + 10, &suffix);
         if (platform < 0) {
             string_append_fmt(out_error, "%s: line %d: unknown platform in [%s], expected windows, linux, or macos", context, sec->line, sec->name);
             return false;
         }
-        const char *suffix = platform_rest + platform_len;
         PlatformConfig *target = &recipe->platforms[platform];
         if (suffix[0] == '\0') {
             PlatformConfig parsed;

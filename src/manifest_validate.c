@@ -114,12 +114,10 @@ const char *cast_manifest_dependency_section_name(const TomlSection *sec) {
 }
 
 static bool validate_dependency_section(const TomlDoc *doc, const TomlSection *sec, const char *context, String *out_error) {
-    static const char *const string_keys[] = { "git", "tag", "rev", "version", "registry", "lang", "edition", "target_type", "subsystem" };
-    static const char *const array_keys[] = { "sources", "exclude", "include_dirs", "defines", "flags", "libs", "pkg_config", "depends", "public_defines", "ldflags", "resources" };
     for (size_t j = 0; j < sec->pairs.len; j++) {
         const TomlPair *pair = (const TomlPair *)array_get(&sec->pairs, j);
-        bool is_string = cast_value_in(pair->key, string_keys, sizeof(string_keys) / sizeof(string_keys[0]));
-        bool is_array = cast_value_in(pair->key, array_keys, sizeof(array_keys) / sizeof(array_keys[0]));
+        bool is_string = CAST_VALUE_IN(pair->key, "git", "tag", "rev", "version", "registry", "lang", "edition", "target_type", "subsystem");
+        bool is_array = CAST_VALUE_IN(pair->key, "sources", "exclude", "include_dirs", "defines", "flags", "libs", "pkg_config", "depends", "public_defines", "ldflags", "resources");
         if (!is_string && !is_array) {
             string_append_fmt(out_error, "%s: line %d: unknown key `%s` in [%s]", context, pair->line, pair->key, sec->name);
             return false;
@@ -215,7 +213,6 @@ static bool validate_dependency_section(const TomlDoc *doc, const TomlSection *s
 
 bool cast_manifest_validate(const TomlDoc *doc, const char *path, String *out_error) {
     String context = string_create_fmt("invalid manifest in `%s`", path);
-    static const char *const sections[] = { "package", "build", "profile.debug", "profile.release", "dependencies", "registries" };
     for (size_t i = 0; i < doc->sections.len; i++) {
         const TomlSection *sec = (const TomlSection *)array_get(&doc->sections, i);
         if (sec->name[0] == '\0') {
@@ -233,23 +230,12 @@ bool cast_manifest_validate(const TomlDoc *doc, const char *path, String *out_er
             return false;
         }
         if (strncmp(sec->name, "platforms.", 10) == 0) {
-            const char *platform_rest = sec->name + 10;
-            bool known_platform = false;
-            size_t platform_len = 0;
-            for (int p = 0; p < 3; p++) {
-                const char *name = recipe_platform_name(p);
-                size_t len = strlen(name);
-                if (strncmp(platform_rest, name, len) == 0 && (platform_rest[len] == '\0' || platform_rest[len] == '.')) {
-                    known_platform = true;
-                    platform_len = len;
-                }
-            }
-            if (!known_platform) {
+            const char *suffix = NULL;
+            if (cast_platform_prefix(sec->name + 10, &suffix) < 0) {
                 string_append_fmt(out_error, "%s: line %d: unknown platform in [%s], expected windows, linux, or macos", context.data, sec->line, sec->name);
                 string_free(&context);
                 return false;
             }
-            const char *suffix = platform_rest + platform_len;
             if (suffix[0] == '\0') {
                 PlatformConfig parsed;
                 if (!cast_parse_platform_section(sec, context.data, false, &parsed, out_error)) {
@@ -291,7 +277,7 @@ bool cast_manifest_validate(const TomlDoc *doc, const char *path, String *out_er
                 string_free(&base_name);
             }
         }
-        if (!is_dep_section && !is_dep_subsection && !cast_value_in(sec->name, sections, sizeof(sections) / sizeof(sections[0]))) {
+        if (!is_dep_section && !is_dep_subsection && !CAST_VALUE_IN(sec->name, "package", "build", "profile.debug", "profile.release", "dependencies", "registries")) {
             string_append_fmt(out_error, "%s: line %d: unknown section [%s]", context.data, sec->line, sec->name);
             string_free(&context);
             return false;

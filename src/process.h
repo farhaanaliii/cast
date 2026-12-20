@@ -38,6 +38,10 @@ void process_print_command(const char *cmd_prog, const Array *args);
 
 ProcessJob process_job_create(const char *cmd_prog, const Array *args);
 void process_job_free(ProcessJob *job);
+/* A job that never finished, or finished with a nonzero exit. */
+bool process_job_failed(const ProcessJob *job);
+/* Print captured child output to stderr when it is non-empty. */
+void process_print_captured(const String *captured);
 bool process_run_jobs(ProcessJob *jobs, size_t count, size_t max_parallel);
 /* True after SIGINT/SIGTERM (or console Ctrl+C) interrupted a job
  * pool. The pool stops launching, terminates running children, and

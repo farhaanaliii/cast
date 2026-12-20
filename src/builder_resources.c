@@ -170,7 +170,7 @@ bool cast_builder_compile_resources(const Builder *b, const char *deps_dir, Arra
             ProcessResult res = process_run(windres.data, &args);
             string_array_free(&args);
             if (res.exit_code != 0) {
-                if (res.stderr_buf.len > 0) fprintf(stderr, "%s\n", res.stderr_buf.data);
+                process_print_captured(&res.stderr_buf);
                 string_append_fmt(out_error, "could not compile resource `%s` with windres", resource);
                 process_result_free(&res);
                 string_free(&obj_path);

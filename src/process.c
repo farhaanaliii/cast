@@ -74,6 +74,14 @@ void process_job_free(ProcessJob *job) {
     string_free(&job->stderr_data);
 }
 
+bool process_job_failed(const ProcessJob *job) {
+    return !job->finished || job->result.exit_code != 0;
+}
+
+void process_print_captured(const String *captured) {
+    if (captured->len > 0) fprintf(stderr, "%s\n", captured->data);
+}
+
 size_t process_default_jobs(void) {
 #ifdef _WIN32
     SYSTEM_INFO info;

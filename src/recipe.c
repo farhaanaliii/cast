@@ -19,6 +19,18 @@ const char *recipe_platform_name(int platform) {
     return names[platform];
 }
 
+int cast_platform_prefix(const char *rest, const char **out_suffix) {
+    for (int i = 0; i < 3; i++) {
+        const char *name = recipe_platform_name(i);
+        size_t len = strlen(name);
+        if (strncmp(rest, name, len) == 0 && (rest[len] == '\0' || rest[len] == '.')) {
+            *out_suffix = rest + len;
+            return i;
+        }
+    }
+    return -1;
+}
+
 /* The string-array fields of PlatformConfig and Recipe, listed once
  * for init, free, clone, and emptiness instead of four copies. */
 static const size_t platform_array_offsets[] = {
@@ -170,16 +182,13 @@ bool cast_valid_lang_edition_target(const char *lang, const char *edition, const
         string_append_fmt(out_error, "%s: line %d: key `lang` in %s must be \"c\" or \"cpp\", got \"%s\"", context, lang_line, where, lang);
         return false;
     }
-    static const char *const c_editions[] = { "c89", "c90", "c99", "c11", "c17", "c23", "gnu89", "gnu90", "gnu99", "gnu11", "gnu17", "gnu23" };
-    static const char *const cpp_editions[] = { "c++98", "c++03", "c++11", "c++14", "c++17", "c++20", "c++23", "c++26", "gnu++98", "gnu++03", "gnu++11", "gnu++14", "gnu++17", "gnu++20", "gnu++23", "gnu++26" };
-    bool edition_ok = is_c ? cast_value_in(edition, c_editions, sizeof(c_editions) / sizeof(c_editions[0]))
-                           : cast_value_in(edition, cpp_editions, sizeof(cpp_editions) / sizeof(cpp_editions[0]));
+    bool edition_ok = is_c ? CAST_VALUE_IN(edition, "c89", "c90", "c99", "c11", "c17", "c23", "gnu89", "gnu90", "gnu99", "gnu11", "gnu17", "gnu23")
+                           : CAST_VALUE_IN(edition, "c++98", "c++03", "c++11", "c++14", "c++17", "c++20", "c++23", "c++26", "gnu++98", "gnu++03", "gnu++11", "gnu++14", "gnu++17", "gnu++20", "gnu++23", "gnu++26");
     if (!edition_ok) {
         string_append_fmt(out_error, "%s: line %d: key `edition` in %s is not a supported %s edition, got \"%s\"", context, edition_line, where, is_c ? "C" : "C++", edition);
         return false;
     }
-    static const char *const target_types[] = { "bin", "staticlib", "dylib", "sharedlib", "cdylib", "dll" };
-    if (!cast_value_in(target_type, target_types, sizeof(target_types) / sizeof(target_types[0]))) {
+    if (!CAST_VALUE_IN(target_type, "bin", "staticlib", "dylib", "sharedlib", "cdylib", "dll")) {
         string_append_fmt(out_error, "%s: line %d: key `target_type` in %s must be \"bin\", \"staticlib\", or \"dylib\", got \"%s\"", context, target_line, where, target_type);
         return false;
     }
