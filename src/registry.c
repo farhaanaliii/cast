@@ -91,7 +91,7 @@ static PinnedPackage *resolve_pinned(CastCollect *collect, const Manifest *decla
         cast_registry_lock_mismatch(out_error, dep->name.data, "the lock has no entry for it");
         return NULL;
     }
-    bool selected = collect->mode == REGISTRY_UPDATE &&
+    bool selected = (collect->mode == REGISTRY_UPDATE || collect->mode == REGISTRY_ADD) &&
                     (!collect->update_name || strcmp(collect->update_name, dep->name.data) == 0);
     if (dep->kind == DEP_REGISTRY) {
         return cast_registry_resolve_registry(collect, declaring, dep, lock_entry, selected, out_error);
@@ -231,7 +231,7 @@ static bool registry_collect_locked(const Manifest *root, const char *root_dir, 
 
     bool ok = collect_manifest(root, root_dir, &collect, out_error);
 
-    if (ok && mode == REGISTRY_UPDATE && update_name && !collect.update_found) {
+    if (ok && (mode == REGISTRY_UPDATE || mode == REGISTRY_ADD) && update_name && !collect.update_found) {
         string_append_fmt(out_error, "dependency `%s` not found in the dependency graph", update_name);
         ok = false;
     }
@@ -249,7 +249,7 @@ static bool registry_collect_locked(const Manifest *root, const char *root_dir, 
                      out_resolution->packages.len);
         ok = cast_lock_write(root_dir, &out_resolution->packages, out_error);
     }
-    if (ok && mode == REGISTRY_UPDATE) {
+    if (ok && mode != REGISTRY_BUILD) {
         if (out_resolution->packages.len > 1) {
             qsort(out_resolution->packages.items, out_resolution->packages.len, sizeof(void *), compare_packages);
         }
@@ -338,24 +338,12 @@ bool registry_collect(const Manifest *root, const char *root_dir, bool offline, 
     if (root->dependencies.len == 0) {
         return registry_collect_locked(root, root_dir, offline, mode, update_name, out_resolution, out_changes, out_error);
     }
-    String home = string_create(NULL);
-    if (!cast_cache_home(&home, out_error)) {
-        string_free(&home);
-        out_resolution->packages = array_create(0);
-        *out_changes = string_array_create();
-        return false;
-    }
-    String lock_path = string_create(NULL);
-    fs_path_join(home.data, "cache.lock", &lock_path);
-    string_free(&home);
     FsLock lock;
-    if (!fs_lock_acquire(lock_path.data, &lock, out_error)) {
-        string_free(&lock_path);
+    if (!cast_cache_lock_acquire(&lock, out_error)) {
         out_resolution->packages = array_create(0);
         *out_changes = string_array_create();
         return false;
     }
-    string_free(&lock_path);
     bool ok = registry_collect_locked(root, root_dir, offline, mode, update_name, out_resolution, out_changes, out_error);
     fs_lock_release(&lock);
     return ok;

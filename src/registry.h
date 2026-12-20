@@ -29,8 +29,20 @@ typedef struct {
 
 typedef enum {
     REGISTRY_BUILD,
-    REGISTRY_UPDATE
+    REGISTRY_UPDATE,
+    /* Add one dependency at its exact manifest version and rewrite
+     * the lock without moving anything else. */
+    REGISTRY_ADD,
+    /* Rewrite the lock for the current manifest without moving
+     * anything, dropping entries no longer depended on. */
+    REGISTRY_PRUNE
 } RegistryMode;
+
+typedef struct {
+    String name;
+    String version;
+    String upstream;
+} RegistrySearchResult;
 
 /* Walk the whole dependency graph from the root manifest, fetching
  * git and registry dependencies into the cache, and pin them.
@@ -50,5 +62,15 @@ bool registry_collect(const Manifest *root, const char *root_dir, bool offline, 
                       Array *out_changes, String *out_error);
 void registry_resolution_free(RegistryResolution *resolution);
 PinnedPackage *registry_find(RegistryResolution *resolution, const char *name);
+/* Fetch (unless offline) a registry index and resolve a package to
+ * the requested version, or its newest version when requested is
+ * NULL. manifest may be NULL only for the builtin cast registry. */
+bool registry_lookup_version(const Manifest *manifest, const char *registry_name, const char *package,
+                             const char *requested_version, bool offline, String *out_version, String *out_error);
+/* Case-insensitive substring search over package names in a
+ * registry index. Results are RegistrySearchResult, sorted by name. */
+bool registry_search(const Manifest *manifest, const char *registry_name, const char *query,
+                     bool offline, Array *out_results, String *out_error);
+void registry_search_results_free(Array *results);
 
 #endif

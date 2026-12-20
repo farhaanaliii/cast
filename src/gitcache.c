@@ -53,6 +53,20 @@ bool cast_cache_home(String *out_home, String *out_error) {
     return true;
 }
 
+bool cast_cache_lock_acquire(FsLock *out_lock, String *out_error) {
+    String home = string_create(NULL);
+    if (!cast_cache_home(&home, out_error)) {
+        string_free(&home);
+        return false;
+    }
+    String lock_path = string_create(NULL);
+    fs_path_join(home.data, "cache.lock", &lock_path);
+    string_free(&home);
+    bool ok = fs_lock_acquire(lock_path.data, out_lock, out_error);
+    string_free(&lock_path);
+    return ok;
+}
+
 bool cast_cache_path(const char *kind, const char *name, const char *url, String *out_path, String *out_error) {
     String home = string_create(NULL);
     if (!cast_cache_home(&home, out_error)) {

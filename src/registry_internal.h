@@ -2,6 +2,7 @@
 #define CAST_REGISTRY_INTERNAL_H
 
 #include "process.h"
+#include "fs.h"
 #include "registry.h"
 
 /* Shared between registry.c (graph collection), the package and
@@ -30,6 +31,7 @@ bool cast_tag_version_parts(const char *tag, String *out_prefix, String *out_ver
 
 bool cast_cache_path(const char *kind, const char *name, const char *url, String *out_path, String *out_error);
 bool cast_cache_home(String *out_home, String *out_error);
+bool cast_cache_lock_acquire(FsLock *out_lock, String *out_error);
 bool cast_ensure_bare(const char *dep_name, const char *url, bool offline, String *out_path, String *out_error);
 bool cast_fetch_bare(const char *dep_name, const char *bare_path, const char *url, String *out_error);
 bool cast_resolve_rev_with_fetch(const char *dep_name, const char *bare_path, const char *url, const char *spec,
@@ -57,6 +59,7 @@ typedef struct {
 void cast_index_free(CastIndex *index);
 bool cast_index_load(const char *index_dir, const char *dep_name, CastIndex *out_index, String *out_error);
 const CastIndexEntry *cast_index_find(const CastIndex *index, const char *version);
+bool cast_index_highest_version(const CastIndex *index, String *out_version);
 
 typedef struct {
     String name;

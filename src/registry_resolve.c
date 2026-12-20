@@ -6,13 +6,13 @@
 /* Raise chosen to the highest index version above it; an empty
  * chosen takes the highest version in the index. */
 static void choose_highest_version(const CastIndex *index, String *chosen) {
-    for (size_t i = 0; i < index->entries.len; i++) {
-        const CastIndexEntry *entry = (const CastIndexEntry *)array_get(&index->entries, i);
-        if (chosen->len == 0 || cast_version_compare(entry->version.data, chosen->data) == 1) {
-            string_clear(chosen);
-            string_append_str(chosen, entry->version.data);
-        }
+    String highest = string_create(NULL);
+    cast_index_highest_version(index, &highest);
+    if (chosen->len == 0 || cast_version_compare(highest.data, chosen->data) == 1) {
+        string_clear(chosen);
+        string_append_str(chosen, highest.data);
     }
+    string_free(&highest);
 }
 
 static bool lock_matches_entry(const CastLockEntry *lock_entry, const CastIndex *index, const CastIndexEntry *entry) {
@@ -90,7 +90,13 @@ PinnedPackage *cast_registry_resolve_registry(CastCollect *collect, const Manife
     String chosen = string_create(NULL);
     String report_from = string_create(NULL);
     bool lock_used = false;
-    if (selected) {
+    if (selected && collect->mode == REGISTRY_ADD) {
+        string_append_str(&chosen, dep->version.data);
+        if (lock_entry && !string_equals(&lock_entry->version, dep->version.data)) {
+            string_append_str(&report_from, lock_entry->version.data);
+        }
+        lock_used = lock_version_ok && string_equals(&chosen, lock_entry->version.data);
+    } else if (selected) {
         const char *baseline = lock_version_ok ? lock_entry->version.data : dep->version.data;
         string_append_str(&chosen, baseline);
         if (cast_version_parseable(baseline)) {
