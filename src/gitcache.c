@@ -118,15 +118,16 @@ static void set_git_env(void) {
 }
 
 bool cast_run_git(const Array *args, ProcessResult *out_result, String *out_error) {
-    String git_path = string_create(NULL);
-    if (!fs_which("git", &git_path)) {
+    /* PATH lookup once per process: fs_which stats every PATH entry,
+     * and a warm resolve runs git many times on Windows where each
+     * stat is slow. */
+    static String git_path = { .data = NULL, .len = 0, .cap = 0 };
+    if (!git_path.data && !fs_which("git", &git_path)) {
         string_append_str(out_error, "git not found on PATH, Cast fetches git and registry dependencies with system git");
-        string_free(&git_path);
         return false;
     }
     set_git_env();
     *out_result = process_run(git_path.data, args);
-    string_free(&git_path);
     return true;
 }
 
@@ -159,18 +160,60 @@ static bool run_git_checked(Array *args, const char *dep_name, const char *actio
     return ok;
 }
 
+/* Filesystem shape check, no git spawn. This runs per dependency
+ * per build; spawning git just to ask "is this a repo" cost more
+ * than the rest of a warm resolve on Windows. A worktree has a
+ * .git directory (or file, for linked worktrees) with HEAD inside;
+ * a bare repo has HEAD, objects, and refs at its root. */
 static bool git_is_repo(const char *path) {
-    Array args = string_array_create();
-    string_array_push_many(&args, "-C", path, "rev-parse", "--git-dir", NULL);
-    ProcessResult result;
-    String error = string_create(NULL);
-    bool ran = cast_run_git(&args, &result, &error);
-    string_array_free(&args);
-    string_free(&error);
-    if (!ran) return false;
-    bool ok = result.exit_code == 0;
-    process_result_free(&result);
-    return ok;
+    String git_dir = fs_path_join(path, ".git");
+    bool worktree = fs_is_dir(git_dir.data) || fs_is_file(git_dir.data);
+    string_free(&git_dir);
+    if (worktree) return true;
+    String head = fs_path_join(path, "HEAD");
+    String objects = fs_path_join(path, "objects");
+    String refs = fs_path_join(path, "refs");
+    bool bare = fs_is_file(head.data) && fs_is_dir(objects.data) && fs_is_dir(refs.data);
+    string_free_many(&head, &objects, &refs, NULL);
+    return bare;
+}
+
+/* A checkout is complete when Cast finished checking it out at
+ * this rev: marker file Cast writes after a successful checkout,
+ * plus .git/HEAD still naming the rev (detached HEAD stores the
+ * rev as plain text). Warm builds trust the marker instead of
+ * spawning git rev-parse plus a forced checkout that rewrites
+ * every file on every run. An interrupted checkout has no marker
+ * and heals through the forced checkout below. */
+static bool checkout_complete(const char *path, const char *rev) {
+    String marker = fs_path_join(path, ".cast-checkout");
+    String content = string_create(NULL);
+    bool marked = fs_read_file(marker.data, &content);
+    string_free(&marker);
+    if (marked) {
+        string_trim(&content);
+        marked = string_equals(&content, rev);
+    }
+    string_free(&content);
+    if (!marked) return false;
+    String head_path = fs_path_join(path, ".git/HEAD");
+    String head = string_create(NULL);
+    bool head_ok = fs_read_file(head_path.data, &head);
+    string_free(&head_path);
+    if (head_ok) {
+        string_trim(&head);
+        head_ok = string_equals(&head, rev);
+    }
+    string_free(&head);
+    return head_ok;
+}
+
+static void checkout_mark(const char *path, const char *rev) {
+    String marker = fs_path_join(path, ".cast-checkout");
+    String content = string_create_fmt("%s\n", rev);
+    fs_write_file(marker.data, content.data);
+    string_free(&marker);
+    string_free(&content);
 }
 
 bool cast_ensure_bare(const char *dep_name, const char *url, bool offline, String *out_path, String *out_error) {
@@ -279,6 +322,9 @@ bool cast_ensure_checkout(const char *dep_name, const char *display_version, con
     string_replace(out_path, fs_path_join(checkouts.data, leaf.data));
     string_free_many(&home, &checkouts, &leaf, NULL);
 
+    if (fs_exists(out_path->data) && checkout_complete(out_path->data, rev)) {
+        return true;
+    }
     if (fs_exists(out_path->data)) {
         String head = string_create(NULL);
         if (resolve_rev_in_bare(out_path->data, "HEAD", &head) && string_equals(&head, rev)) {
@@ -297,6 +343,7 @@ bool cast_ensure_checkout(const char *dep_name, const char *display_version, con
             string_free(&checkout_error);
             if (checkout_ran && checkout_result.exit_code == 0) {
                 process_result_free(&checkout_result);
+                checkout_mark(out_path->data, rev);
                 return true;
             }
             if (checkout_ran) process_result_free(&checkout_result);
@@ -314,6 +361,7 @@ bool cast_ensure_checkout(const char *dep_name, const char *display_version, con
     Array checkout_args = string_array_create();
     string_array_push_many(&checkout_args, "-C", out_path->data, "checkout", "--detach", "--quiet", rev, NULL);
     if (!run_git_checked(&checkout_args, dep_name, "checkout", rev, out_path->data, out_error)) return false;
+    checkout_mark(out_path->data, rev);
     print_status("Downloaded", COLOR_BOLD_CYAN, "%s %s%s", dep_name,
                  display_version[0] >= '0' && display_version[0] <= '9' ? "v" : "", display_version);
     return true;

@@ -180,8 +180,19 @@ PinnedPackage *cast_registry_resolve_registry(CastCollect *collect, const Manife
         }
         String resolved = string_create(NULL);
         String fetch_error = string_create(NULL);
-        bool resolved_ok = cast_resolve_rev_with_fetch(dep->name.data, bare_path.data, git_url.data, spec.data,
-                                                       collect->offline, &resolved, &fetch_error);
+        /* Warm build: the index pins the rev and the lock already
+         * matched it above, so spawning git to re-resolve the tag
+         * on every run proves nothing new. Update still resolves,
+         * so a moved tag is caught there. Checkout from the bare
+         * cache at the pinned rev fails plainly if it is absent. */
+        bool resolved_ok;
+        if (rev.len > 0 && !selected && collect->mode == REGISTRY_BUILD) {
+            string_append_str(&resolved, rev.data);
+            resolved_ok = true;
+        } else {
+            resolved_ok = cast_resolve_rev_with_fetch(dep->name.data, bare_path.data, git_url.data, spec.data,
+                                                      collect->offline, &resolved, &fetch_error);
+        }
         string_free(&spec);
         if (!resolved_ok) {
             if (tag.len > 0) {
