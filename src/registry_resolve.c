@@ -168,9 +168,10 @@ PinnedPackage *cast_registry_resolve_registry(CastCollect *collect, const Manife
     String bare_path = string_create(NULL);
     PinnedPackage *pkg = NULL;
     bool bare_ok = cast_ensure_bare(dep->name.data, git_url.data, collect->offline, &bare_path, out_error);
-    if (bare_ok && selected && !collect->offline) {
-        bare_ok = cast_fetch_bare(dep->name.data, bare_path.data, git_url.data, out_error);
-    }
+    /* No upfront bare fetch on update/add: the index pins the rev,
+     * resolve below fetches only when the rev or tag is missing
+     * locally. Fetching every upstream repo made update network
+     * bound per dependency, Cargo fetches the index only. */
     if (bare_ok) {
         String spec = string_create(NULL);
         if (tag.len > 0) {
@@ -186,7 +187,7 @@ PinnedPackage *cast_registry_resolve_registry(CastCollect *collect, const Manife
          * so a moved tag is caught there. Checkout from the bare
          * cache at the pinned rev fails plainly if it is absent. */
         bool resolved_ok;
-        if (rev.len > 0 && lock_used && !selected && collect->mode == REGISTRY_BUILD) {
+        if (rev.len > 0 && lock_used && !selected) {
             string_append_str(&resolved, rev.data);
             resolved_ok = true;
         } else {
@@ -330,7 +331,7 @@ PinnedPackage *cast_registry_resolve_git(CastCollect *collect, const Dependency 
     String resolved = string_create(NULL);
     String fetch_error = string_create(NULL);
     bool resolved_ok;
-    if (lock_used && collect->mode == REGISTRY_BUILD && expected_rev.len > 0) {
+    if (lock_used && !selected && expected_rev.len > 0) {
         string_append_str(&resolved, expected_rev.data);
         resolved_ok = true;
     } else {
