@@ -62,8 +62,7 @@ void compiler_free(Compiler *compiler) {
  * a different flag language, so it is rejected plainly instead of
  * failing later with unreadable compiler errors. */
 static bool is_msvc_name(const char *name) {
-    String base = string_create(NULL);
-    fs_path_basename(name, &base);
+    String base = fs_path_basename(name);
     string_to_lower(&base);
     bool msvc = strcmp(base.data, "cl") == 0 || strcmp(base.data, "cl.exe") == 0 ||
                 strcmp(base.data, "clang-cl") == 0 || strcmp(base.data, "clang-cl.exe") == 0;
@@ -170,15 +169,13 @@ bool compiler_discover(const Manifest *manifest, Compiler *out_compiler, String 
  * resolve the same for the compiler, linker, archiver, and the
  * depfiles the compiler writes back. */
 void cast_compiler_push_path_arg(Array *args, const char *path) {
-    String rel = string_create(NULL);
-    fs_path_relative_to_cwd(path, &rel);
+    String rel = fs_path_relative_to_cwd(path);
     string_array_push(args, rel.data);
     string_free(&rel);
 }
 
 void cast_compiler_push_prefixed_path_arg(Array *args, const char *prefix, const char *path) {
-    String rel = string_create(NULL);
-    fs_path_relative_to_cwd(path, &rel);
+    String rel = fs_path_relative_to_cwd(path);
     string_array_push_fmt(args, "%s%s", prefix, rel.data);
     string_free(&rel);
 }
@@ -217,8 +214,7 @@ void cast_compiler_push_maybe_relative_flag(Array *args, const char *flag, const
         if (cut && cut != out_dir.data) {
             *cut = '\0';
             out_dir.len = strlen(out_dir.data);
-            String rel = string_create(NULL);
-            fs_path_relative_to(out_dir.data, flag + rpath_len, &rel);
+            String rel = fs_path_relative_to(out_dir.data, flag + rpath_len);
             if (!fs_path_is_absolute(rel.data)) {
                 String rewritten = string_create(NULL);
 #if defined(__APPLE__)
@@ -251,20 +247,14 @@ static void apply_common_flags(Array *args, const Compiler *compiler, const Mani
     }
 
     if (manifest->build.generate_file.len > 0) {
-        String include_dir = string_create(NULL);
-        fs_path_generated_dir(project_dir, manifest->build.target_dir.data, release, &include_dir);
+        String include_dir = fs_path_generated_dir(project_dir, manifest->build.target_dir.data, release);
         cast_compiler_push_prefixed_path_arg(args, "-I", include_dir.data);
         string_free(&include_dir);
     }
 
     for (size_t i = 0; i < manifest->build.include_dirs.len; i++) {
         const char *inc = (const char *)array_get(&manifest->build.include_dirs, i);
-        String full_inc = string_create(NULL);
-        if (!fs_path_is_absolute(inc)) {
-            fs_path_join(project_dir, inc, &full_inc);
-        } else {
-            string_append_str(&full_inc, inc);
-        }
+        String full_inc = fs_path_is_absolute(inc) ? string_create(inc) : fs_path_join(project_dir, inc);
         cast_compiler_push_prefixed_path_arg(args, "-I", full_inc.data);
         string_free(&full_inc);
     }

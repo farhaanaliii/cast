@@ -213,7 +213,7 @@ static void print_tree_dependency(TreeState *state, const Dependency *dependency
         if (fs_path_is_absolute(dependency->path.data)) {
             string_append_str(&path_dir, dependency->path.data);
         } else {
-            fs_path_join(dir, dependency->path.data, &path_dir);
+            string_replace(&path_dir, fs_path_join(dir, dependency->path.data));
         }
         String manifest_path = string_create(NULL);
         String err = string_create(NULL);
@@ -281,8 +281,7 @@ bool cmd_search(const char *query, const char *registry_name, bool offline) {
     fs_get_cwd(&cwd);
     Manifest manifest;
     String manifest_path = string_create(NULL);
-    String manifest_file = string_create(NULL);
-    fs_path_join(cwd.data, "Cast.toml", &manifest_file);
+    String manifest_file = fs_path_join(cwd.data, "Cast.toml");
     bool in_project = fs_exists(manifest_file.data);
     string_free(&manifest_file);
     const Manifest *manifest_ptr = NULL;

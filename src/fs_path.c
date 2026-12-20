@@ -21,37 +21,22 @@ bool fs_target_dir_unsafe(const char *target) {
            target[0] == '/' || target[0] == '\\';
 }
 
-void fs_path_join(const char *base, const char *child, String *out_path) {
-    string_clear(out_path);
-    if (!base || strlen(base) == 0) {
-        string_append_str(out_path, child);
-        return;
-    }
-    if (!child || strlen(child) == 0) {
-        string_append_str(out_path, base);
-        return;
-    }
-
-    string_append_str(out_path, base);
-    char last = out_path->data[out_path->len - 1];
-    if (!cast_fs_path_is_sep(last)) {
-        string_append_char(out_path, '/');
-    }
-    if (cast_fs_path_is_sep(child[0])) {
-        string_append_str(out_path, child + 1);
-    } else {
-        string_append_str(out_path, child);
-    }
+String fs_path_join(const char *base, const char *child) {
+    if (!base || base[0] == '\0') return string_create(child);
+    if (!child || child[0] == '\0') return string_create(base);
+    String out = string_create(base);
+    if (!cast_fs_path_is_sep(out.data[out.len - 1])) string_append_char(&out, '/');
+    string_append_str(&out, cast_fs_path_is_sep(child[0]) ? child + 1 : child);
+    return out;
 }
 
-void fs_path_generated_dir(const char *project_dir, const char *target_dir, bool release, String *out_path) {
-    String profile_dir = string_create(NULL);
-    fs_path_join(project_dir, target_dir, &profile_dir);
-    String target = string_create(NULL);
-    fs_path_join(profile_dir.data, release ? "release" : "debug", &target);
+String fs_path_generated_dir(const char *project_dir, const char *target_dir, bool release) {
+    String profile_dir = fs_path_join(project_dir, target_dir);
+    String target = fs_path_join(profile_dir.data, release ? "release" : "debug");
     string_free(&profile_dir);
-    fs_path_join(target.data, "generated", out_path);
+    String out = fs_path_join(target.data, "generated");
     string_free(&target);
+    return out;
 }
 
 bool fs_ensure_parent_dir(const char *path, const char *kind, String *out_error) {
@@ -80,39 +65,28 @@ bool fs_path_parent(const char *path, String *out_parent) {
     return true;
 }
 
-void fs_path_basename(const char *path, String *out_base) {
-    string_clear(out_base);
-    if (!path) return;
-    String parent = string_create(NULL);
-    if (fs_path_parent(path, &parent)) {
-        string_append_str(out_base, path + parent.len + 1);
-    } else {
-        string_append_str(out_base, path);
-    }
-    string_free(&parent);
+String fs_path_basename(const char *path) {
+    if (!path) return string_create(NULL);
+    const char *slash = strrchr(path, '/');
+    const char *backslash = strrchr(path, '\\');
+    const char *cut = slash > backslash ? slash : backslash;
+    return string_create(!cut || cut == path ? path : cut + 1);
 }
 
-void fs_path_file_stem(const char *path, String *out_stem) {
-    String base = string_create(NULL);
-    fs_path_basename(path, &base);
-
+String fs_path_file_stem(const char *path) {
+    String base = fs_path_basename(path);
     char *dot = strrchr(base.data, '.');
     if (dot && dot != base.data) {
         *dot = '\0';
         base.len = strlen(base.data);
     }
-
-    string_assign(out_stem, base.data);
-    string_free(&base);
+    return base;
 }
 
-void fs_path_extension(const char *path, String *out_ext) {
-    string_clear(out_ext);
-    if (!path) return;
+String fs_path_extension(const char *path) {
+    if (!path) return string_create(NULL);
     const char *dot = strrchr(path, '.');
-    if (dot && dot != path) {
-        string_append_str(out_ext, dot + 1);
-    }
+    return string_create(dot && dot != path ? dot + 1 : NULL);
 }
 
 static void walk_dir_recursive(const char *dir_path, const char **ext_filter, size_t ext_count, Array *out_files) {
@@ -125,8 +99,7 @@ static void walk_dir_recursive(const char *dir_path, const char **ext_filter, si
             continue;
         }
 
-        String child_path = string_create(NULL);
-        fs_path_join(dir_path, entry->d_name, &child_path);
+        String child_path = fs_path_join(dir_path, entry->d_name);
 
         struct stat st;
         if (lstat(child_path.data, &st) != 0) {
@@ -140,8 +113,7 @@ static void walk_dir_recursive(const char *dir_path, const char **ext_filter, si
             if (ext_count == 0) {
                 string_array_push(out_files, child_path.data);
             } else {
-                String ext = string_create(NULL);
-                fs_path_extension(child_path.data, &ext);
+                String ext = fs_path_extension(child_path.data);
 
                 string_to_lower(&ext);
 
@@ -204,8 +176,7 @@ bool fs_which(const char *binary_name, String *out_path) {
         for (size_t i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); i++) {
             String name = string_create_fmt("%s%s", binary_name, suffixes[i]);
 
-            String test_path = string_create(NULL);
-            fs_path_join(dir, name.data, &test_path);
+            String test_path = fs_path_join(dir, name.data);
             string_free(&name);
 
             if (access(test_path.data, X_OK) == 0 && fs_is_file(test_path.data)) {
@@ -313,12 +284,12 @@ static bool path_text_equal(const char *a, const char *b) {
 #endif
 }
 
-void fs_path_relative_to(const char *base_dir, const char *path, String *out_path) {
-    string_clear(out_path);
-    if (!path) return;
+String fs_path_relative_to(const char *base_dir, const char *path) {
+    String out = string_create(NULL);
+    if (!path) return out;
     if (!fs_path_is_absolute(path) || !base_dir || !fs_path_is_absolute(base_dir)) {
-        string_append_str(out_path, path);
-        return;
+        string_assign(&out, path);
+        return out;
     }
 
     String base_root = string_create(NULL);
@@ -328,12 +299,12 @@ void fs_path_relative_to(const char *base_dir, const char *path, String *out_pat
     bool base_ok = split_absolute_path(base_dir, &base_root, &base_components);
     bool path_ok = split_absolute_path(path, &path_root, &path_components);
     if (!base_ok || !path_ok || !path_text_equal(base_root.data, path_root.data)) {
-        string_append_str(out_path, path);
+        string_append_str(&out, path);
         string_free(&base_root);
         string_free(&path_root);
         string_array_free(&base_components);
         string_array_free(&path_components);
-        return;
+        return out;
     }
     string_free(&base_root);
     string_free(&path_root);
@@ -346,36 +317,34 @@ void fs_path_relative_to(const char *base_dir, const char *path, String *out_pat
     }
 
     for (size_t i = common; i < base_components.len; i++) {
-        if (out_path->len > 0) string_append_char(out_path, '/');
-        string_append_str(out_path, "..");
+        if (out.len > 0) string_append_char(&out, '/');
+        string_append_str(&out, "..");
     }
     for (size_t i = common; i < path_components.len; i++) {
-        if (out_path->len > 0) string_append_char(out_path, '/');
-        string_append_str(out_path, (const char *)array_get(&path_components, i));
+        if (out.len > 0) string_append_char(&out, '/');
+        string_append_str(&out, (const char *)array_get(&path_components, i));
     }
     string_array_free(&base_components);
     string_array_free(&path_components);
 
-    if (out_path->len == 0) {
-        string_append_str(out_path, ".");
-    } else if (out_path->data[0] == '-') {
+    if (out.len == 0) {
+        string_append_str(&out, ".");
+    } else if (out.data[0] == '-') {
         /* A leading dash would read as a flag to the child tool. */
         String prefixed = string_create("./");
-        string_append_str(&prefixed, out_path->data);
-        string_free(out_path);
-        *out_path = prefixed;
+        string_append_str(&prefixed, out.data);
+        string_replace(&out, prefixed);
     }
+    return out;
 }
 
-void fs_path_relative_to_cwd(const char *path, String *out_path) {
+String fs_path_relative_to_cwd(const char *path) {
     String cwd = string_create(NULL);
-    if (path && fs_path_is_absolute(path) && fs_get_cwd(&cwd)) {
-        fs_path_relative_to(cwd.data, path, out_path);
-    } else {
-        string_clear(out_path);
-        if (path) string_append_str(out_path, path);
-    }
+    String out = path && fs_path_is_absolute(path) && fs_get_cwd(&cwd)
+                     ? fs_path_relative_to(cwd.data, path)
+                     : string_create(path);
     string_free(&cwd);
+    return out;
 }
 
 bool fs_get_cwd(String *out_cwd) {

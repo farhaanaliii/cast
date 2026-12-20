@@ -23,11 +23,9 @@ void cast_index_free(CastIndex *index) {
 }
 
 bool cast_index_load(const char *index_dir, const char *dep_name, CastIndex *out_index, String *out_error) {
-    String index_sub = string_create(NULL);
-    fs_path_join(index_dir, "index", &index_sub);
+    String index_sub = fs_path_join(index_dir, "index");
     String file_name = string_create_fmt("%s.toml", dep_name);
-    String path = string_create(NULL);
-    fs_path_join(index_sub.data, file_name.data, &path);
+    String path = fs_path_join(index_sub.data, file_name.data);
     string_free(&index_sub);
     string_free(&file_name);
 

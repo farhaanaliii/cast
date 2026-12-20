@@ -145,7 +145,7 @@ bool cast_is_library_target(const char *target_type) {
 }
 
 bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String *out_path, String *out_error) {
-    fs_path_join(dir_path, "Cast.toml", out_path);
+    string_replace(out_path, fs_path_join(dir_path, "Cast.toml"));
     if (!fs_exists(out_path->data)) {
         string_append_fmt(out_error, "could not find `Cast.toml` in `%s`", dir_path);
         return false;

@@ -23,8 +23,7 @@ static uint64_t fingerprint_hash_array(uint64_t hash, const Array *arr) {
 }
 
 bool cast_builder_compute_fingerprint(const Builder *b, const Array *sources, String *out_fingerprint, String *out_error) {
-    String manifest_path = string_create(NULL);
-    fs_path_join(b->project_dir, "Cast.toml", &manifest_path);
+    String manifest_path = fs_path_join(b->project_dir, "Cast.toml");
     String manifest_content = string_create(NULL);
     if (fs_exists(manifest_path.data) && !fs_read_file(manifest_path.data, &manifest_content)) {
         string_append_fmt(out_error, "could not read manifest `%s` for build fingerprint", manifest_path.data);

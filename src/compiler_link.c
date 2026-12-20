@@ -82,8 +82,7 @@ ProcessResult compiler_link_binary(const Compiler *compiler, const Manifest *man
     bool is_dylib = cast_is_dylib_target(target_type);
     if (is_dylib) {
         string_array_push(&args, "-shared");
-        String out_base = string_create(NULL);
-        fs_path_basename(out_bin, &out_base);
+        String out_base = fs_path_basename(out_bin);
 #if defined(_WIN32)
         /* Import library next to the DLL: lib<name>.dll.a, the
          * MinGW convention consumers link against. */

@@ -74,8 +74,7 @@ void cast_self_cleanup_old(void) {
     string_free(&old);
     /* Pid-suffixed leftovers from a rename that found .old locked. */
     String dir = string_create(NULL);
-    String base = string_create(NULL);
-    fs_path_basename(exe.data, &base);
+    String base = fs_path_basename(exe.data);
     if (fs_path_parent(exe.data, &dir)) {
         String prefix = string_create(base.data);
         string_append_str(&prefix, ".old-");
@@ -84,8 +83,7 @@ void cast_self_cleanup_old(void) {
             struct dirent *entry;
             while ((entry = readdir(handle)) != NULL) {
                 if (strncmp(entry->d_name, prefix.data, prefix.len) != 0) continue;
-                String path = string_create(NULL);
-                fs_path_join(dir.data, entry->d_name, &path);
+                String path = fs_path_join(dir.data, entry->d_name);
                 (void)remove(path.data);
                 string_free(&path);
             }
@@ -117,8 +115,7 @@ const char *cast_self_binary_name(void) {
 }
 
 bool cast_self_dir_writable(const char *dir) {
-    String probe = string_create(NULL);
-    fs_path_join(dir, ".cast-update-probe", &probe);
+    String probe = fs_path_join(dir, ".cast-update-probe");
     string_append_fmt(&probe, "-%ld", fs_process_id());
     FILE *f = fopen(probe.data, "wb");
     if (!f) {
@@ -139,8 +136,7 @@ bool cast_self_replace_binary(const char *downloaded, const char *exe, String *o
         return false;
     }
 
-    String staging = string_create(NULL);
-    fs_path_join(dir.data, ".cast-new", &staging);
+    String staging = fs_path_join(dir.data, ".cast-new");
     string_append_fmt(&staging, "-%ld", fs_process_id());
     (void)remove(staging.data);
     if (!fs_copy_file(downloaded, staging.data)) {

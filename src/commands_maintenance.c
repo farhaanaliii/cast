@@ -65,8 +65,7 @@ static bool clean_project(void) {
         cast_cmd_free_cwd_manifest(&cwd, &manifest, &manifest_path);
         return false;
     }
-    String target_dir = string_create(NULL);
-    fs_path_join(cwd.data, target, &target_dir);
+    String target_dir = fs_path_join(cwd.data, target);
     bool ok = remove_tree_report(target_dir.data, "");
     string_free(&target_dir);
     cast_cmd_free_cwd_manifest(&cwd, &manifest, &manifest_path);
@@ -91,9 +90,8 @@ static bool clean_cache(void) {
         print_error_string(&err);
         goto cleanup;
     }
-    fs_path_join(home.data, "cache", &cache_dir);
-    String base = string_create(NULL);
-    fs_path_basename(cache_dir.data, &base);
+    string_replace(&cache_dir, fs_path_join(home.data, "cache"));
+    String base = fs_path_basename(cache_dir.data);
     bool unsafe = !string_equals(&base, "cache") || cache_dir.len <= 6;
     string_free(&base);
     if (unsafe) {
@@ -101,7 +99,7 @@ static bool clean_cache(void) {
         goto cleanup;
     }
 
-    fs_path_join(home.data, "cache.lock", &lock_path);
+    string_replace(&lock_path, fs_path_join(home.data, "cache.lock"));
     if (!fs_lock_acquire(lock_path.data, &lock, &err)) {
         print_error_string(&err);
         goto cleanup;
@@ -130,8 +128,7 @@ bool cmd_clean(bool cache_only, bool all) {
 static void collect_include_headers(const Manifest *manifest, const char *cwd,
                                     const char **exts, size_t ext_count, Array *files) {
     for (size_t i = 0; i < manifest->build.include_dirs.len; i++) {
-        String inc_dir = string_create(NULL);
-        fs_path_join(cwd, (const char *)array_get(&manifest->build.include_dirs, i), &inc_dir);
+        String inc_dir = fs_path_join(cwd, (const char *)array_get(&manifest->build.include_dirs, i));
         if (fs_exists(inc_dir.data)) {
             Array found = fs_walk_dir(inc_dir.data, exts, ext_count);
             string_array_append_all(files, &found);
@@ -189,8 +186,7 @@ bool cmd_fmt(bool check_only) {
     }
 
     for (size_t i = 0; i < files.len; i++) {
-        String rel_file = string_create(NULL);
-        fs_path_relative_to_cwd((const char *)array_get(&files, i), &rel_file);
+        String rel_file = fs_path_relative_to_cwd((const char *)array_get(&files, i));
         string_array_push(&args, rel_file.data);
         string_free(&rel_file);
     }
@@ -245,8 +241,7 @@ bool cmd_info(bool json) {
         return false;
     }
 
-    String src_dir = string_create(NULL);
-    fs_path_join(cwd.data, manifest.build.src_dir.data, &src_dir);
+    String src_dir = fs_path_join(cwd.data, manifest.build.src_dir.data);
 
     Array source_files;
     if (!sources_resolve(&manifest, cwd.data, false, &source_files, &err)) {
@@ -290,8 +285,7 @@ bool cmd_info(bool json) {
         printf("  \"include_dirs\": [\n");
         for (size_t i = 0; i < manifest.build.include_dirs.len; i++) {
             const char *inc = (const char *)array_get(&manifest.build.include_dirs, i);
-            String inc_full = string_create(NULL);
-            fs_path_join(cwd.data, inc, &inc_full);
+            String inc_full = fs_path_join(cwd.data, inc);
             printf("    \"%s\"%s\n", inc_full.data, (i + 1 < manifest.build.include_dirs.len) ? "," : "");
             string_free(&inc_full);
         }

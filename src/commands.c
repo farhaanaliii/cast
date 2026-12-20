@@ -107,8 +107,7 @@ bool cmd_run(bool release, bool verbose, size_t jobs, bool offline, const Array 
         return false;
     }
 
-    String rel_target = string_create(NULL);
-    fs_path_relative_to_cwd(build_res.target_path.data, &rel_target);
+    String rel_target = fs_path_relative_to_cwd(build_res.target_path.data);
     process_print_command(rel_target.data, args);
     int exit_code = process_spawn_interactive(rel_target.data, args);
     string_free(&rel_target);

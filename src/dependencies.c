@@ -129,14 +129,13 @@ static bool resolve_dependency_tree(const char *name, const char *canonical_dir,
         if (fs_path_is_absolute(inc)) {
             string_append_str(&inc_dir, inc);
         } else {
-            fs_path_join(canonical_dir, inc, &inc_dir);
+            string_replace(&inc_dir, fs_path_join(canonical_dir, inc));
         }
         if (fs_is_dir(inc_dir.data)) string_array_append_unique(&exposed.include_dirs, inc_dir.data);
         string_free(&inc_dir);
     }
     if (dep_manifest->build.generate_file.len > 0) {
-        String include_dir = string_create(NULL);
-        fs_path_generated_dir(canonical_dir, dep_manifest->build.target_dir.data, resolver->release, &include_dir);
+        String include_dir = fs_path_generated_dir(canonical_dir, dep_manifest->build.target_dir.data, resolver->release);
         string_array_append_unique(&exposed.include_dirs, include_dir.data);
         string_free(&include_dir);
     }
@@ -216,8 +215,7 @@ static bool resolve_dependency_tree(const char *name, const char *canonical_dir,
     merge_subsystem(&exposed.subsystem, &dep_resolved.subsystem);
     for (size_t i = 0; i < dep_manifest->build.resources.len; i++) {
         const char *resource = (const char *)array_get(&dep_manifest->build.resources, i);
-        String resource_path = string_create(NULL);
-        fs_path_join(canonical_dir, resource, &resource_path);
+        String resource_path = fs_path_join(canonical_dir, resource);
         if (!fs_is_file(resource_path.data)) {
             string_append_fmt(out_error, "dependency `%s` resource file `%s` does not exist", name, resource);
             string_free(&resource_path);
@@ -261,8 +259,7 @@ static bool resolve_one_dependency(const Dependency *dependency, const char *pro
             string_free(&canonical_dir);
             return false;
         }
-        String manifest_path = string_create(NULL);
-        fs_path_join(canonical_dir.data, "Cast.toml", &manifest_path);
+        String manifest_path = fs_path_join(canonical_dir.data, "Cast.toml");
         bool ok = resolve_dependency_tree(dependency->name.data, canonical_dir.data, &pinned->manifest, false,
                                           fs_exists(manifest_path.data) ? manifest_path.data : NULL,
                                           pinned->identity.data, false, resolver, out, out_error);
@@ -275,7 +272,7 @@ static bool resolve_one_dependency(const Dependency *dependency, const char *pro
     if (fs_path_is_absolute(dependency->path.data)) {
         string_append_str(&dep_dir, dependency->path.data);
     } else {
-        fs_path_join(project_dir, dependency->path.data, &dep_dir);
+        string_replace(&dep_dir, fs_path_join(project_dir, dependency->path.data));
     }
     String canonical_dir = string_create(NULL);
     if (!fs_canonical_path(dep_dir.data, &canonical_dir)) {

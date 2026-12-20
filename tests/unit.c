@@ -199,8 +199,7 @@ static void test_atomic_write(void) {
 }
 
 static bool relative_is(const char *base, const char *path, const char *want) {
-    String out = string_create(NULL);
-    fs_path_relative_to(base, path, &out);
+    String out = fs_path_relative_to(base, path);
     bool ok = strcmp(out.data, want) == 0;
     if (!ok) fprintf(stderr, "  relative_to(%s, %s) = %s, want %s\n", base, path, out.data, want);
     string_free(&out);
@@ -276,8 +275,7 @@ static void test_mkdir_p(void) {
      * ".cast" with a forward slash. */
     const char *profile = getenv("USERPROFILE");
     if (profile && profile[0]) {
-        String home = string_create(NULL);
-        fs_path_join(profile, ".cast-unit-test", &home);
+        String home = fs_path_join(profile, ".cast-unit-test");
         String win_err = string_create(NULL);
         bool ok = fs_mkdir_p_error(home.data, &win_err);
         if (!ok) fprintf(stderr, "  mkdir %s: %s\n", home.data, win_err.data);

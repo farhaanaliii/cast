@@ -7,8 +7,7 @@
 static const char *source_exts[] = { "cpp", "cxx", "cc", "c", "c++" };
 
 static bool has_source_extension(const char *path) {
-    String ext = string_create(NULL);
-    fs_path_extension(path, &ext);
+    String ext = fs_path_extension(path);
     string_to_lower(&ext);
     bool known = false;
     for (size_t i = 0; i < sizeof(source_exts) / sizeof(source_exts[0]); i++) {
@@ -80,8 +79,7 @@ static bool resolve_exact(const Manifest *manifest, const char *project_dir, boo
                             normalize_relative(manifest->build.generate_file.data, &generated) &&
                             strcmp(generated.data, rel) == 0;
         string_free(&generated);
-        String full = string_create(NULL);
-        fs_path_join(project_dir, rel, &full);
+        String full = fs_path_join(project_dir, rel);
         if (is_generated && fs_is_file(full.data)) {
             string_append_fmt(out_error, "generated source `%s` listed in [build] `sources` also exists in the tree, refusing to shadow it", rel);
             string_free(&full);
@@ -89,11 +87,10 @@ static bool resolve_exact(const Manifest *manifest, const char *project_dir, boo
             return false;
         }
         if (is_generated) {
-            String generated_root = string_create(NULL);
-            fs_path_generated_dir(project_dir, manifest->build.target_dir.data, release, &generated_root);
+            String generated_root = fs_path_generated_dir(project_dir, manifest->build.target_dir.data, release);
             string_free(&full);
             full = string_create(NULL);
-            fs_path_join(generated_root.data, rel, &full);
+            string_replace(&full, fs_path_join(generated_root.data, rel));
             string_free(&generated_root);
         } else if (!fs_is_file(full.data)) {
             string_append_fmt(out_error, "source file `%s` listed in [build] `sources` does not exist", rel);
@@ -122,8 +119,7 @@ static bool path_excluded(const char *rel, const Array *excludes, bool *matched)
 }
 
 static bool resolve_discovery(const Manifest *manifest, const char *project_dir, Array *out_sources, String *out_error) {
-    String src_dir = string_create(NULL);
-    fs_path_join(project_dir, manifest->build.src_dir.data, &src_dir);
+    String src_dir = fs_path_join(project_dir, manifest->build.src_dir.data);
     if (!fs_is_dir(src_dir.data)) {
         string_append_fmt(out_error, "source directory `%s` does not exist", src_dir.data);
         string_free(&src_dir);
@@ -198,8 +194,7 @@ bool sources_resolve(const Manifest *manifest, const char *project_dir, bool rel
             string_append_fmt(out_error, "invalid platform `sources` entry `%s`: not a C/C++ source file", rel);
             goto fail;
         }
-        String full = string_create(NULL);
-        fs_path_join(project_dir, rel, &full);
+        String full = fs_path_join(project_dir, rel);
         bool bad = false;
         if (!fs_is_file(full.data)) {
             string_append_fmt(out_error, "platform source file `%s` does not exist", rel);

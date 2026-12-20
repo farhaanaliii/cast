@@ -34,12 +34,9 @@ static void append_json_string(String *out, const char *text) {
 bool cast_builder_write_compile_commands(const Builder *b, const Array *sources, String *out_error) {
     if (!b->write_compile_commands) return true;
 
-    String deps_dir = string_create(NULL);
-    String target_dir = string_create(NULL);
-    fs_path_join(b->project_dir, b->manifest->build.target_dir.data, &target_dir);
-    String out_dir = string_create(NULL);
-    fs_path_join(target_dir.data, b->release ? "release" : "debug", &out_dir);
-    fs_path_join(out_dir.data, "deps", &deps_dir);
+    String target_dir = fs_path_join(b->project_dir, b->manifest->build.target_dir.data);
+    String out_dir = fs_path_join(target_dir.data, b->release ? "release" : "debug");
+    String deps_dir = fs_path_join(out_dir.data, "deps");
     string_free(&target_dir);
     string_free(&out_dir);
 
@@ -47,8 +44,7 @@ bool cast_builder_write_compile_commands(const Builder *b, const Array *sources,
     for (size_t i = 0; i < sources->len; i++) {
         const char *src = (const char *)array_get(sources, i);
         String obj_name = cast_builder_object_name(b->project_dir, src);
-        String obj_path = string_create(NULL);
-        fs_path_join(deps_dir.data, obj_name.data, &obj_path);
+        String obj_path = fs_path_join(deps_dir.data, obj_name.data);
         String depfile_path = string_create(obj_path.data);
         string_append_str(&depfile_path, ".d");
         string_free(&obj_name);
@@ -75,8 +71,7 @@ bool cast_builder_write_compile_commands(const Builder *b, const Array *sources,
     string_append_str(&json, "]\n");
     string_free(&deps_dir);
 
-    String path = string_create(NULL);
-    fs_path_join(b->project_dir, "compile_commands.json", &path);
+    String path = fs_path_join(b->project_dir, "compile_commands.json");
     String existing = string_create(NULL);
     bool unchanged = fs_read_file(path.data, &existing) && string_equals(&existing, json.data);
     string_free(&existing);

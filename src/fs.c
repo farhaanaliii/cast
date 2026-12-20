@@ -290,8 +290,7 @@ bool fs_remove_all_error(const char *path, String *out_error) {
             continue;
         }
 
-        String child = string_create(NULL);
-        fs_path_join(path, entry->d_name, &child);
+        String child = fs_path_join(path, entry->d_name);
 
         struct stat cst;
         if (lstat(child.data, &cst) == 0) {
@@ -331,8 +330,7 @@ void fs_tree_stats(const char *path, size_t *out_files, uint64_t *out_bytes) {
     struct dirent *entry;
     while ((entry = readdir(dir)) != NULL) {
         if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
-        String child = string_create(NULL);
-        fs_path_join(path, entry->d_name, &child);
+        String child = fs_path_join(path, entry->d_name);
         fs_tree_stats(child.data, out_files, out_bytes);
         string_free(&child);
     }

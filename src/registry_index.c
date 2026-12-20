@@ -110,8 +110,7 @@ bool registry_search(const Manifest *manifest, const char *registry_name, const 
         string_free(&index_path);
         return false;
     }
-    String index_dir = string_create(NULL);
-    fs_path_join(index_path.data, "index", &index_dir);
+    String index_dir = fs_path_join(index_path.data, "index");
     string_free(&index_path);
     const char *exts[] = { "toml" };
     Array files = fs_walk_dir(index_dir.data, exts, 1);
@@ -119,8 +118,7 @@ bool registry_search(const Manifest *manifest, const char *registry_name, const 
     bool ok = true;
     for (size_t i = 0; ok && i < files.len; i++) {
         const char *path = (const char *)array_get(&files, i);
-        String name = string_create(NULL);
-        fs_path_file_stem(path, &name);
+        String name = fs_path_file_stem(path);
         if (!contains_case_insensitive(name.data, query)) {
             string_free(&name);
             continue;

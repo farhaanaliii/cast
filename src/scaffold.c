@@ -42,8 +42,7 @@ static String sanitize_package_name(const char *name) {
 }
 
 static bool write_file_in(const char *dir, const char *name, const char *content) {
-    String path = string_create(NULL);
-    fs_path_join(dir, name, &path);
+    String path = fs_path_join(dir, name);
     bool ok = fs_write_file(path.data, content);
     string_free(&path);
     return ok;
@@ -52,8 +51,7 @@ static bool write_file_in(const char *dir, const char *name, const char *content
 static bool create_project_files(const char *dir_path, const char *name, bool is_cpp, const char *target_type) {
     Manifest manifest = manifest_create_default(name, is_cpp, target_type);
 
-    String manifest_path = string_create(NULL);
-    fs_path_join(dir_path, "Cast.toml", &manifest_path);
+    String manifest_path = fs_path_join(dir_path, "Cast.toml");
     if (!manifest_write_to_file(&manifest, manifest_path.data)) {
         manifest_free(&manifest);
         string_free(&manifest_path);
@@ -62,10 +60,8 @@ static bool create_project_files(const char *dir_path, const char *name, bool is
     manifest_free(&manifest);
     string_free(&manifest_path);
 
-    String src_dir = string_create(NULL);
-    String inc_dir = string_create(NULL);
-    fs_path_join(dir_path, "src", &src_dir);
-    fs_path_join(dir_path, "include", &inc_dir);
+    String src_dir = fs_path_join(dir_path, "src");
+    String inc_dir = fs_path_join(dir_path, "include");
 
     if (!fs_mkdir_p(src_dir.data) || !fs_mkdir_p(inc_dir.data)) {
         string_free(&src_dir);
@@ -73,8 +69,7 @@ static bool create_project_files(const char *dir_path, const char *name, bool is
         return false;
     }
 
-    String gitignore_path = string_create(NULL);
-    fs_path_join(dir_path, ".gitignore", &gitignore_path);
+    String gitignore_path = fs_path_join(dir_path, ".gitignore");
     bool gitignore_ok = fs_write_file(gitignore_path.data, "target/\ncompile_commands.json\n*.o\n*.a\n*.so\n*.dylib\n*.dll\n*.out\n.DS_Store\n");
     if (!gitignore_ok) {
         string_free(&gitignore_path);
@@ -172,8 +167,7 @@ bool cmd_new(const char *name, bool is_cpp, const char *target_type) {
         return false;
     }
 
-    String base = string_create(NULL);
-    fs_path_basename(name, &base);
+    String base = fs_path_basename(name);
     String package_name = sanitize_package_name(base.data);
 
     if (!create_project_files(name, package_name.data, is_cpp, target_type)) {
@@ -200,8 +194,7 @@ bool cmd_init(bool is_cpp, const char *target_type) {
         return false;
     }
 
-    String cast_toml = string_create(NULL);
-    fs_path_join(cwd.data, "Cast.toml", &cast_toml);
+    String cast_toml = fs_path_join(cwd.data, "Cast.toml");
     if (fs_exists(cast_toml.data)) {
         print_error("`cast init` cannot be run on existing Cast packages");
         string_free(&cwd);
@@ -212,8 +205,7 @@ bool cmd_init(bool is_cpp, const char *target_type) {
 
     static const char *const scaffold_files[] = { ".gitignore", "src/main.c", "src/main.cpp" };
     for (size_t i = 0; i < sizeof(scaffold_files) / sizeof(scaffold_files[0]); i++) {
-        String existing = string_create(NULL);
-        fs_path_join(cwd.data, scaffold_files[i], &existing);
+        String existing = fs_path_join(cwd.data, scaffold_files[i]);
         bool exists = fs_exists(existing.data);
         if (exists) print_error("`cast init` would overwrite existing `%s`, move it aside first", scaffold_files[i]);
         string_free(&existing);
@@ -223,8 +215,7 @@ bool cmd_init(bool is_cpp, const char *target_type) {
         }
     }
 
-    String name = string_create(NULL);
-    fs_path_basename(cwd.data, &name);
+    String name = fs_path_basename(cwd.data);
     String package_name = sanitize_package_name(name.data);
 
     if (!create_project_files(cwd.data, package_name.data, is_cpp, target_type)) {

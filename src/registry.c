@@ -104,7 +104,7 @@ static bool collect_path_dependency(CastCollect *collect, const Dependency *dep,
     if (fs_path_is_absolute(dep->path.data)) {
         string_append_str(&dep_dir, dep->path.data);
     } else {
-        fs_path_join(dir, dep->path.data, &dep_dir);
+        string_replace(&dep_dir, fs_path_join(dir, dep->path.data));
     }
     String canonical = string_create(NULL);
     if (!fs_canonical_path(dep_dir.data, &canonical)) {
@@ -284,8 +284,7 @@ static bool registry_collect_locked(const Manifest *root, const char *root_dir, 
         if (out_resolution->packages.len > 0) {
             ok = cast_lock_write(root_dir, &out_resolution->packages, out_error);
         } else if (collect.lock_exists) {
-            String path = string_create(NULL);
-            fs_path_join(root_dir, "Cast.lock", &path);
+            String path = fs_path_join(root_dir, "Cast.lock");
             if (remove(path.data) != 0) {
                 string_append_fmt(out_error, "could not remove stale lockfile `%s`", path.data);
                 ok = false;

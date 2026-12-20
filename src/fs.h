@@ -41,17 +41,17 @@ bool fs_lock_acquire(const char *lock_path, FsLock *out_lock, String *out_error)
 void fs_lock_release(FsLock *lock);
 bool fs_get_mtime_ns(const char *path, int64_t *out_mtime_ns);
 
-void fs_path_join(const char *base, const char *child, String *out_path);
+String fs_path_join(const char *base, const char *child);
 /* <project_dir>/<target_dir>/<release|debug>/generated */
-void fs_path_generated_dir(const char *project_dir, const char *target_dir, bool release, String *out_path);
+String fs_path_generated_dir(const char *project_dir, const char *target_dir, bool release);
 /* Create path's parent directory when it has one. Errors read
  * "could not create <kind> directory <reason>". */
 bool fs_ensure_parent_dir(const char *path, const char *kind, String *out_error);
 bool fs_path_parent(const char *path, String *out_parent);
 long fs_process_id(void);
-void fs_path_basename(const char *path, String *out_base);
-void fs_path_file_stem(const char *path, String *out_stem);
-void fs_path_extension(const char *path, String *out_ext);
+String fs_path_basename(const char *path);
+String fs_path_file_stem(const char *path);
+String fs_path_extension(const char *path);
 
 Array fs_walk_dir(const char *dir_path, const char **ext_filter, size_t ext_count);
 bool fs_which(const char *binary_name, String *out_path);
@@ -68,7 +68,7 @@ bool fs_target_dir_unsafe(const char *target);
  * absolute paths, so build arguments go out relative to the working
  * directory whenever possible and never carry the project's own
  * directory name. */
-void fs_path_relative_to(const char *base_dir, const char *path, String *out_path);
-void fs_path_relative_to_cwd(const char *path, String *out_path);
+String fs_path_relative_to(const char *base_dir, const char *path);
+String fs_path_relative_to_cwd(const char *path);
 
 #endif

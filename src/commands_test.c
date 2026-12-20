@@ -20,8 +20,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
     String manifest_path;
     if (!cast_cmd_load_cwd_manifest(&cwd, &manifest, &manifest_path)) return false;
 
-    String tests_dir = string_create(NULL);
-    fs_path_join(cwd.data, "tests", &tests_dir);
+    String tests_dir = fs_path_join(cwd.data, "tests");
 
     if (!fs_exists(tests_dir.data)) {
         print_warning("no tests found in `tests/`");
@@ -54,13 +53,10 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
     }
 
     const char *mode_str = release ? "release" : "debug";
-    String target_dir = string_create(NULL);
-    fs_path_join(cwd.data, manifest.build.target_dir.data, &target_dir);
+    String target_dir = fs_path_join(cwd.data, manifest.build.target_dir.data);
 
-    String test_bin_dir = string_create(NULL);
-    String mode_path = string_create(NULL);
-    fs_path_join(target_dir.data, mode_str, &mode_path);
-    fs_path_join(mode_path.data, "tests", &test_bin_dir);
+    String mode_path = fs_path_join(target_dir.data, mode_str);
+    String test_bin_dir = fs_path_join(mode_path.data, "tests");
     string_free(&mode_path);
     string_free(&target_dir);
 
@@ -94,19 +90,19 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
         const char *test_src = (const char *)array_get(&test_sources, i);
 
         targets[i].name = string_create(NULL);
-        fs_path_file_stem(test_src, &targets[i].name);
+        string_replace(&targets[i].name, fs_path_file_stem(test_src));
 
         String bin_name = string_clone(&targets[i].name);
 #ifdef _WIN32
         string_append_str(&bin_name, ".exe");
 #endif
         targets[i].bin = string_create(NULL);
-        fs_path_join(test_bin_dir.data, bin_name.data, &targets[i].bin);
+        string_replace(&targets[i].bin, fs_path_join(test_bin_dir.data, bin_name.data));
         string_free(&bin_name);
 
         String obj_name = string_create_fmt("%s.o", targets[i].name.data);
         targets[i].obj = string_create(NULL);
-        fs_path_join(test_bin_dir.data, obj_name.data, &targets[i].obj);
+        string_replace(&targets[i].obj, fs_path_join(test_bin_dir.data, obj_name.data));
         string_free(&obj_name);
 
         print_status("Compiling", COLOR_BOLD_GREEN, "test `%s`", targets[i].name.data);
@@ -161,8 +157,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
         }
         process_result_free(&link_res);
 
-        String rel_bin = string_create(NULL);
-        fs_path_relative_to_cwd(targets[i].bin.data, &rel_bin);
+        String rel_bin = fs_path_relative_to_cwd(targets[i].bin.data);
         print_status("Running", COLOR_BOLD_GREEN, "test `%s` (%s)", targets[i].name.data, rel_bin.data);
         int exit_code = process_spawn_interactive(rel_bin.data, NULL);
         string_free(&rel_bin);

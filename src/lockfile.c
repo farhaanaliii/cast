@@ -20,8 +20,7 @@ void cast_lock_entry_free(CastLockEntry *entry) {
 
 bool cast_lock_load(const char *root_dir, Array *out_entries, bool *out_exists, String *out_error) {
     *out_entries = array_create(4);
-    String path = string_create(NULL);
-    fs_path_join(root_dir, "Cast.lock", &path);
+    String path = fs_path_join(root_dir, "Cast.lock");
     *out_exists = fs_exists(path.data);
     if (!*out_exists) {
         string_free(&path);
@@ -191,8 +190,7 @@ bool cast_lock_write(const char *root_dir, Array *packages, String *out_error) {
         append_toml_string(&out, "rev", pkg->rev.data);
         append_toml_string(&out, "recipe_hash", pkg->recipe_hash.data);
     }
-    String path = string_create(NULL);
-    fs_path_join(root_dir, "Cast.lock", &path);
+    String path = fs_path_join(root_dir, "Cast.lock");
     bool ok = fs_write_file(path.data, out.data);
     if (!ok) string_append_fmt(out_error, "could not write lockfile `%s`", path.data);
     string_free(&path);

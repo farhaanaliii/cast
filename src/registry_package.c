@@ -228,8 +228,7 @@ PinnedPackage *cast_registry_finish_pinned(CastCollect *collect, const Manifest 
         string_free(&display_version);
         recipe_hash = recipe_hash_of(recipe);
     } else {
-        String manifest_path = string_create(NULL);
-        fs_path_join(checkout_dir.data, "Cast.toml", &manifest_path);
+        String manifest_path = fs_path_join(checkout_dir.data, "Cast.toml");
         bool has_native = fs_exists(manifest_path.data);
         string_free(&manifest_path);
         if (!has_native) {

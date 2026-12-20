@@ -47,7 +47,7 @@ bool cast_cache_home(String *out_home, String *out_error) {
         string_append_str(out_error, "cannot find the Cast cache: set CAST_HOME or HOME");
         return false;
     }
-    fs_path_join(home, ".cast", out_home);
+    string_replace(out_home, fs_path_join(home, ".cast"));
     return true;
 }
 
@@ -57,8 +57,7 @@ bool cast_cache_lock_acquire(FsLock *out_lock, String *out_error) {
         string_free(&home);
         return false;
     }
-    String lock_path = string_create(NULL);
-    fs_path_join(home.data, "cache.lock", &lock_path);
+    String lock_path = fs_path_join(home.data, "cache.lock");
     string_free(&home);
     bool ok = fs_lock_acquire(lock_path.data, out_lock, out_error);
     string_free(&lock_path);
@@ -71,13 +70,11 @@ bool cast_cache_path(const char *kind, const char *name, const char *url, String
         string_free(&home);
         return false;
     }
-    String cache = string_create(NULL);
-    fs_path_join(home.data, "cache", &cache);
-    String kind_dir = string_create(NULL);
-    fs_path_join(cache.data, kind, &kind_dir);
+    String cache = fs_path_join(home.data, "cache");
+    String kind_dir = fs_path_join(cache.data, kind);
     String hash = cast_hash_hex(url);
     String leaf = string_create_fmt("%s-%s", name, hash.data);
-    fs_path_join(kind_dir.data, leaf.data, out_path);
+    string_replace(out_path, fs_path_join(kind_dir.data, leaf.data));
     string_free(&home);
     string_free(&cache);
     string_free(&kind_dir);
@@ -281,10 +278,9 @@ bool cast_ensure_checkout(const char *dep_name, const char *display_version, con
         string_free(&home);
         return false;
     }
-    String checkouts = string_create(NULL);
-    fs_path_join(home.data, "cache/checkouts", &checkouts);
+    String checkouts = fs_path_join(home.data, "cache/checkouts");
     String leaf = string_create_fmt("%s-%s", dep_name, rev);
-    fs_path_join(checkouts.data, leaf.data, out_path);
+    string_replace(out_path, fs_path_join(checkouts.data, leaf.data));
     string_free(&home);
     string_free(&checkouts);
     string_free(&leaf);

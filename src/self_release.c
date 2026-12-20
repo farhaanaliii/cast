@@ -71,8 +71,7 @@ static bool find_tool(const char *name, String *out_path) {
     char system_dir[MAX_PATH];
     UINT len = GetSystemDirectoryA(system_dir, sizeof(system_dir));
     if (len > 0 && len < sizeof(system_dir)) {
-        String candidate = string_create(NULL);
-        fs_path_join(system_dir, name, &candidate);
+        String candidate = fs_path_join(system_dir, name);
         string_append_str(&candidate, ".exe");
         if (fs_is_file(candidate.data)) {
             string_assign(out_path, candidate.data);

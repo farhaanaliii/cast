@@ -50,8 +50,7 @@ bool cmd_self_update(bool check_only) {
     if (!temp_base || temp_base[0] == '\0') temp_base = getenv("TEMP");
     if (!temp_base || temp_base[0] == '\0') temp_base = getenv("TMP");
     if (!temp_base || temp_base[0] == '\0') temp_base = exe_dir.data;
-    String tmp = string_create(NULL);
-    fs_path_join(temp_base, ".cast-update", &tmp);
+    String tmp = fs_path_join(temp_base, ".cast-update");
     string_append_fmt(&tmp, "-%ld", fs_process_id());
     (void)fs_remove_all(tmp.data);
     String err = string_create(NULL);
@@ -73,8 +72,7 @@ bool cmd_self_update(bool check_only) {
     if (base) {
         String tags_url = string_create(NULL);
         cast_self_join_url(base, "tags.txt", &tags_url);
-        String tags_path = string_create(NULL);
-        fs_path_join(tmp.data, "tags.txt", &tags_path);
+        String tags_path = fs_path_join(tmp.data, "tags.txt");
         bool listed = cast_self_download(tags_url.data, tags_path.data, &err) &&
                       fs_read_file(tags_path.data, &tags);
         string_free(&tags_url);
@@ -125,10 +123,8 @@ bool cmd_self_update(bool check_only) {
     string_free(&download_base);
 
     print_status("Downloading", COLOR_BOLD_CYAN, "cast %s", tag.data);
-    String archive_path = string_create(NULL);
-    fs_path_join(tmp.data, asset, &archive_path);
-    String sums_path = string_create(NULL);
-    fs_path_join(tmp.data, "SHA256SUMS.txt", &sums_path);
+    String archive_path = fs_path_join(tmp.data, asset);
+    String sums_path = fs_path_join(tmp.data, "SHA256SUMS.txt");
     string_clear(&err);
     if (!cast_self_download(asset_url.data, archive_path.data, &err) ||
         !cast_self_download(sums_url.data, sums_path.data, &err)) {
@@ -172,8 +168,7 @@ bool cmd_self_update(bool check_only) {
     }
     string_free(&archive_path);
 
-    String downloaded = string_create(NULL);
-    fs_path_join(tmp.data, cast_self_binary_name(), &downloaded);
+    String downloaded = fs_path_join(tmp.data, cast_self_binary_name());
     if (!fs_is_file(downloaded.data)) {
         print_error("release archive does not contain `%s`", cast_self_binary_name());
         string_free(&downloaded);

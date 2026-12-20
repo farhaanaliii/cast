@@ -110,9 +110,9 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
     }
 
     bool ok = false;
-    String target_dir = string_create(NULL);
-    String out_dir = string_create(NULL);
-    String deps_dir = string_create(NULL);
+    String target_dir = fs_path_join(b->project_dir, target);
+    String out_dir = fs_path_join(target_dir.data, mode_str);
+    String deps_dir = fs_path_join(out_dir.data, "deps");
     String fingerprint = string_create(NULL);
     String fingerprint_path = string_create(NULL);
     String bin_path = string_create(NULL);
@@ -120,10 +120,6 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
     Array objects = string_array_create();
     Array resource_objects = string_array_create();
     size_t compiled_count = 0;
-
-    fs_path_join(b->project_dir, target, &target_dir);
-    fs_path_join(target_dir.data, mode_str, &out_dir);
-    fs_path_join(out_dir.data, "deps", &deps_dir);
 
     String reason = string_create(NULL);
     if (!fs_mkdir_p_error(deps_dir.data, &reason)) {
@@ -138,7 +134,7 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
     if (!cast_builder_write_compile_commands(b, &sources, out_error)) goto done;
     if (!cast_builder_compute_fingerprint(b, &sources, &fingerprint, out_error)) goto done;
 
-    fs_path_join(out_dir.data, ".cast-fingerprint", &fingerprint_path);
+    string_replace(&fingerprint_path, fs_path_join(out_dir.data, ".cast-fingerprint"));
     String stored_fingerprint = string_create(NULL);
     bool fingerprint_matches = false;
     if (fs_read_file(fingerprint_path.data, &stored_fingerprint)) {
@@ -161,13 +157,11 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
 
         String obj_name = cast_builder_object_name(b->project_dir, src_path);
 
-        String obj_path = string_create(NULL);
-        fs_path_join(deps_dir.data, obj_name.data, &obj_path);
+        String obj_path = fs_path_join(deps_dir.data, obj_name.data);
 
         String depfile_name = string_create(obj_name.data);
         string_append_str(&depfile_name, ".d");
-        String depfile_path = string_create(NULL);
-        fs_path_join(deps_dir.data, depfile_name.data, &depfile_path);
+        String depfile_path = fs_path_join(deps_dir.data, depfile_name.data);
         string_free(&depfile_name);
         string_free(&obj_name);
 
@@ -245,7 +239,7 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
     }
 
     String bin_name = get_output_name(b->manifest);
-    fs_path_join(out_dir.data, bin_name.data, &bin_path);
+    string_replace(&bin_path, fs_path_join(out_dir.data, bin_name.data));
     string_free(&bin_name);
 
     bool resources_recompiled = false;
@@ -319,15 +313,12 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
     if (strcmp(b->manifest->package.target_type.data, "bin") == 0 && b->dependencies) {
         for (size_t i = 0; i < b->dependencies->link_artifacts.len; i++) {
             const char *artifact = (const char *)array_get(&b->dependencies->link_artifacts, i);
-            String ext = string_create(NULL);
-            fs_path_extension(artifact, &ext);
+            String ext = fs_path_extension(artifact);
             bool shared = strcmp(ext.data, "dll") == 0 || strcmp(ext.data, "so") == 0 || strcmp(ext.data, "dylib") == 0;
             string_free(&ext);
             if (!shared) continue;
-            String base = string_create(NULL);
-            fs_path_basename(artifact, &base);
-            String dest = string_create(NULL);
-            fs_path_join(out_dir.data, base.data, &dest);
+            String base = fs_path_basename(artifact);
+            String dest = fs_path_join(out_dir.data, base.data);
             string_free(&base);
             int64_t artifact_mtime = 0;
             int64_t dest_mtime = 0;
@@ -447,10 +438,8 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
     if (fs_target_dir_unsafe(target)) {
         return builder_build_locked(b, out_res, out_error);
     }
-    String target_dir = string_create(NULL);
-    fs_path_join(b->project_dir, target, &target_dir);
-    String out_dir = string_create(NULL);
-    fs_path_join(target_dir.data, b->release ? "release" : "debug", &out_dir);
+    String target_dir = fs_path_join(b->project_dir, target);
+    String out_dir = fs_path_join(target_dir.data, b->release ? "release" : "debug");
     string_free(&target_dir);
     String reason = string_create(NULL);
     if (!fs_mkdir_p_error(out_dir.data, &reason)) {
@@ -460,8 +449,7 @@ bool builder_build(const Builder *b, BuildResult *out_res, String *out_error) {
         return false;
     }
     string_free(&reason);
-    String lock_path = string_create(NULL);
-    fs_path_join(out_dir.data, ".cast-build.lock", &lock_path);
+    String lock_path = fs_path_join(out_dir.data, ".cast-build.lock");
     string_free(&out_dir);
     FsLock lock;
     if (!fs_lock_acquire(lock_path.data, &lock, out_error)) {

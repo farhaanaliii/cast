@@ -42,10 +42,8 @@ static void parent_dir_or(const char *path, const char *fallback, String *out_pa
  * Lines are opaque; the generated directory is on the include path. */
 bool cast_builder_write_generated(const Builder *b, String *out_error) {
     if (b->manifest->build.generate_file.len == 0) return true;
-    String generated_dir = string_create(NULL);
-    fs_path_generated_dir(b->project_dir, b->manifest->build.target_dir.data, b->release, &generated_dir);
-    String path = string_create(NULL);
-    fs_path_join(generated_dir.data, b->manifest->build.generate_file.data, &path);
+    String generated_dir = fs_path_generated_dir(b->project_dir, b->manifest->build.target_dir.data, b->release);
+    String path = fs_path_join(generated_dir.data, b->manifest->build.generate_file.data);
     String parent = string_create(NULL);
     parent_dir_or(path.data, path.data, &parent);
     String reason = string_create(NULL);
@@ -77,8 +75,7 @@ bool cast_builder_write_generated(const Builder *b, String *out_error) {
 
 #if defined(_WIN32)
 static void append_include_flag(Array *args, const char *dir) {
-    String rel_dir = string_create(NULL);
-    fs_path_relative_to_cwd(dir, &rel_dir);
+    String rel_dir = fs_path_relative_to_cwd(dir);
     string_array_push_fmt(args, "-I%s", rel_dir.data);
     string_free(&rel_dir);
 }
@@ -93,9 +90,8 @@ bool cast_builder_compile_resources(const Builder *b, const char *deps_dir, Arra
     *out_recompiled = false;
     Array resources = string_array_create();
     for (size_t i = 0; i < b->manifest->build.resources.len; i++) {
-        String path = string_create(NULL);
         const char *resource = string_array_get(&b->manifest->build.resources, i);
-        fs_path_join(b->project_dir, resource, &path);
+        String path = fs_path_join(b->project_dir, resource);
         if (!fs_is_file(path.data)) {
             string_append_fmt(out_error, "resource file `%s` does not exist", resource);
             string_free(&path);
@@ -132,8 +128,7 @@ bool cast_builder_compile_resources(const Builder *b, const char *deps_dir, Arra
     for (size_t i = 0; i < resources.len; i++) {
         const char *resource = (const char *)array_get(&resources, i);
         String obj_name = cast_builder_object_name(b->project_dir, resource);
-        String obj_path = string_create(NULL);
-        fs_path_join(deps_dir, obj_name.data, &obj_path);
+        String obj_path = fs_path_join(deps_dir, obj_name.data);
         string_free(&obj_name);
         int64_t resource_mtime = 0;
         int64_t obj_mtime = 0;
@@ -153,7 +148,7 @@ bool cast_builder_compile_resources(const Builder *b, const char *deps_dir, Arra
                 const char *inc = (const char *)array_get(&b->manifest->build.include_dirs, j);
                 String full_inc = string_create(NULL);
                 if (fs_path_is_absolute(inc)) string_append_str(&full_inc, inc);
-                else fs_path_join(b->project_dir, inc, &full_inc);
+                else string_replace(&full_inc, fs_path_join(b->project_dir, inc));
                 append_include_flag(&args, full_inc.data);
                 string_free(&full_inc);
             }
@@ -162,15 +157,13 @@ bool cast_builder_compile_resources(const Builder *b, const char *deps_dir, Arra
                     append_include_flag(&args, (const char *)array_get(&b->dependencies->include_dirs, j));
                 }
             }
-            String rel_resource = string_create(NULL);
-            fs_path_relative_to_cwd(resource, &rel_resource);
+            String rel_resource = fs_path_relative_to_cwd(resource);
             string_array_push(&args, rel_resource.data);
             string_free(&rel_resource);
             string_array_push(&args, "-O");
             string_array_push(&args, "coff");
             string_array_push(&args, "-o");
-            String rel_obj = string_create(NULL);
-            fs_path_relative_to_cwd(obj_path.data, &rel_obj);
+            String rel_obj = fs_path_relative_to_cwd(obj_path.data);
             string_array_push(&args, rel_obj.data);
             string_free(&rel_obj);
             if (b->verbose) process_print_command(windres.data, &args);
