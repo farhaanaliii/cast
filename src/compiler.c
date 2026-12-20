@@ -304,8 +304,12 @@ Array compiler_compile_args(const Compiler *compiler, const Manifest *manifest, 
     return args;
 }
 
-Array compiler_check_args(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, bool release, const Array *extra_include_dirs, const Array *extra_flags) {
+Array compiler_check_args(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, const char *depfile, bool release, const Array *extra_include_dirs, const Array *extra_flags) {
     Array args = cast_compiler_args_with_prefix(compiler);
+    if (depfile) {
+        string_array_push_many(&args, "-MMD", "-MP", "-MF", NULL);
+        cast_compiler_push_path_arg(&args, depfile);
+    }
     string_array_push(&args, "-fsyntax-only");
     cast_compiler_push_path_arg(&args, src);
     apply_common_flags(&args, compiler, manifest, project_dir, release, extra_include_dirs, extra_flags);

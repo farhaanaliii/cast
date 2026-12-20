@@ -7,6 +7,13 @@ and Cast follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Warm builds and checks no longer spawn git per dependency or
+  force-rewrite dependency checkouts on every run, and `cast check`
+  is incremental with per-source stamps and depfiles. The
+  `Checking` status line prints before dependency resolution.
+
 ### Security
 
 - Self update downloads go through one hardened system-curl helper:

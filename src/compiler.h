@@ -22,7 +22,7 @@ bool compiler_discover(const Manifest *manifest, Compiler *out_compiler, String 
 void compiler_free(Compiler *compiler);
 
 Array compiler_compile_args(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, const char *out_obj, const char *depfile, bool release, const Array *extra_include_dirs, const Array *extra_flags);
-Array compiler_check_args(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, bool release, const Array *extra_include_dirs, const Array *extra_flags);
+Array compiler_check_args(const Compiler *compiler, const Manifest *manifest, const char *project_dir, const char *src, const char *depfile, bool release, const Array *extra_include_dirs, const Array *extra_flags);
 ProcessResult compiler_link_binary(const Compiler *compiler, const Manifest *manifest, const Array *objects, const char *out_bin, bool release, bool verbose, const Array *extra_link_inputs, const Array *extra_link_args);
 ProcessResult compiler_link_executable(const Compiler *compiler, const Manifest *manifest, const Array *objects, const char *out_bin, bool release, bool verbose, const Array *extra_link_inputs, const Array *extra_link_args);
 

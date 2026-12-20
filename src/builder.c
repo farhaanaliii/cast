@@ -361,11 +361,6 @@ done:
 bool builder_check(const Builder *b, String *out_error) {
     double start_time = cast_monotonic_seconds();
 
-    print_status("Checking", COLOR_BOLD_GREEN, "%s v%s (%s)",
-                 b->manifest->package.name.data,
-                 b->manifest->package.version.data,
-                 b->project_dir);
-
     if (!cast_builder_write_generated(b, out_error)) return false;
 
     Array sources;
@@ -379,42 +374,120 @@ bool builder_check(const Builder *b, String *out_error) {
         return false;
     }
 
-    ProcessJob *jobs = calloc(sources.len, sizeof(ProcessJob));
+    /* Incremental check, same shape as build: a stamp per source
+     * plus the compiler depfile, gated by the build fingerprint.
+     * Warm check spawns no compiler at all; a touched source or
+     * header rechecks only its dependents. Cargo check is
+     * incremental, a full recheck on every run was the plainui
+     * 28 second case. */
+    String target_dir = fs_path_join(b->project_dir, b->manifest->build.target_dir.data);
+    String out_dir = fs_path_join(target_dir.data, b->release ? "release" : "debug");
+    String check_dir = fs_path_join(out_dir.data, "check");
+    string_free(&target_dir);
+    string_free(&out_dir);
+    String reason = string_create(NULL);
+    if (!fs_mkdir_p_error(check_dir.data, &reason)) {
+        string_append_fmt(out_error, "failed to create check dir %s", reason.data);
+        string_free(&reason);
+        string_free(&check_dir);
+        string_array_free(&sources);
+        return false;
+    }
+    string_free(&reason);
+
+    String fingerprint = string_create(NULL);
+    if (!cast_builder_compute_fingerprint(b, &sources, &fingerprint, out_error)) {
+        string_free(&fingerprint);
+        string_free(&check_dir);
+        string_array_free(&sources);
+        return false;
+    }
+    String fingerprint_path = fs_path_join(check_dir.data, ".cast-fingerprint");
+    String stored = string_create(NULL);
+    bool force = true;
+    if (fs_read_file(fingerprint_path.data, &stored)) {
+        string_trim(&stored);
+        force = !string_equals(&stored, fingerprint.data);
+    }
+    string_free(&stored);
+
+    typedef struct {
+        const char *src;
+        String stamp;
+        String depfile;
+    } CheckTask;
+    CheckTask *tasks = calloc(sources.len > 0 ? sources.len : 1, sizeof(CheckTask));
+    size_t task_count = 0;
     for (size_t i = 0; i < sources.len; i++) {
         const char *src = (const char *)array_get(&sources, i);
-        Array args = compiler_check_args(&b->compiler, b->manifest, b->project_dir, src, b->release, b->dependencies ? &b->dependencies->include_dirs : NULL, b->dependencies ? &b->dependencies->compile_flags : NULL);
+        String obj_name = cast_builder_object_name(b->project_dir, src);
+        String stamp_name = string_create_fmt("%s.check", obj_name.data);
+        String stamp = fs_path_join(check_dir.data, stamp_name.data);
+        String depfile = string_create_fmt("%s.d", stamp.data);
+        string_free(&obj_name);
+        string_free(&stamp_name);
+        if (cast_builder_recompile_needed(src, stamp.data, depfile.data, force)) {
+            tasks[task_count].src = src;
+            tasks[task_count].stamp = stamp;
+            tasks[task_count].depfile = depfile;
+            task_count++;
+        } else {
+            string_free(&stamp);
+            string_free(&depfile);
+        }
+    }
+
+    ProcessJob *jobs = calloc(task_count > 0 ? task_count : 1, sizeof(ProcessJob));
+    for (size_t i = 0; i < task_count; i++) {
+        Array args = compiler_check_args(&b->compiler, b->manifest, b->project_dir, tasks[i].src, tasks[i].depfile.data, b->release, b->dependencies ? &b->dependencies->include_dirs : NULL, b->dependencies ? &b->dependencies->compile_flags : NULL);
         if (b->verbose) process_print_command(b->compiler.path.data, &args);
         jobs[i] = process_job_create(b->compiler.path.data, &args);
         string_array_free(&args);
     }
 
-    process_run_jobs(jobs, sources.len, b->jobs);
+    process_run_jobs(jobs, task_count, b->jobs);
 
     const char *first_failed_src = NULL;
-    for (size_t i = 0; i < sources.len; i++) {
+    for (size_t i = 0; i < task_count; i++) {
         if (process_job_failed(&jobs[i])) {
             process_print_captured(&jobs[i].result.stderr_buf);
-            if (!first_failed_src) first_failed_src = (const char *)array_get(&sources, i);
+            if (!first_failed_src) first_failed_src = tasks[i].src;
+            fs_remove_file(tasks[i].stamp.data);
+            fs_remove_file(tasks[i].depfile.data);
+        } else {
+            fs_write_file(tasks[i].stamp.data, "");
         }
         process_job_free(&jobs[i]);
+        string_free(&tasks[i].stamp);
+        string_free(&tasks[i].depfile);
     }
     free(jobs);
+    free(tasks);
 
+    bool ok = true;
     if (process_interrupted()) {
         string_append_str(out_error, "interrupted");
-        string_array_free(&sources);
-        return false;
-    }
-    if (first_failed_src) {
+        ok = false;
+    } else if (first_failed_src) {
         string_append_fmt(out_error, "checking `%s` failed", first_failed_src);
-        string_array_free(&sources);
-        return false;
+        ok = false;
     }
+    if (ok) {
+        String content = string_create_fmt("%s\n", fingerprint.data);
+        if (!fs_write_file(fingerprint_path.data, content.data)) {
+            string_append_fmt(out_error, "failed to write check fingerprint `%s`", fingerprint_path.data);
+            ok = false;
+        }
+        string_free(&content);
+    }
+    string_free(&fingerprint);
+    string_free(&fingerprint_path);
+    string_free(&check_dir);
+    string_array_free(&sources);
+    if (!ok) return false;
 
     double elapsed = b->elapsed_before + cast_monotonic_seconds() - start_time;
     print_status("Finished", COLOR_BOLD_GREEN, "%s target(s) in %.2fs", profile_info(b->release), elapsed);
-
-    string_array_free(&sources);
     return true;
 }
 

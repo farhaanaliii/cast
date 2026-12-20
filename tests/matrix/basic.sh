@@ -36,6 +36,8 @@ check_in "check passes" chello check -j2
 putf "$work/chello/src/broken.c" 'int broken( {\n'
 check_fails_in "check fails on broken code" chello check
 rm "$work/chello/src/broken.c"
+check_in "check passes again after broken removed" chello check
+check_in "warm check is incremental no-op" chello check -v
 
 # compile_commands.json: generated at the root on check/build with
 # exact compiler arguments, gitignored in scaffolds.

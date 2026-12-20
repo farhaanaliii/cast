@@ -45,6 +45,12 @@ void cast_cmd_free_resolved_project(ResolvedDependencies *resolved, String *cwd,
 
 bool cast_cmd_build_project(Manifest *manifest, const char *cwd, bool release, bool verbose, size_t jobs, bool offline, bool check_only, BuildResult *out_res, ResolvedDependencies *out_resolved) {
     double start_time = cast_monotonic_seconds();
+    /* Status before slow work: dependency resolve used to run in
+     * silence, so Checking appeared only after it finished. */
+    if (check_only) {
+        print_status("Checking", COLOR_BOLD_GREEN, "%s v%s (%s)",
+                     manifest->package.name.data, manifest->package.version.data, cwd);
+    }
     String err = string_create(NULL);
     if (!dependencies_resolve(manifest, cwd, release, verbose, jobs, !check_only, offline, out_resolved, &err)) {
         print_error_string(&err);
@@ -60,6 +66,9 @@ bool cast_cmd_build_project(Manifest *manifest, const char *cwd, bool release, b
     }
 
     b.elapsed_before = cast_monotonic_seconds() - start_time;
+    if (verbose) {
+        print_note("timings: resolve %.3fs", b.elapsed_before);
+    }
     bool ok = check_only ? builder_check(&b, &err) : builder_build(&b, out_res, &err);
     if (!ok) {
         print_error_string(&err);
