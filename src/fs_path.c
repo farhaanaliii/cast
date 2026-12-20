@@ -141,9 +141,37 @@ Array fs_walk_dir(const char *dir_path, const char **ext_filter, size_t ext_coun
     return files;
 }
 
+static bool fs_which_uncached(const char *binary_name, String *out_path);
+
 bool fs_which(const char *binary_name, String *out_path) {
     string_clear(out_path);
     if (!binary_name) return false;
+
+    /* Process-lifetime cache: compiler, git, pkg-config, tar, and
+     * curl lookups repeat per dependency, and each uncached lookup
+     * stats every PATH entry. PATH does not change mid-run. */
+    static struct { String name; String path; } cache[16];
+    static size_t cache_len = 0;
+    for (size_t i = 0; i < cache_len; i++) {
+        if (string_equals(&cache[i].name, binary_name)) {
+            string_append_str(out_path, cache[i].path.data);
+            return cache[i].path.len > 0;
+        }
+    }
+    String found = string_create(NULL);
+    bool ok = fs_which_uncached(binary_name, &found);
+    if (cache_len < 16) {
+        cache[cache_len].name = string_create(binary_name);
+        cache[cache_len].path = string_clone(&found);
+        cache_len++;
+    }
+    string_append_str(out_path, found.data);
+    string_free(&found);
+    return ok;
+}
+
+static bool fs_which_uncached(const char *binary_name, String *out_path) {
+    string_clear(out_path);
 
     if (strchr(binary_name, '/') || strchr(binary_name, '\\')) {
         if (access(binary_name, X_OK) == 0) {
