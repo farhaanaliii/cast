@@ -61,27 +61,12 @@ check_output_contains() {
 
 # Run cast in a work subdirectory, with or without the shared
 # registry cache home. The *_in / *_home check forms wrap these.
-cast_in() {
-    dir="$1"; shift
-    (cd "$work/$dir" && "$cast_bin" "$@")
-}
-
-cast_home_in() {
-    dir="$1"; shift
-    (cd "$work/$dir" && CAST_HOME="$reg_home" "$cast_bin" "$@")
-}
-
+cast_in() { dir="$1"; shift; (cd "$work/$dir" && "$cast_bin" "$@"); }
+cast_home_in() { dir="$1"; shift; (cd "$work/$dir" && CAST_HOME="$reg_home" "$cast_bin" "$@"); }
 # cast_home_value_in HOME DIR ARGS...: cast_in with a given CAST_HOME.
-cast_home_value_in() {
-    home_value="$1"; dir="$2"; shift 2
-    (cd "$work/$dir" && CAST_HOME="$home_value" "$cast_bin" "$@")
-}
-
+cast_home_value_in() { home_value="$1"; dir="$2"; shift 2; (cd "$work/$dir" && CAST_HOME="$home_value" "$cast_bin" "$@"); }
 # cast_env_in DIR NAME=VALUE ARGS...: cast_in with one env var set.
-cast_env_in() {
-    dir="$1"; env_pair="$2"; shift 2
-    (cd "$work/$dir" && env "$env_pair" "$cast_bin" "$@")
-}
+cast_env_in() { dir="$1"; env_pair="$2"; shift 2; (cd "$work/$dir" && env "$env_pair" "$cast_bin" "$@"); }
 
 check_cast() { name="$1"; shift; check "$name" "$cast_bin" "$@"; }
 check_fails_cast() { name="$1"; shift; check_fails "$name" "$cast_bin" "$@"; }
@@ -166,20 +151,27 @@ make_zip_archive() {
     return 1
 }
 
-# check_greps NAME FILE [--not] PATTERN...: every pattern before
+# greps_ok FILE PATTERN... [--not PATTERN...]: every pattern before
 # --not must match FILE, every pattern after it must not.
-check_greps() {
-    name="$1"; file="$2"; shift 2
+greps_ok() {
+    greps_file="$1"; shift
     ok=0; negate=0
     for pattern in "$@"; do
         if [ "$pattern" = "--not" ]; then negate=1; continue; fi
         if [ "$negate" -eq 0 ]; then
-            grep -q -- "$pattern" "$file" || ok=1
+            grep -q -- "$pattern" "$greps_file" || ok=1
         else
-            grep -q -- "$pattern" "$file" && ok=1
+            grep -q -- "$pattern" "$greps_file" && ok=1
         fi
     done
-    verdict "$name" "$ok"
+    return "$ok"
+}
+
+# check_greps NAME FILE [--not] PATTERN...
+check_greps() {
+    name="$1"; file="$2"; shift 2
+    greps_ok "$file" "$@"
+    verdict "$name" "$?"
 }
 
 # check_cmd_greps NAME PATTERN... [--not PATTERN...] -- CMD...
@@ -195,10 +187,8 @@ check_cmd_greps() {
     done
     shift
     if ! "$@" >"$log" 2>&1; then fail "$name"; return; fi
-    ok=0
-    for pattern in ${has[@]+"${has[@]}"}; do grep -q -- "$pattern" "$log" || ok=1; done
-    for pattern in ${has_not[@]+"${has_not[@]}"}; do grep -q -- "$pattern" "$log" && ok=1; done
-    verdict "$name" "$ok"
+    greps_ok "$log" ${has[@]+"${has[@]}"} --not ${has_not[@]+"${has_not[@]}"}
+    verdict "$name" "$?"
 }
 
 # check_fails_greps NAME [--nofile FILE] PATTERN... -- CMD...
@@ -215,32 +205,14 @@ check_fails_greps() {
         fail "$name (expected failure, got success)"
         return
     fi
-    ok=0
-    for pattern in ${patterns[@]+"${patterns[@]}"}; do grep -q -- "$pattern" "$log" || ok=1; done
+    greps_ok "$log" ${patterns[@]+"${patterns[@]}"}
+    ok="$?"
     if [ -n "$nofile" ] && [ -f "$nofile" ]; then ok=1; fi
     verdict "$name" "$ok"
 }
 
 check_file() { if [ -f "$2" ]; then pass "$1"; else fail "$1"; fi; }
 check_no_dir() { if [ ! -d "$2" ]; then pass "$1"; else fail "$1"; fi; }
-
-case "$(uname -s)" in
-    Darwin)
-        static_lib_name() { echo "lib$1.a"; }
-        dylib_name() { echo "lib$1.dylib"; }
-        exe_name() { echo "$1"; }
-        ;;
-    MINGW*|MSYS*|CYGWIN*)
-        static_lib_name() { echo "$1.lib"; }
-        dylib_name() { echo "$1.dll"; }
-        exe_name() { echo "$1.exe"; }
-        ;;
-    *)
-        static_lib_name() { echo "lib$1.a"; }
-        dylib_name() { echo "lib$1.so"; }
-        exe_name() { echo "$1"; }
-        ;;
-esac
 
 # platform_value WINDOWS MACOS LINUX
 platform_value() {
@@ -250,6 +222,10 @@ platform_value() {
         *) echo "$3" ;;
     esac
 }
+
+static_lib_name() { platform_value "$1.lib" "lib$1.a" "lib$1.a"; }
+dylib_name() { platform_value "$1.dll" "lib$1.dylib" "lib$1.so"; }
+exe_name() { platform_value "$1.exe" "$1" "$1"; }
 
 winpath() {
     if command -v cygpath >/dev/null 2>&1; then

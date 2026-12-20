@@ -80,6 +80,13 @@ static bool depfile_has(const char *content, const char *want, size_t want_count
     return result;
 }
 
+static bool depfile_rejected(const char *content) {
+    Array deps = string_array_create();
+    bool ok = cast_depfile_parse_text(content, &deps);
+    string_array_free(&deps);
+    return !ok;
+}
+
 static void test_depfile(void) {
     CHECK(depfile_has("main.o: src/main.c include/a.h\n", "include/a.h", 2), "depfile basic");
     CHECK(depfile_has("C:\\proj\\main.o: C:\\proj\\src\\main.c C:\\proj\\include\\a.h\n", "C:\\proj\\include\\a.h", 2), "depfile windows drive colon");
@@ -87,18 +94,10 @@ static void test_depfile(void) {
     CHECK(depfile_has("main.o: src/main.c \\\n  include/a.h \\\r\n  include/b.h\n", "include/b.h", 3), "depfile continuations");
     CHECK(depfile_has("main.o: src/main.c\ninclude/a.h:\n", "src/main.c", 1), "depfile phony target dropped");
     CHECK(depfile_has("main.o: src/$$file.c\n", "src/$file.c", 1), "depfile dollar escape");
-    Array deps = string_array_create();
-    CHECK(!cast_depfile_parse_text("no rule here\n", &deps), "depfile no rule rejected");
-    string_array_free(&deps);
-    deps = string_array_create();
-    CHECK(!cast_depfile_parse_text("main.o:\n", &deps), "depfile empty deps rejected");
-    string_array_free(&deps);
-    deps = string_array_create();
-    CHECK(!cast_depfile_parse_text("", &deps), "depfile empty rejected");
-    string_array_free(&deps);
-    deps = string_array_create();
-    CHECK(!cast_depfile_parse_text(NULL, &deps), "depfile null rejected");
-    string_array_free(&deps);
+    CHECK(depfile_rejected("no rule here\n"), "depfile no rule rejected");
+    CHECK(depfile_rejected("main.o:\n"), "depfile empty deps rejected");
+    CHECK(depfile_rejected(""), "depfile empty rejected");
+    CHECK(depfile_rejected(NULL), "depfile null rejected");
 }
 
 static void test_version(void) {
@@ -122,12 +121,7 @@ static void test_version(void) {
 
 static void test_quoting(void) {
     Array args = string_array_create();
-    string_array_push(&args, "plain");
-    string_array_push(&args, "a b");
-    string_array_push(&args, "");
-    string_array_push(&args, "refs/tags/v1.0.0^{commit}");
-    string_array_push(&args, "a\"b");
-    string_array_push(&args, "a b\\");
+    string_array_push_many(&args, "plain", "a b", "", "refs/tags/v1.0.0^{commit}", "a\"b", "a b\\", NULL);
     String formatted = process_format_cmd("git", &args);
     CHECK(strcmp(formatted.data, "git plain \"a b\" \"\" \"refs/tags/v1.0.0^{commit}\" \"a\\\"b\" \"a b\\\\\"") == 0, "windows quoting golden");
     if (strcmp(formatted.data, "git plain \"a b\" \"\" \"refs/tags/v1.0.0^{commit}\" \"a\\\"b\" \"a b\\\\\"") != 0) {
