@@ -36,9 +36,7 @@ PinnedPackage *cast_registry_resolve_registry(CastCollect *collect, const Manife
     bool index_existed = fs_exists(index_path.data);
     String ensured_path = string_create(NULL);
     if (!cast_ensure_index(dep->name.data, registry->name.data, registry->url.data, collect->offline, &ensured_path, out_error)) {
-        string_free(&source);
-        string_free(&index_path);
-        string_free(&ensured_path);
+        string_free_many(&source, &index_path, &ensured_path, NULL);
         return NULL;
     }
     string_free(&index_path);
@@ -62,17 +60,13 @@ PinnedPackage *cast_registry_resolve_registry(CastCollect *collect, const Manife
             if (!cast_fetch_index(dep->name.data, registry->name.data, index_path.data, registry->url.data, &load_error) ||
                 !cast_index_load(index_path.data, dep->name.data, &index, &load_error)) {
                 string_append_str(out_error, load_error.data);
-                string_free(&load_error);
-                string_free(&source);
-                string_free(&index_path);
+                string_free_many(&load_error, &source, &index_path, NULL);
                 return NULL;
             }
             fetched = true;
         } else {
             string_append_str(out_error, load_error.data);
-            string_free(&load_error);
-            string_free(&source);
-            string_free(&index_path);
+            string_free_many(&load_error, &source, &index_path, NULL);
             return NULL;
         }
     }
@@ -271,9 +265,7 @@ PinnedPackage *cast_registry_resolve_git(CastCollect *collect, const Dependency 
                     bool fetched = cast_fetch_bare(dep->name.data, bare_path.data, dep->git.data, &fetch_error);
                     if (!fetched) {
                         string_append_str(out_error, fetch_error.data);
-                        string_free(&fetch_error);
-                        string_free(&baseline_prefix);
-                        string_free(&baseline_version);
+                        string_free_many(&fetch_error, &baseline_prefix, &baseline_version, NULL);
                         goto done;
                     }
                     string_free(&fetch_error);

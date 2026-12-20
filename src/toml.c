@@ -361,9 +361,7 @@ bool toml_parse(const char *content, TomlDoc *out_doc, String *out_error) {
         ok = false;
     }
 
-    string_free(&line);
-    string_free(&array_buf);
-    string_free(&array_key);
+    string_free_many(&line, &array_buf, &array_key, NULL);
     *out_doc = doc;
     if (!ok) {
         toml_free(out_doc);

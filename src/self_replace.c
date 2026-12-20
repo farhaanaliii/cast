@@ -91,9 +91,7 @@ void cast_self_cleanup_old(void) {
         }
         string_free(&prefix);
     }
-    string_free(&base);
-    string_free(&dir);
-    string_free(&exe);
+    string_free_many(&base, &dir, &exe, NULL);
 }
 
 const char *cast_self_asset_name(void) {
@@ -170,9 +168,7 @@ bool cast_self_replace_binary(const char *downloaded, const char *exe, String *o
         string_append_fmt(out_error, "could not move the running binary `%s` aside (Windows error %lu)",
                           exe, (unsigned long)GetLastError());
         (void)remove(staging.data);
-        string_free(&old);
-        string_free(&staging);
-        string_free(&dir);
+        string_free_many(&old, &staging, &dir, NULL);
         return false;
     }
     if (!MoveFileExA(staging.data, exe, MOVEFILE_WRITE_THROUGH)) {
@@ -181,9 +177,7 @@ bool cast_self_replace_binary(const char *downloaded, const char *exe, String *o
         string_append_fmt(out_error, "could not install the new binary at `%s` (Windows error %lu)",
                           exe, (unsigned long)code);
         (void)remove(staging.data);
-        string_free(&old);
-        string_free(&staging);
-        string_free(&dir);
+        string_free_many(&old, &staging, &dir, NULL);
         return false;
     }
     string_free(&old);

@@ -72,9 +72,7 @@ static bool create_project_files(const char *dir_path, const char *name, bool is
     String gitignore_path = fs_path_join(dir_path, ".gitignore");
     bool gitignore_ok = fs_write_file(gitignore_path.data, "target/\ncompile_commands.json\n*.o\n*.a\n*.so\n*.dylib\n*.dll\n*.out\n.DS_Store\n");
     if (!gitignore_ok) {
-        string_free(&gitignore_path);
-        string_free(&src_dir);
-        string_free(&inc_dir);
+        string_free_many(&gitignore_path, &src_dir, &inc_dir, NULL);
         return false;
     }
     string_free(&gitignore_path);
@@ -132,9 +130,7 @@ static bool create_project_files(const char *dir_path, const char *name, bool is
     const char *src_name = is_lib ? (is_cpp ? "lib.cpp" : "lib.c") : (is_cpp ? "main.cpp" : "main.c");
     bool ok = write_file_in(inc_dir.data, hdr_name.data, hdr_content.data) &&
               write_file_in(src_dir.data, src_name, src_content.data);
-    string_free(&hdr_name);
-    string_free(&hdr_content);
-    string_free(&src_content);
+    string_free_many(&hdr_name, &hdr_content, &src_content, NULL);
     if (!ok) {
         string_free_many(&name_safe, &name_upper, &src_dir, &inc_dir, NULL);
         return false;
@@ -214,9 +210,7 @@ bool cmd_init(bool is_cpp, const char *target_type) {
 
     if (!create_project_files(cwd.data, package_name.data, is_cpp, target_type)) {
         print_error("failed to initialize package in `%s`", cwd.data);
-        string_free(&cwd);
-        string_free(&name);
-        string_free(&package_name);
+        string_free_many(&cwd, &name, &package_name, NULL);
         return false;
     }
 
@@ -224,8 +218,6 @@ bool cmd_init(bool is_cpp, const char *target_type) {
 
     print_status("Creating", COLOR_BOLD_GREEN, "%s `%s` package", target_kind, package_name.data);
     print_note("see more `Cast.toml` keys and their definitions in the Cast README");
-    string_free(&cwd);
-    string_free(&name);
-    string_free(&package_name);
+    string_free_many(&cwd, &name, &package_name, NULL);
     return true;
 }

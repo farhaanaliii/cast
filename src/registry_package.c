@@ -241,9 +241,7 @@ PinnedPackage *cast_registry_finish_pinned(CastCollect *collect, const Manifest 
         String load_error = string_create(NULL);
         if (!manifest_load_from_dir(checkout_dir.data, &manifest, &loaded_path, &load_error)) {
             string_append_fmt(out_error, "dependency `%s`: %s", dep->name.data, load_error.data);
-            string_free(&loaded_path);
-            string_free(&load_error);
-            string_free(&checkout_dir);
+            string_free_many(&loaded_path, &load_error, &checkout_dir, NULL);
             return NULL;
         }
         string_free(&load_error);

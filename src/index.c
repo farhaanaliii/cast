@@ -8,14 +8,10 @@
 #include <stdint.h>
 
 void cast_index_free(CastIndex *index) {
-    string_free(&index->name);
-    string_free(&index->upstream);
-    string_free(&index->git);
+    string_free_many(&index->name, &index->upstream, &index->git, NULL);
     for (size_t i = 0; i < index->entries.len; i++) {
         CastIndexEntry *entry = (CastIndexEntry *)array_get(&index->entries, i);
-        string_free(&entry->version);
-        string_free(&entry->tag);
-        string_free(&entry->rev);
+        string_free_many(&entry->version, &entry->tag, &entry->rev, NULL);
         recipe_free(&entry->recipe);
         free(entry);
     }
@@ -168,9 +164,7 @@ bool cast_index_load(const char *index_dir, const char *dep_name, CastIndex *out
         string_to_lower(&entry->rev);
         entry->line = sec->line;
         if (!recipe_parse_section(sec, context.data, &entry->recipe, out_error)) {
-            string_free(&entry->version);
-            string_free(&entry->tag);
-            string_free(&entry->rev);
+            string_free_many(&entry->version, &entry->tag, &entry->rev, NULL);
             free(entry);
             ok = false;
             break;

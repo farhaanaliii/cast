@@ -288,9 +288,7 @@ static bool resolve_one_dependency(const Dependency *dependency, const char *pro
     String dep_error = string_create(NULL);
     if (!manifest_load_from_dir(canonical_dir.data, &dep_manifest, &dep_manifest_path, &dep_error)) {
         string_append_fmt(out_error, "dependency `%s`: %s", dependency->name.data, dep_error.data);
-        string_free(&canonical_dir);
-        string_free(&dep_manifest_path);
-        string_free(&dep_error);
+        string_free_many(&canonical_dir, &dep_manifest_path, &dep_error, NULL);
         return false;
     }
     string_free(&dep_error);

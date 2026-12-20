@@ -68,9 +68,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
         string_array_free(&test_sources);
         string_free(&build_res.target_path);
         cast_cmd_free_resolved_project(&resolved, &cwd, &manifest, &manifest_path);
-        string_free(&tests_dir);
-        string_free(&test_bin_dir);
-        string_free(&err);
+        string_free_many(&tests_dir, &test_bin_dir, &err, NULL);
         return false;
     }
 
@@ -184,9 +182,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
     string_array_free(&test_sources);
     string_free(&build_res.target_path);
     cast_cmd_free_resolved_project(&resolved, &cwd, &manifest, &manifest_path);
-    string_free(&tests_dir);
-    string_free(&test_bin_dir);
-    string_free(&err);
+    string_free_many(&tests_dir, &test_bin_dir, &err, NULL);
 
     return (failed == 0);
 }

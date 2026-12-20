@@ -67,9 +67,7 @@ bool cast_builder_write_generated(const Builder *b, String *out_error) {
     if (!ok && dir_ok) {
         string_append_fmt(out_error, "could not write generated file `%s`", path.data);
     }
-    string_free(&generated_dir);
-    string_free(&path);
-    string_free(&parent);
+    string_free_many(&generated_dir, &path, &parent, NULL);
     return ok;
 }
 

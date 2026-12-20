@@ -120,9 +120,7 @@ static bool collect_path_dependency(CastCollect *collect, const Dependency *dep,
     String load_error = string_create(NULL);
     if (!manifest_load_from_dir(canonical.data, &dep_manifest, &manifest_path, &load_error)) {
         string_append_fmt(out_error, "dependency `%s`: %s", dep->name.data, load_error.data);
-        string_free(&manifest_path);
-        string_free(&load_error);
-        string_free(&canonical);
+        string_free_many(&manifest_path, &load_error, &canonical, NULL);
         return false;
     }
     string_free(&load_error);
@@ -287,9 +285,7 @@ static bool registry_collect_locked(const Manifest *root, const char *root_dir, 
     string_array_free(&collect.stack_names);
     for (size_t i = 0; i < collect.seen.len; i++) {
         SeenDependency *seen = (SeenDependency *)array_get(&collect.seen, i);
-        string_free(&seen->name);
-        string_free(&seen->identity);
-        string_free(&seen->desc);
+        string_free_many(&seen->name, &seen->identity, &seen->desc, NULL);
         free(seen);
     }
     array_free(&collect.seen);

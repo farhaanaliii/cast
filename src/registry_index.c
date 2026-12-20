@@ -97,9 +97,7 @@ static int compare_search_results(const void *a, const void *b) {
 void registry_search_results_free(Array *results) {
     for (size_t i = 0; i < results->len; i++) {
         RegistrySearchResult *result = (RegistrySearchResult *)array_get(results, i);
-        string_free(&result->name);
-        string_free(&result->version);
-        string_free(&result->upstream);
+        string_free_many(&result->name, &result->version, &result->upstream, NULL);
         free(result);
     }
     array_free(results);

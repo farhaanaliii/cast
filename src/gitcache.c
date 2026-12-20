@@ -277,9 +277,7 @@ bool cast_ensure_checkout(const char *dep_name, const char *display_version, con
     String checkouts = fs_path_join(home.data, "cache/checkouts");
     String leaf = string_create_fmt("%s-%s", dep_name, rev);
     string_replace(out_path, fs_path_join(checkouts.data, leaf.data));
-    string_free(&home);
-    string_free(&checkouts);
-    string_free(&leaf);
+    string_free_many(&home, &checkouts, &leaf, NULL);
 
     if (fs_exists(out_path->data)) {
         String head = string_create(NULL);

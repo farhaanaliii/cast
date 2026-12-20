@@ -217,9 +217,7 @@ void cast_compiler_push_maybe_relative_flag(Array *args, const char *flag, const
                 string_append_fmt(&rewritten, "-Wl,-rpath,$ORIGIN/%s", rel.data);
 #endif
                 string_array_push(args, rewritten.data);
-                string_free(&rewritten);
-                string_free(&rel);
-                string_free(&out_dir);
+                string_free_many(&rewritten, &rel, &out_dir, NULL);
                 return;
             }
             string_free(&rel);

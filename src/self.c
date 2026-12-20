@@ -144,9 +144,7 @@ bool cmd_self_update(bool check_only) {
         string_free_many(&expected, &actual, &archive_path, &sums_path, NULL);
         goto done;
     }
-    string_free(&expected);
-    string_free(&actual);
-    string_free(&sums_path);
+    string_free_many(&expected, &actual, &sums_path, NULL);
 
     string_clear(&err);
     if (!cast_self_extract(archive_path.data, tmp.data, &err)) {
@@ -187,8 +185,6 @@ done:
     string_free(&err);
     string_free(&tag);
     (void)fs_remove_all(tmp.data);
-    string_free(&tmp);
-    string_free(&exe_dir);
-    string_free(&exe);
+    string_free_many(&tmp, &exe_dir, &exe, NULL);
     return ok;
 }
