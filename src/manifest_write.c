@@ -85,8 +85,7 @@ bool manifest_write_to_file(const Manifest *manifest, const char *filepath) {
     if (manifest->build.subsystem.len > 0) string_append_fmt(&out, "subsystem = \"%s\"\n", manifest->build.subsystem.data);
     append_array_if_present(&out, "resources", &manifest->build.resources);
     for (int i = 0; i < 3; i++) {
-        String section = string_create(NULL);
-        string_append_fmt(&section, "platforms.%s", recipe_platform_name(i));
+        String section = string_create_fmt("platforms.%s", recipe_platform_name(i));
         append_platform_toml(&out, section.data, &manifest->build.platforms[i]);
         string_free(&section);
     }
@@ -161,8 +160,7 @@ bool manifest_write_to_file(const Manifest *manifest, const char *filepath) {
                 append_array_toml(&out, "lines", &recipe->generate_lines, true);
             }
             for (int platform = 0; platform < 3; platform++) {
-                String section = string_create(NULL);
-                string_append_fmt(&section, "dependencies.%s.platforms.%s", dependency->name.data, recipe_platform_name(platform));
+                String section = string_create_fmt("dependencies.%s.platforms.%s", dependency->name.data, recipe_platform_name(platform));
                 append_platform_toml(&out, section.data, &recipe->platforms[platform]);
                 string_free(&section);
             }

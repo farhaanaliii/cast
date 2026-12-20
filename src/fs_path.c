@@ -102,8 +102,7 @@ void fs_path_file_stem(const char *path, String *out_stem) {
         base.len = strlen(base.data);
     }
 
-    string_clear(out_stem);
-    string_append_str(out_stem, base.data);
+    string_assign(out_stem, base.data);
     string_free(&base);
 }
 
@@ -203,8 +202,7 @@ bool fs_which(const char *binary_name, String *out_path) {
         const char *suffixes[] = { "" };
 #endif
         for (size_t i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); i++) {
-            String name = string_create(NULL);
-            string_append_fmt(&name, "%s%s", binary_name, suffixes[i]);
+            String name = string_create_fmt("%s%s", binary_name, suffixes[i]);
 
             String test_path = string_create(NULL);
             fs_path_join(dir, name.data, &test_path);
@@ -291,10 +289,7 @@ static bool split_absolute_path(const char *path, String *out_root, Array *out_c
                 out_components->len--;
             }
         } else if (len > 0) {
-            String component = string_create(NULL);
-            string_append_fmt(&component, "%.*s", (int)len, p);
-            string_array_push(out_components, component.data);
-            string_free(&component);
+            string_array_push_fmt(out_components, "%.*s", (int)len, p);
         }
         if (!slash) break;
         p = slash + 1;

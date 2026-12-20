@@ -104,8 +104,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
         fs_path_join(test_bin_dir.data, bin_name.data, &targets[i].bin);
         string_free(&bin_name);
 
-        String obj_name = string_create(NULL);
-        string_append_fmt(&obj_name, "%s.o", targets[i].name.data);
+        String obj_name = string_create_fmt("%s.o", targets[i].name.data);
         targets[i].obj = string_create(NULL);
         fs_path_join(test_bin_dir.data, obj_name.data, &targets[i].obj);
         string_free(&obj_name);

@@ -35,10 +35,7 @@ static void push_flags(Array *args, const Array *flags) {
 
 static void push_define_flags(Array *args, const Array *defines) {
     for (size_t i = 0; i < defines->len; i++) {
-        String flag = string_create(NULL);
-        string_append_fmt(&flag, "-D%s", string_array_get(defines, i));
-        string_array_push(args, flag.data);
-        string_free(&flag);
+        string_array_push_fmt(args, "-D%s", string_array_get(defines, i));
     }
 }
 
@@ -51,10 +48,7 @@ static void push_build_commit_define(Array *args) {
     String commit = string_create(NULL);
     compiler_build_commit(&commit);
     if (strcmp(commit.data, "unknown") != 0) {
-        String flag = string_create(NULL);
-        string_append_fmt(&flag, "-DCAST_BUILD_COMMIT=\"%s\"", commit.data);
-        string_array_push(args, flag.data);
-        string_free(&flag);
+        string_array_push_fmt(args, "-DCAST_BUILD_COMMIT=\"%s\"", commit.data);
     }
     string_free(&commit);
 }
@@ -185,11 +179,8 @@ void cast_compiler_push_path_arg(Array *args, const char *path) {
 void cast_compiler_push_prefixed_path_arg(Array *args, const char *prefix, const char *path) {
     String rel = string_create(NULL);
     fs_path_relative_to_cwd(path, &rel);
-    String flag = string_create(NULL);
-    string_append_fmt(&flag, "%s%s", prefix, rel.data);
-    string_array_push(args, flag.data);
+    string_array_push_fmt(args, "%s%s", prefix, rel.data);
     string_free(&rel);
-    string_free(&flag);
 }
 
 static bool path_needs_relative(const char *path) {
@@ -256,10 +247,7 @@ static void apply_common_flags(Array *args, const Compiler *compiler, const Mani
 
     const char *edition = manifest->package.edition.data;
     if (edition && strlen(edition) > 0) {
-        String std_flag = string_create(NULL);
-        string_append_fmt(&std_flag, "-std=%s", edition);
-        string_array_push(args, std_flag.data);
-        string_free(&std_flag);
+        string_array_push_fmt(args, "-std=%s", edition);
     }
 
     if (manifest->build.generate_file.len > 0) {
@@ -306,10 +294,7 @@ static void apply_common_flags(Array *args, const Compiler *compiler, const Mani
     }
 
     const ProfileConfig *profile = release ? &manifest->profile_release : &manifest->profile_debug;
-    String opt_flag = string_create(NULL);
-    string_append_fmt(&opt_flag, "-O%d", profile->opt_level);
-    string_array_push(args, opt_flag.data);
-    string_free(&opt_flag);
+    string_array_push_fmt(args, "-O%d", profile->opt_level);
 
     push_flags(args, &profile->flags);
 }

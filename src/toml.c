@@ -348,10 +348,8 @@ bool toml_parse(const char *content, TomlDoc *out_doc, String *out_error) {
             }
             accumulating_array = true;
             array_line = line_number;
-            string_clear(&array_key);
-            string_append_str(&array_key, key);
-            string_clear(&array_buf);
-            string_append_str(&array_buf, val);
+            string_assign(&array_key, key);
+            string_assign(&array_buf, val);
             continue;
         }
 

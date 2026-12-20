@@ -96,6 +96,16 @@ void string_array_push(Array *arr, const char *str) {
     array_push(arr, copy);
 }
 
+void string_array_push_fmt(Array *arr, const char *fmt, ...) {
+    String text = string_create(NULL);
+    va_list args;
+    va_start(args, fmt);
+    string_append_vfmt(&text, fmt, args);
+    va_end(args);
+    string_array_push(arr, text.data);
+    string_free(&text);
+}
+
 void string_array_push_many(Array *arr, ...) {
     va_list args;
     va_start(args, arr);
@@ -104,10 +114,15 @@ void string_array_push_many(Array *arr, ...) {
     va_end(args);
 }
 
-void string_array_append_all(Array *dst, const Array *src) {
+static void string_array_append_many(Array *dst, const Array *src, bool unique) {
     for (size_t i = 0; i < src->len; i++) {
-        string_array_push(dst, (const char *)array_get(src, i));
+        const char *item = (const char *)array_get(src, i);
+        if (!unique || !string_array_contains(dst, item)) string_array_push(dst, item);
     }
+}
+
+void string_array_append_all(Array *dst, const Array *src) {
+    string_array_append_many(dst, src, false);
 }
 
 void string_array_append_unique(Array *dst, const char *str) {
@@ -115,20 +130,12 @@ void string_array_append_unique(Array *dst, const char *str) {
 }
 
 void string_array_merge_unique(Array *dst, const Array *src) {
-    for (size_t i = 0; i < src->len; i++) {
-        string_array_append_unique(dst, (const char *)array_get(src, i));
-    }
+    string_array_append_many(dst, src, true);
 }
 
 void string_array_push_lib(Array *dst, const char *lib) {
-    if (lib[0] == '-') {
-        string_array_push(dst, lib);
-    } else {
-        String flag = string_create(NULL);
-        string_append_fmt(&flag, "-l%s", lib);
-        string_array_push(dst, flag.data);
-        string_free(&flag);
-    }
+    if (lib[0] == '-') string_array_push(dst, lib);
+    else string_array_push_fmt(dst, "-l%s", lib);
 }
 
 void string_array_pop(Array *arr) {

@@ -79,11 +79,8 @@ bool cast_builder_write_generated(const Builder *b, String *out_error) {
 static void append_include_flag(Array *args, const char *dir) {
     String rel_dir = string_create(NULL);
     fs_path_relative_to_cwd(dir, &rel_dir);
-    String inc_flag = string_create(NULL);
-    string_append_fmt(&inc_flag, "-I%s", rel_dir.data);
-    string_array_push(args, inc_flag.data);
+    string_array_push_fmt(args, "-I%s", rel_dir.data);
     string_free(&rel_dir);
-    string_free(&inc_flag);
 }
 #endif
 

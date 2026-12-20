@@ -142,8 +142,7 @@ static bool resolve_dependency_tree(const char *name, const char *canonical_dir,
     }
     string_array_merge_unique(&exposed.include_dirs, &dep_resolved.include_dirs);
     for (size_t i = 0; i < dep_manifest->build.public_defines.len; i++) {
-        String flag = string_create(NULL);
-        string_append_fmt(&flag, "-D%s", string_array_get(&dep_manifest->build.public_defines, i));
+        String flag = string_create_fmt("-D%s", string_array_get(&dep_manifest->build.public_defines, i));
         string_array_append_unique(&exposed.compile_flags, flag.data);
         string_free(&flag);
     }
@@ -190,8 +189,7 @@ static bool resolve_dependency_tree(const char *name, const char *canonical_dir,
             char *slash = strrchr(artifact_dir.data, '/');
             if (slash && slash != artifact_dir.data) {
                 *slash = '\0';
-                String rpath = string_create(NULL);
-                string_append_fmt(&rpath, "-Wl,-rpath,%s", artifact_dir.data);
+                String rpath = string_create_fmt("-Wl,-rpath,%s", artifact_dir.data);
                 string_array_append_unique(&exposed.link_args, rpath.data);
                 string_free(&rpath);
             }

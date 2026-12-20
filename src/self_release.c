@@ -38,8 +38,7 @@ bool cast_self_select_tag(const char *ls_remote, const char *current_version, St
             continue;
         }
         if (out_tag->len == 0 || cast_version_compare(tag.data, out_tag->data) == 1) {
-            string_clear(out_tag);
-            string_append_str(out_tag, tag.data);
+            string_assign(out_tag, tag.data);
         }
         string_free(&tag);
     }
@@ -62,8 +61,7 @@ bool cast_self_list_tags(const char *repo_url, String *out_tags, String *out_err
         process_result_free(&result);
         return false;
     }
-    string_clear(out_tags);
-    string_append_str(out_tags, result.stdout_buf.data);
+    string_assign(out_tags, result.stdout_buf.data);
     process_result_free(&result);
     return true;
 }
@@ -77,8 +75,7 @@ static bool find_tool(const char *name, String *out_path) {
         fs_path_join(system_dir, name, &candidate);
         string_append_str(&candidate, ".exe");
         if (fs_is_file(candidate.data)) {
-            string_clear(out_path);
-            string_append_str(out_path, candidate.data);
+            string_assign(out_path, candidate.data);
             string_free(&candidate);
             return true;
         }
@@ -118,8 +115,7 @@ bool cast_self_download(const char *url, const char *dst, String *out_error) {
 }
 
 void cast_self_join_url(const char *base, const char *child, String *out_url) {
-    string_clear(out_url);
-    string_append_str(out_url, base);
+    string_assign(out_url, base);
     if (out_url->len > 0 && out_url->data[out_url->len - 1] != '/') {
         string_append_char(out_url, '/');
     }
@@ -183,8 +179,7 @@ bool cast_self_version_matches(const char *binary, const char *tag) {
     ProcessResult result = process_run(binary, &args);
     string_array_free(&args);
     const char *version = tag[0] == 'v' || tag[0] == 'V' ? tag + 1 : tag;
-    String want = string_create(NULL);
-    string_append_fmt(&want, "cast %s", version);
+    String want = string_create_fmt("cast %s", version);
     bool ok = result.exit_code == 0 && strstr(result.stdout_buf.data, want.data) != NULL;
     string_free(&want);
     process_result_free(&result);

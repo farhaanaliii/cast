@@ -25,8 +25,7 @@ void cast_index_free(CastIndex *index) {
 bool cast_index_load(const char *index_dir, const char *dep_name, CastIndex *out_index, String *out_error) {
     String index_sub = string_create(NULL);
     fs_path_join(index_dir, "index", &index_sub);
-    String file_name = string_create(NULL);
-    string_append_fmt(&file_name, "%s.toml", dep_name);
+    String file_name = string_create_fmt("%s.toml", dep_name);
     String path = string_create(NULL);
     fs_path_join(index_sub.data, file_name.data, &path);
     string_free(&index_sub);
@@ -52,8 +51,7 @@ bool cast_index_load(const char *index_dir, const char *dep_name, CastIndex *out
         return false;
     }
 
-    String context = string_create(NULL);
-    string_append_fmt(&context, "invalid index entry in `%s`", path.data);
+    String context = string_create_fmt("invalid index entry in `%s`", path.data);
     bool ok = true;
     const TomlSection *root = toml_get_section(&doc, "");
     static const char *const root_keys[] = { "name", "upstream", "git" };
@@ -77,12 +75,9 @@ bool cast_index_load(const char *index_dir, const char *dep_name, CastIndex *out
         }
     }
     if (ok) {
-        string_free(&out_index->name);
-        out_index->name = string_create(toml_require_pair(root, "name")->s_val);
-        string_free(&out_index->upstream);
-        out_index->upstream = string_create(toml_require_pair(root, "upstream")->s_val);
-        string_free(&out_index->git);
-        out_index->git = string_create(toml_require_pair(root, "git")->s_val);
+        string_assign(&out_index->name, toml_require_pair(root, "name")->s_val);
+        string_assign(&out_index->upstream, toml_require_pair(root, "upstream")->s_val);
+        string_assign(&out_index->git, toml_require_pair(root, "git")->s_val);
         if (!string_equals(&out_index->name, dep_name)) {
             string_append_fmt(out_error, "%s: index name `%s` does not match dependency `%s`", context.data, out_index->name.data, dep_name);
             ok = false;
@@ -212,8 +207,7 @@ bool cast_index_highest_version(const CastIndex *index, String *out_version) {
     for (size_t i = 0; i < index->entries.len; i++) {
         const CastIndexEntry *entry = (const CastIndexEntry *)array_get(&index->entries, i);
         if (out_version->len == 0 || cast_version_compare(entry->version.data, out_version->data) == 1) {
-            string_clear(out_version);
-            string_append_str(out_version, entry->version.data);
+            string_assign(out_version, entry->version.data);
         }
     }
     return out_version->len > 0;

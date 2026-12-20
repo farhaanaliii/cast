@@ -27,9 +27,7 @@ static uint64_t fnv_hash(const char *text) {
 }
 
 String cast_hash_hex(const char *text) {
-    String out = string_create(NULL);
-    string_append_fmt(&out, "%016llx", (unsigned long long)fnv_hash(text));
-    return out;
+    return string_create_fmt("%016llx", (unsigned long long)fnv_hash(text));
 }
 
 bool cast_cache_home(String *out_home, String *out_error) {
@@ -78,8 +76,7 @@ bool cast_cache_path(const char *kind, const char *name, const char *url, String
     String kind_dir = string_create(NULL);
     fs_path_join(cache.data, kind, &kind_dir);
     String hash = cast_hash_hex(url);
-    String leaf = string_create(NULL);
-    string_append_fmt(&leaf, "%s-%s", name, hash.data);
+    String leaf = string_create_fmt("%s-%s", name, hash.data);
     fs_path_join(kind_dir.data, leaf.data, out_path);
     string_free(&home);
     string_free(&cache);
@@ -210,8 +207,7 @@ bool cast_fetch_bare(const char *dep_name, const char *bare_path, const char *ur
 
 static bool resolve_rev_in_bare(const char *bare_path, const char *spec, String *out_rev) {
     string_clear(out_rev);
-    String full_spec = string_create(NULL);
-    string_append_fmt(&full_spec, "%s^{commit}", spec);
+    String full_spec = string_create_fmt("%s^{commit}", spec);
     Array args = string_array_create();
     string_array_push_many(&args, "-C", bare_path, "rev-parse", "--verify", "--quiet", full_spec.data, NULL);
     ProcessResult result;
@@ -287,8 +283,7 @@ bool cast_ensure_checkout(const char *dep_name, const char *display_version, con
     }
     String checkouts = string_create(NULL);
     fs_path_join(home.data, "cache/checkouts", &checkouts);
-    String leaf = string_create(NULL);
-    string_append_fmt(&leaf, "%s-%s", dep_name, rev);
+    String leaf = string_create_fmt("%s-%s", dep_name, rev);
     fs_path_join(checkouts.data, leaf.data, out_path);
     string_free(&home);
     string_free(&checkouts);

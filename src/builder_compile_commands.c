@@ -43,8 +43,7 @@ bool cast_builder_write_compile_commands(const Builder *b, const Array *sources,
     string_free(&target_dir);
     string_free(&out_dir);
 
-    String json = string_create(NULL);
-    string_append_str(&json, "[\n");
+    String json = string_create("[\n");
     for (size_t i = 0; i < sources->len; i++) {
         const char *src = (const char *)array_get(sources, i);
         String obj_name = cast_builder_object_name(b->project_dir, src);

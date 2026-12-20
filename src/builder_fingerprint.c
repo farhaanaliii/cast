@@ -49,8 +49,7 @@ bool cast_builder_compute_fingerprint(const Builder *b, const Array *sources, St
 
     int64_t compiler_mtime = 0;
     if (fs_get_mtime_ns(b->compiler.path.data, &compiler_mtime)) {
-        String mtime_text = string_create(NULL);
-        string_append_fmt(&mtime_text, "%lld", (long long)compiler_mtime);
+        String mtime_text = string_create_fmt("%lld", (long long)compiler_mtime);
         hash = fingerprint_hash(hash, mtime_text.data);
         string_free(&mtime_text);
     }
@@ -80,8 +79,7 @@ bool cast_builder_compute_fingerprint(const Builder *b, const Array *sources, St
     hash = fingerprint_hash_array(hash, &m->build.resources);
     hash = fingerprint_hash_array(hash, sources);
 
-    String profile_text = string_create(NULL);
-    string_append_fmt(&profile_text, "%d/%d", profile->opt_level, profile->debug_info ? 1 : 0);
+    String profile_text = string_create_fmt("%d/%d", profile->opt_level, profile->debug_info ? 1 : 0);
     hash = fingerprint_hash(hash, profile_text.data);
     string_free(&profile_text);
     hash = fingerprint_hash_array(hash, &profile->flags);
@@ -104,8 +102,7 @@ bool cast_builder_compute_fingerprint(const Builder *b, const Array *sources, St
         hash = fingerprint_hash_array(hash, &b->dependencies->resources);
     }
 
-    string_clear(out_fingerprint);
-    string_append_fmt(out_fingerprint, "%016llx", (unsigned long long)hash);
+    string_assign_fmt(out_fingerprint, "%016llx", (unsigned long long)hash);
     return true;
 }
 

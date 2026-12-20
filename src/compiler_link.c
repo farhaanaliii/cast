@@ -87,21 +87,14 @@ ProcessResult compiler_link_binary(const Compiler *compiler, const Manifest *man
 #if defined(_WIN32)
         /* Import library next to the DLL: lib<name>.dll.a, the
          * MinGW convention consumers link against. */
-        String implib_path = string_create(NULL);
-        string_append_fmt(&implib_path, "%.*slib%s.dll.a",
+        String implib_path = string_create_fmt("%.*slib%s.dll.a",
                           (int)(strlen(out_bin) - out_base.len), out_bin, manifest->package.name.data);
         cast_compiler_push_prefixed_path_arg(&args, "-Wl,--out-implib,", implib_path.data);
         string_free(&implib_path);
 #elif defined(__APPLE__)
-        String install_name = string_create(NULL);
-        string_append_fmt(&install_name, "-Wl,-install_name,@rpath/%s", out_base.data);
-        string_array_push(&args, install_name.data);
-        string_free(&install_name);
+        string_array_push_fmt(&args, "-Wl,-install_name,@rpath/%s", out_base.data);
 #else
-        String soname = string_create(NULL);
-        string_append_fmt(&soname, "-Wl,-soname,%s", out_base.data);
-        string_array_push(&args, soname.data);
-        string_free(&soname);
+        string_array_push_fmt(&args, "-Wl,-soname,%s", out_base.data);
 #endif
         string_free(&out_base);
     }

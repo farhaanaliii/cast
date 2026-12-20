@@ -191,8 +191,7 @@ bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String
     m.build.subsystem = string_create(toml_get_string(bld_sec, "subsystem", ""));
     for (int i = 0; i < 3; i++) {
         cast_platform_init(&m.build.platforms[i]);
-        String section_name = string_create(NULL);
-        string_append_fmt(&section_name, "platforms.%s", recipe_platform_name(i));
+        String section_name = string_create_fmt("platforms.%s", recipe_platform_name(i));
         const TomlSection *platform_sec = toml_get_section(&doc, section_name.data);
         string_free(&section_name);
         if (platform_sec) {
@@ -206,8 +205,7 @@ bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String
         }
         static const char *const profile_names[] = { "debug", "release" };
         for (int profile = 0; profile < 2; profile++) {
-            String profile_section = string_create(NULL);
-            string_append_fmt(&profile_section, "platforms.%s.profile.%s", recipe_platform_name(i), profile_names[profile]);
+            String profile_section = string_create_fmt("platforms.%s.profile.%s", recipe_platform_name(i), profile_names[profile]);
             const TomlSection *profile_sec = toml_get_section(&doc, profile_section.data);
             string_free(&profile_section);
             if (!profile_sec) continue;
@@ -294,16 +292,12 @@ bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String
             for (size_t j = 0; j < sizeof(dependency_string_offsets) / sizeof(dependency_string_offsets[0]); j++) {
                 *(String *)((char *)dependency + dependency_string_offsets[j]) = string_create(NULL);
             }
-            string_free(&dependency->name);
-            dependency->name = string_create(pair->key);
+            string_assign(&dependency->name, pair->key);
             if (shorthand) {
-                string_free(&dependency->version);
-                dependency->version = string_create(pair->s_val);
-                string_free(&dependency->registry);
-                dependency->registry = string_create(CAST_DEFAULT_REGISTRY_NAME);
+                string_assign(&dependency->version, pair->s_val);
+                string_assign(&dependency->registry, CAST_DEFAULT_REGISTRY_NAME);
             } else {
-                string_free(&dependency->path);
-                dependency->path = string_create(pair->s_val);
+                string_assign(&dependency->path, pair->s_val);
             }
             recipe_init(&dependency->recipe);
             array_push(&m.dependencies, dependency);

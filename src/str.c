@@ -49,12 +49,45 @@ void string_free(String *str) {
     str->cap = 0;
 }
 
+void string_assign(String *str, const char *other) {
+    if (!other) {
+        string_clear(str);
+        return;
+    }
+    size_t other_len = strlen(other);
+    if (str->data && other >= str->data && other <= str->data + str->len) {
+        memmove(str->data, other, other_len);
+        str->len = other_len;
+        str->data[str->len] = '\0';
+        return;
+    }
+    string_clear(str);
+    string_append_str(str, other);
+}
+
+void string_replace(String *dst, String src) {
+    string_free(dst);
+    *dst = src;
+}
+
+void string_reserve(String *str, size_t extra) {
+    (void)string_ensure_capacity(str, extra);
+}
+
 void string_append_str(String *str, const char *other) {
     if (!other) return;
     size_t other_len = strlen(other);
     if (!string_ensure_capacity(str, other_len)) return;
     memcpy(str->data + str->len, other, other_len);
     str->len += other_len;
+    str->data[str->len] = '\0';
+}
+
+void string_append_bytes(String *str, const void *data, size_t size) {
+    if (size == 0 || !data) return;
+    if (!string_ensure_capacity(str, size)) return;
+    memcpy(str->data + str->len, data, size);
+    str->len += size;
     str->data[str->len] = '\0';
 }
 
@@ -83,6 +116,23 @@ void string_append_vfmt(String *str, const char *fmt, va_list args) {
 }
 
 void string_append_fmt(String *str, const char *fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+    string_append_vfmt(str, fmt, args);
+    va_end(args);
+}
+
+String string_create_fmt(const char *fmt, ...) {
+    String str = string_create(NULL);
+    va_list args;
+    va_start(args, fmt);
+    string_append_vfmt(&str, fmt, args);
+    va_end(args);
+    return str;
+}
+
+void string_assign_fmt(String *str, const char *fmt, ...) {
+    string_clear(str);
     va_list args;
     va_start(args, fmt);
     string_append_vfmt(str, fmt, args);

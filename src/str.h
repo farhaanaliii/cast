@@ -13,7 +13,15 @@ typedef struct {
 
 String string_create(const char *initial);
 void string_free(String *str);
+/* Replace the contents with other (NULL clears). Alias-safe when
+ * other points inside str. */
+void string_assign(String *str, const char *other);
+/* Take ownership of src, freeing the old contents of dst. */
+void string_replace(String *dst, String src);
+/* Grow so len + extra + 1 fits without another allocation. */
+void string_reserve(String *str, size_t extra);
 void string_append_str(String *str, const char *other);
+void string_append_bytes(String *str, const void *data, size_t size);
 void string_append_char(String *str, char ch);
 /* Append text followed by a newline. */
 void string_append_line(String *str, const char *text);
@@ -26,6 +34,10 @@ void string_append_line(String *str, const char *text);
 #endif
 
 void string_append_fmt(String *str, const char *fmt, ...) __attribute__((format(CAST_PRINTF_ARCHETYPE, 2, 3)));
+String string_create_fmt(const char *fmt, ...) __attribute__((format(CAST_PRINTF_ARCHETYPE, 1, 2)));
+/* Replace the contents with the formatted text. The arguments
+ * must not point inside str. */
+void string_assign_fmt(String *str, const char *fmt, ...) __attribute__((format(CAST_PRINTF_ARCHETYPE, 2, 3)));
 void string_append_vfmt(String *str, const char *fmt, va_list args) __attribute__((format(CAST_PRINTF_ARCHETYPE, 2, 0)));
 void string_clear(String *str);
 bool string_equals(const String *str, const char *other);

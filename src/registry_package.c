@@ -34,15 +34,13 @@ static void hash_array_field(String *canonical, const char *key, const Array *ar
 }
 
 static void hash_platform_array(String *canonical, int platform, const char *suffix, const Array *arr) {
-    String key = string_create(NULL);
-    string_append_fmt(&key, "platforms.%s.%s", recipe_platform_name(platform), suffix);
+    String key = string_create_fmt("platforms.%s.%s", recipe_platform_name(platform), suffix);
     hash_array_field(canonical, key.data, arr);
     string_free(&key);
 }
 
 static void hash_platform_field(String *canonical, int platform, const char *suffix, const char *value) {
-    String key = string_create(NULL);
-    string_append_fmt(&key, "platforms.%s.%s", recipe_platform_name(platform), suffix);
+    String key = string_create_fmt("platforms.%s.%s", recipe_platform_name(platform), suffix);
     hash_field(canonical, key.data, value);
     string_free(&key);
 }
@@ -217,8 +215,7 @@ PinnedPackage *cast_registry_finish_pinned(CastCollect *collect, const Manifest 
                 string_free(&display_version);
                 display_version = string_clone(&tag_version);
             } else {
-                string_free(&display_version);
-                display_version = string_create(tag);
+                string_assign(&display_version, tag);
             }
             string_free(&prefix);
             string_free(&tag_version);

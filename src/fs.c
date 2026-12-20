@@ -398,8 +398,7 @@ static void sync_directory(const char *dir_path) {
 bool fs_copy_file(const char *src, const char *dst) {
     FILE *in = fopen(src, "rb");
     if (!in) return false;
-    String temp_path = string_create(NULL);
-    string_append_fmt(&temp_path, "%s.cast-tmp-%ld", dst, fs_process_id());
+    String temp_path = string_create_fmt("%s.cast-tmp-%ld", dst, fs_process_id());
     FILE *out = fopen(temp_path.data, "wb");
     if (!out) {
         fclose(in);
@@ -428,8 +427,7 @@ static unsigned long atomic_write_counter = 0;
 
 bool fs_write_file(const char *path, const char *content) {
     if (!path || path[0] == '\0') return false;
-    String temp_path = string_create(NULL);
-    string_append_fmt(&temp_path, "%s.cast-tmp-%ld-%lu", path, fs_process_id(), atomic_write_counter++);
+    String temp_path = string_create_fmt("%s.cast-tmp-%ld-%lu", path, fs_process_id(), atomic_write_counter++);
 
     FILE *f = fopen(temp_path.data, "wb");
     if (!f) {

@@ -227,8 +227,7 @@ static void print_tree_dependency(TreeState *state, const Dependency *dependency
     printf("\n");
     if (!seen) {
         string_array_push(&state->visited, dependency->name.data);
-        String child_prefix = string_create(NULL);
-        string_append_fmt(&child_prefix, "%s%s   ", prefix, last ? " " : "│");
+        String child_prefix = string_create_fmt("%s%s   ", prefix, last ? " " : "│");
         if (pinned) {
             print_tree_children(state, &pinned->manifest, pinned->checkout_dir.data, child_prefix.data);
         } else if (have_path_manifest) {

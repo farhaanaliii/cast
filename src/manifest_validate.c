@@ -147,8 +147,7 @@ static bool validate_dependency_section(const TomlDoc *doc, const TomlSection *s
             }
         }
     }
-    String where = string_create(NULL);
-    string_append_fmt(&where, "[%s]", sec->name);
+    String where = string_create_fmt("[%s]", sec->name);
     bool complete = recipe_validate_complete(&recipe, context, where.data, sec->line, out_error);
     string_free(&where);
     bool has_depends = recipe.depends.len > 0;
@@ -215,8 +214,7 @@ static bool validate_dependency_section(const TomlDoc *doc, const TomlSection *s
 }
 
 bool cast_manifest_validate(const TomlDoc *doc, const char *path, String *out_error) {
-    String context = string_create(NULL);
-    string_append_fmt(&context, "invalid manifest in `%s`", path);
+    String context = string_create_fmt("invalid manifest in `%s`", path);
     static const char *const sections[] = { "package", "build", "profile.debug", "profile.release", "dependencies", "registries" };
     for (size_t i = 0; i < doc->sections.len; i++) {
         const TomlSection *sec = (const TomlSection *)array_get(&doc->sections, i);
@@ -282,8 +280,7 @@ bool cast_manifest_validate(const TomlDoc *doc, const char *path, String *out_er
             const char *rest = sec->name + 13;
             const char *dot = strchr(rest, '.');
             if (dot && dot != rest) {
-                String base_name = string_create(NULL);
-                string_append_fmt(&base_name, "dependencies.%.*s", (int)(dot - rest), rest);
+                String base_name = string_create_fmt("dependencies.%.*s", (int)(dot - rest), rest);
                 is_dep_subsection = toml_get_section(doc, base_name.data) != NULL;
                 if (!is_dep_subsection) {
                     string_append_fmt(out_error, "%s: line %d: section [%s] has no [%s] dependency section", context.data, sec->line, sec->name, base_name.data);

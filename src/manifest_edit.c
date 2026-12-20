@@ -133,15 +133,12 @@ static void append_dependency_section(TextLines *text, const char *name, const c
     if (text->lines.len > 0 && string_array_get(&text->lines, text->lines.len - 1)[0] != '\0') {
         line_insert(text, text->lines.len, "");
     }
-    String line = string_create(NULL);
-    string_append_fmt(&line, "[dependencies.%s]", name);
+    String line = string_create_fmt("[dependencies.%s]", name);
     line_insert(text, text->lines.len, line.data);
-    string_clear(&line);
-    string_append_fmt(&line, "version = \"%s\"", version);
+    string_assign_fmt(&line, "version = \"%s\"", version);
     line_insert(text, text->lines.len, line.data);
     if (strcmp(registry_name, CAST_DEFAULT_REGISTRY_NAME) != 0) {
-        string_clear(&line);
-        string_append_fmt(&line, "registry = \"%s\"", registry_name);
+        string_assign_fmt(&line, "registry = \"%s\"", registry_name);
         line_insert(text, text->lines.len, line.data);
     }
     string_free(&line);
@@ -151,8 +148,7 @@ bool cast_manifest_text_add_dependency(String *content, const char *name, const 
     TextLines text;
     text_split(content->data, &text);
     bool shorthand = strcmp(registry_name, CAST_DEFAULT_REGISTRY_NAME) == 0 && cast_version_shorthand(version);
-    String section = string_create(NULL);
-    string_append_fmt(&section, "dependencies.%s", name);
+    String section = string_create_fmt("dependencies.%s", name);
     size_t start = 0;
     size_t end = 0;
     String line = string_create(NULL);
@@ -183,8 +179,7 @@ bool cast_manifest_text_add_dependency(String *content, const char *name, const 
         if (strcmp(registry_name, CAST_DEFAULT_REGISTRY_NAME) == 0) {
             if (has_registry) line_remove(&text, registry_index);
         } else {
-            string_clear(&line);
-            string_append_fmt(&line, "registry = \"%s\"", registry_name);
+            string_assign_fmt(&line, "registry = \"%s\"", registry_name);
             if (has_registry) {
                 line_replace(&text, registry_index, line.data);
             } else {
@@ -228,10 +223,8 @@ bool cast_manifest_text_remove_dependency(String *content, const char *name) {
         line_remove(&text, pair_index);
         removed = true;
     }
-    String section = string_create(NULL);
-    string_append_fmt(&section, "dependencies.%s", name);
-    String prefix = string_create(NULL);
-    string_append_fmt(&prefix, "dependencies.%s.", name);
+    String section = string_create_fmt("dependencies.%s", name);
+    String prefix = string_create_fmt("dependencies.%s.", name);
     size_t i = 0;
     while (i < text.lines.len) {
         String current = string_create(NULL);

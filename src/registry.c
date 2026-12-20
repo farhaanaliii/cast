@@ -114,10 +114,8 @@ static bool collect_path_dependency(CastCollect *collect, const Dependency *dep,
         return false;
     }
     string_free(&dep_dir);
-    String identity = string_create(NULL);
-    string_append_fmt(&identity, "path|%s", canonical.data);
-    String desc = string_create(NULL);
-    string_append_fmt(&desc, "path `%s`", canonical.data);
+    String identity = string_create_fmt("path|%s", canonical.data);
+    String desc = string_create_fmt("path `%s`", canonical.data);
     int seen = seen_check(collect, dep->name.data, identity.data, desc.data, out_error);
     string_free(&identity);
     string_free(&desc);
@@ -223,8 +221,7 @@ static bool registry_collect_locked(const Manifest *root, const char *root_dir, 
         return false;
     }
 
-    String root_identity = string_create(NULL);
-    string_append_fmt(&root_identity, "root|%s", root_dir);
+    String root_identity = string_create_fmt("root|%s", root_dir);
     seen_check(&collect, root->package.name.data, root_identity.data, "the root package", out_error);
     string_free(&root_identity);
     string_array_push(&collect.stack_names, root->package.name.data);
@@ -271,10 +268,7 @@ static bool registry_collect_locked(const Manifest *root, const char *root_dir, 
                 string_free(&old_display);
             }
             if (changed) {
-                String line = string_create(NULL);
-                string_append_fmt(&line, "Updating %s %s -> %s", pkg->name.data, from.data, display.data);
-                string_array_push(out_changes, line.data);
-                string_free(&line);
+                string_array_push_fmt(out_changes, "Updating %s %s -> %s", pkg->name.data, from.data, display.data);
             }
             string_free(&from);
             string_free(&display);
@@ -283,10 +277,7 @@ static bool registry_collect_locked(const Manifest *root, const char *root_dir, 
             const CastLockEntry *old = (const CastLockEntry *)array_get(&collect.lock_entries, i);
             if (!registry_find(out_resolution, old->name.data)) {
                 String display = cast_registry_package_display(old->version.data, old->tag.data, old->rev.data);
-                String line = string_create(NULL);
-                string_append_fmt(&line, "Removing %s %s", old->name.data, display.data);
-                string_array_push(out_changes, line.data);
-                string_free(&line);
+                string_array_push_fmt(out_changes, "Removing %s %s", old->name.data, display.data);
                 string_free(&display);
             }
         }

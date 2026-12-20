@@ -96,8 +96,7 @@ static bool create_project_files(const char *dir_path, const char *name, bool is
         name_upper.data[i] = (char)toupper((unsigned char)name_upper.data[i]);
     }
 
-    String hdr_name = string_create(NULL);
-    string_append_fmt(&hdr_name, "%s.%s", name, is_cpp ? "hpp" : "h");
+    String hdr_name = string_create_fmt("%s.%s", name, is_cpp ? "hpp" : "h");
     String hdr_content = string_create(NULL);
     String src_content = string_create(NULL);
     if (is_lib && is_cpp && is_dylib) {

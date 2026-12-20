@@ -9,8 +9,7 @@ static void choose_highest_version(const CastIndex *index, String *chosen) {
     String highest = string_create(NULL);
     cast_index_highest_version(index, &highest);
     if (chosen->len == 0 || cast_version_compare(highest.data, chosen->data) == 1) {
-        string_clear(chosen);
-        string_append_str(chosen, highest.data);
+        string_assign(chosen, highest.data);
     }
     string_free(&highest);
 }
@@ -27,8 +26,7 @@ PinnedPackage *cast_registry_resolve_registry(CastCollect *collect, const Manife
         string_append_fmt(out_error, "dependency `%s` uses registry `%s`, which is not declared in [registries]", dep->name.data, dep->registry.data);
         return NULL;
     }
-    String source = string_create(NULL);
-    string_append_fmt(&source, "registry+%s", dep->registry.data);
+    String source = string_create_fmt("registry+%s", dep->registry.data);
 
     String index_path = string_create(NULL);
     if (!cast_cache_path("index", registry->name.data, registry->url.data, &index_path, out_error)) {
@@ -307,8 +305,7 @@ PinnedPackage *cast_registry_resolve_git(CastCollect *collect, const Dependency 
                         String version = string_create(NULL);
                         if (cast_tag_version_parts(tag, &prefix, &version) && string_equals(&prefix, baseline_prefix.data) &&
                             cast_version_compare(version.data, best_version.data) == 1) {
-                            string_clear(&target_tag);
-                            string_append_str(&target_tag, tag);
+                            string_assign(&target_tag, tag);
                             string_free(&best_version);
                             best_version = string_clone(&version);
                         }

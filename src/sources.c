@@ -146,8 +146,7 @@ static bool resolve_discovery(const Manifest *manifest, const char *project_dir,
             sub = full + src_dir.len;
             while (*sub == '/' || *sub == '\\') sub++;
         }
-        String rel = string_create(NULL);
-        string_append_fmt(&rel, "%s/%s", manifest->build.src_dir.data, sub);
+        String rel = string_create_fmt("%s/%s", manifest->build.src_dir.data, sub);
         String normalized = string_create(NULL);
         if (!normalize_relative(rel.data, &normalized)) {
             /* src_dir outside the project: match exclude against the

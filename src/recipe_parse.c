@@ -31,8 +31,7 @@ bool recipe_parse_section(const TomlSection *sec, const char *context, Recipe *o
         { "subsystem", TOML_STRING, offsetof(Recipe, subsystem) },
         { "resources", TOML_ARRAY, offsetof(Recipe, resources) },
     };
-    String where = string_create(NULL);
-    string_append_fmt(&where, "[%s]", sec->name);
+    String where = string_create_fmt("[%s]", sec->name);
     bool any = false;
     for (size_t i = 0; i < sizeof(specs) / sizeof(specs[0]); i++) {
         const TomlPair *pair = toml_find_pair(sec, specs[i].key);
@@ -192,8 +191,7 @@ bool cast_parse_platform_section(const TomlSection *sec, const char *context, bo
                 cast_platform_free(out_platform);
                 return false;
             }
-            string_free(&out_platform->subsystem);
-            out_platform->subsystem = string_create(pair->s_val);
+            string_assign(&out_platform->subsystem, pair->s_val);
             continue;
         }
         static const struct {
@@ -280,8 +278,7 @@ bool recipe_parse_subsection(const TomlSection *sec, const char *prefix, const c
                     string_append_fmt(out_error, "%s: line %d: invalid `file` entry `%s` in [%s]: expected a safe relative path without `..`", context, pair->line, pair->s_val, sec->name);
                     return false;
                 }
-                string_free(&recipe->generate_file);
-                recipe->generate_file = string_create(pair->s_val);
+                string_assign(&recipe->generate_file, pair->s_val);
             } else if (strcmp(pair->key, "lines") == 0) {
                 if (!parse_append_array(sec, pair, context, &recipe->generate_lines, false, false, out_error)) return false;
             } else {

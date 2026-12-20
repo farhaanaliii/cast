@@ -86,8 +86,7 @@ bool cmd_self_update(bool check_only) {
             goto done;
         }
     } else {
-        String repo_url = string_create(NULL);
-        string_append_fmt(&repo_url, "https://github.com/%s.git", repo);
+        String repo_url = string_create_fmt("https://github.com/%s.git", repo);
         bool listed = cast_self_list_tags(repo_url.data, &tags, &err);
         string_free(&repo_url);
         if (!listed) {
