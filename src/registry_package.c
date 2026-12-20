@@ -165,6 +165,7 @@ static Manifest synthesize_manifest(const char *name, const char *version, const
         Dependency *dependency = malloc(sizeof(Dependency));
         dependency->name = string_create((const char *)array_get(&recipe->depends, i));
         dependency->kind = DEP_REGISTRY;
+        dependency->shorthand = false;
         dependency->path = string_create(NULL);
         dependency->git = string_create(NULL);
         dependency->tag = string_create(NULL);

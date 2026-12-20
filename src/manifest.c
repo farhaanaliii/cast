@@ -123,6 +123,15 @@ const Registry *manifest_find_registry(const Manifest *manifest, const char *nam
         const Registry *registry = (const Registry *)array_get(&manifest->registries, i);
         if (string_equals(&registry->name, name)) return registry;
     }
+    if (strcmp(name, CAST_DEFAULT_REGISTRY_NAME) == 0) {
+        static char default_name[] = CAST_DEFAULT_REGISTRY_NAME;
+        static char default_url[] = CAST_DEFAULT_REGISTRY_URL;
+        static Registry default_registry = {
+            { default_name, sizeof(default_name) - 1, sizeof(default_name) },
+            { default_url, sizeof(default_url) - 1, sizeof(default_url) },
+        };
+        return &default_registry;
+    }
     return NULL;
 }
 
@@ -279,14 +288,23 @@ bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String
         for (size_t i = 0; i < deps_sec->pairs.len; i++) {
             const TomlPair *pair = (const TomlPair *)array_get(&deps_sec->pairs, i);
             Dependency *dependency = malloc(sizeof(Dependency));
-            dependency->kind = DEP_PATH;
+            bool shorthand = cast_version_shorthand(pair->s_val);
+            dependency->kind = shorthand ? DEP_REGISTRY : DEP_PATH;
+            dependency->shorthand = shorthand;
             for (size_t j = 0; j < sizeof(dependency_string_offsets) / sizeof(dependency_string_offsets[0]); j++) {
                 *(String *)((char *)dependency + dependency_string_offsets[j]) = string_create(NULL);
             }
             string_free(&dependency->name);
             dependency->name = string_create(pair->key);
-            string_free(&dependency->path);
-            dependency->path = string_create(pair->s_val);
+            if (shorthand) {
+                string_free(&dependency->version);
+                dependency->version = string_create(pair->s_val);
+                string_free(&dependency->registry);
+                dependency->registry = string_create(CAST_DEFAULT_REGISTRY_NAME);
+            } else {
+                string_free(&dependency->path);
+                dependency->path = string_create(pair->s_val);
+            }
             recipe_init(&dependency->recipe);
             array_push(&m.dependencies, dependency);
         }
@@ -301,8 +319,9 @@ bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String
         dependency->git = string_create(toml_get_string(sec, "git", ""));
         dependency->tag = string_create(toml_get_string(sec, "tag", ""));
         dependency->rev = string_create(toml_get_string(sec, "rev", ""));
+        dependency->shorthand = false;
         dependency->version = string_create(toml_get_string(sec, "version", ""));
-        dependency->registry = string_create(toml_get_string(sec, "registry", ""));
+        dependency->registry = string_create(toml_get_string(sec, "registry", CAST_DEFAULT_REGISTRY_NAME));
         dependency->kind = dependency->git.len > 0 ? DEP_GIT : DEP_REGISTRY;
         String recipe_error = string_create(NULL);
         recipe_parse_section(sec, "invalid manifest", &dependency->recipe, &recipe_error);

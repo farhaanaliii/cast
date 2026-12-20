@@ -98,6 +98,7 @@ typedef enum {
 typedef struct {
     String name;
     DependencyKind kind;
+    bool shorthand;
     String path;
     String git;
     String tag;
@@ -121,6 +122,9 @@ typedef struct {
     Array registries;
 } Manifest;
 
+#define CAST_DEFAULT_REGISTRY_NAME "cast"
+#define CAST_DEFAULT_REGISTRY_URL "https://github.com/farhaanaliii/cast-index.git"
+
 Manifest manifest_create_default(const char *name, bool is_cpp, const char *target_type);
 bool manifest_load_from_dir(const char *dir_path, Manifest *out_manifest, String *out_path, String *out_error);
 bool manifest_write_to_file(const Manifest *manifest, const char *filepath);
@@ -141,6 +145,7 @@ bool recipe_parse_subsection(const TomlSection *sec, const char *prefix, const c
 bool recipe_validate_complete(const Recipe *recipe, const char *context, const char *where, int line, String *out_error);
 int recipe_current_platform(void);
 const char *recipe_platform_name(int platform);
+bool cast_version_shorthand(const char *value);
 bool cast_valid_remote(const char *url);
 bool cast_valid_tag(const char *tag);
 bool cast_valid_rev(const char *rev, bool full);

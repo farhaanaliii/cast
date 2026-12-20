@@ -1,6 +1,7 @@
 #include "manifest.h"
 #include "manifest_internal.h"
 #include "fs.h"
+#include <string.h>
 
 /* Generated lines carry quotes and backslashes, so only they are
  * written escaped; every other array goes out exactly as stored. */
@@ -115,16 +116,17 @@ bool manifest_write_to_file(const Manifest *manifest, const char *filepath) {
     bool wrote_path_deps = false;
     for (size_t i = 0; i < manifest->dependencies.len; i++) {
         const Dependency *dependency = (const Dependency *)array_get(&manifest->dependencies, i);
-        if (dependency->kind != DEP_PATH) continue;
+        if (dependency->kind != DEP_PATH && !dependency->shorthand) continue;
         if (!wrote_path_deps) {
             string_append_str(&out, "\n[dependencies]\n");
             wrote_path_deps = true;
         }
-        string_append_fmt(&out, "%s = \"%s\"\n", dependency->name.data, dependency->path.data);
+        string_append_fmt(&out, "%s = \"%s\"\n", dependency->name.data,
+                          dependency->kind == DEP_PATH ? dependency->path.data : dependency->version.data);
     }
     for (size_t i = 0; i < manifest->dependencies.len; i++) {
         const Dependency *dependency = (const Dependency *)array_get(&manifest->dependencies, i);
-        if (dependency->kind == DEP_PATH) continue;
+        if (dependency->kind == DEP_PATH || dependency->shorthand) continue;
         string_append_fmt(&out, "\n[dependencies.%s]\n", dependency->name.data);
         if (dependency->kind == DEP_GIT) {
             string_append_fmt(&out, "git = \"%s\"\n", dependency->git.data);
@@ -132,7 +134,9 @@ bool manifest_write_to_file(const Manifest *manifest, const char *filepath) {
             if (dependency->rev.len > 0) string_append_fmt(&out, "rev = \"%s\"\n", dependency->rev.data);
         } else {
             string_append_fmt(&out, "version = \"%s\"\n", dependency->version.data);
-            string_append_fmt(&out, "registry = \"%s\"\n", dependency->registry.data);
+            if (strcmp(dependency->registry.data, CAST_DEFAULT_REGISTRY_NAME) != 0) {
+                string_append_fmt(&out, "registry = \"%s\"\n", dependency->registry.data);
+            }
         }
         const Recipe *recipe = &dependency->recipe;
         if (recipe->present) {

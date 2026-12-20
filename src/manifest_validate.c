@@ -30,6 +30,17 @@ bool cast_valid_remote(const char *url) {
     return true;
 }
 
+bool cast_version_shorthand(const char *value) {
+    if (!value || !isdigit((unsigned char)value[0])) return false;
+    bool dot = false;
+    for (const char *p = value; *p; p++) {
+        if (*p == '-' || *p == '+') break;
+        if (*p == '.') dot = true;
+        if (!isdigit((unsigned char)*p) && *p != '.') return false;
+    }
+    return dot && value[strlen(value) - 1] != '.';
+}
+
 bool cast_valid_tag(const char *tag) {
     if (!tag || tag[0] == '\0' || tag[0] == '-' || tag[0] == '.' || tag[0] == '/') return false;
     if (strstr(tag, "..") || strstr(tag, "@{")) return false;
@@ -155,7 +166,7 @@ static bool validate_dependency_section(const TomlDoc *doc, const TomlSection *s
         return false;
     }
     if (!git && !version) {
-        string_append_fmt(out_error, "%s: line %d: dependency `%s` in [%s] needs `git` with `tag` or `rev`, or `version` with `registry`", context, sec->line, name, sec->name);
+        string_append_fmt(out_error, "%s: line %d: dependency `%s` in [%s] needs `git` with `tag` or `rev`, or `version`", context, sec->line, name, sec->name);
         return false;
     }
     if (git) {
@@ -193,12 +204,9 @@ static bool validate_dependency_section(const TomlDoc *doc, const TomlSection *s
             string_append_fmt(out_error, "%s: line %d: dependency `%s` with `version` must not set `%s`", context, bad->line, name, bad->key);
             return false;
         }
-        if (!registry) {
-            string_append_fmt(out_error, "%s: line %d: dependency `%s` has `version` but no `registry`, add `registry = \"<name>\"` and a [registries] entry", context, version->line, name);
-            return false;
-        }
         const TomlSection *registries = toml_get_section(doc, "registries");
-        if (!registries || !toml_find_pair(registries, registry->s_val)) {
+        if (registry && strcmp(registry->s_val, CAST_DEFAULT_REGISTRY_NAME) != 0 &&
+            (!registries || !toml_find_pair(registries, registry->s_val))) {
             string_append_fmt(out_error, "%s: line %d: dependency `%s` uses registry `%s`, which is not declared in [registries]", context, registry->line, name, registry->s_val);
             return false;
         }
