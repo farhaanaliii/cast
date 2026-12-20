@@ -7,8 +7,6 @@ on:
       - "tests/**"
       - "CMakeLists.txt"
       - "Cast.toml"
-      - "scripts/bootstrap.sh"
-      - "scripts/bootstrap.ps1"
       - "scripts/build-flags.txt"
       - "scripts/read-build-flags.sh"
       - "scripts/check-build-flags.py"
@@ -26,8 +24,6 @@ on:
       - "tests/**"
       - "CMakeLists.txt"
       - "Cast.toml"
-      - "scripts/bootstrap.sh"
-      - "scripts/bootstrap.ps1"
       - "scripts/build-flags.txt"
       - "scripts/read-build-flags.sh"
       - "scripts/check-build-flags.py"
@@ -70,24 +66,6 @@ jobs:
       - name: Build flag parity
         if: matrix.os == 'ubuntu-latest'
         run: python3 scripts/check-build-flags.py
-      - name: Bootstrap build (Linux)
-        if: matrix.os == 'ubuntu-latest'
-        env:
-          CAST_WERROR: "1"
-        run: |
-          bash scripts/bootstrap.sh --release
-          ./cast --version
-          rm -f ./cast
-      - name: Bootstrap build (Windows)
-        if: matrix.os == 'windows-latest'
-        shell: pwsh
-        env:
-          CAST_WERROR: "1"
-        run: |
-          $env:PATH = "C:\msys64\mingw64\bin;$env:PATH"
-          .\scripts\bootstrap.ps1 --release
-          .\cast.exe --version
-          Remove-Item .\cast.exe
       - name: Build
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCAST_WERROR=ON

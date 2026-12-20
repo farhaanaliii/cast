@@ -12,20 +12,13 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 ```
 
-Without CMake, the bootstrap scripts compile `src/` directly:
-
-```bash
-bash scripts/bootstrap.sh        # Linux / macOS
-.\scripts\bootstrap.ps1          # Windows (PowerShell)
-```
-
 Once you have a `cast` binary, Cast builds itself with `cast build --release`.
 
-Build flags have one source of truth: `scripts/build-flags.txt`. CMake, the
-bootstrap scripts, and the unit test runner read it directly. `Cast.toml`
+Build flags have one source of truth: `scripts/build-flags.txt`. CMake and
+the unit test runner read it directly. `Cast.toml`
 carries a copy because a manifest cannot include another file; run
 `python3 scripts/check-build-flags.py` after changing either one. CI builds
-every route with warnings as errors, and Cast self-host builds always use
+both routes with warnings as errors, and Cast self-host builds always use
 `-Werror`.
 
 ## Testing

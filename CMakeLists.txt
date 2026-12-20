@@ -14,9 +14,8 @@ endif()
 add_executable(cast ${SOURCES})
 target_include_directories(cast PRIVATE src)
 
-# Canonical flags live in scripts/build-flags.txt, shared with the
-# bootstrap scripts and checked against Cast.toml by
-# scripts/check-build-flags.py.
+# Canonical flags live in scripts/build-flags.txt, checked
+# against Cast.toml by scripts/check-build-flags.py.
 function(cast_read_build_flags section out_var)
     set(flags "")
     set(current "")

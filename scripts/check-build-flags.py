@@ -5,7 +5,7 @@
 # ///
 """Assert every Cast build route uses scripts/build-flags.txt.
 
-CMake, bootstrap.sh, bootstrap.ps1, and tests/run-unit.sh read the
+CMake and tests/run-unit.sh read the
 canonical file directly. The editor route, .clangd, carries a copy
 of the warning and define flags, checked here. Cast.toml cannot include another file, so
 this checks its copy flag for flag, with two documented exceptions:
@@ -101,8 +101,6 @@ def main() -> int:
     # hard-coded warning or profile list that can drift.
     readers = {
         "CMakeLists.txt": "build-flags.txt",
-        "scripts/bootstrap.sh": "read-build-flags.sh",
-        "scripts/bootstrap.ps1": "build-flags.txt",
         "tests/run-unit.sh": "read-build-flags.sh",
     }
     hardcoded = [flag for flag in canonical["warn"] if flag not in ("-Wall",)]
@@ -119,10 +117,7 @@ def main() -> int:
         for marker in (
             "check-build-flags.py",
             "CAST_WERROR=1",
-            "CAST_WERROR: \"1\"",
             "-DCAST_WERROR=ON",
-            "bootstrap.sh --release",
-            "bootstrap.ps1 --release",
             "build --release",
         ):
             if marker not in text:

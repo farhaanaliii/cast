@@ -7,6 +7,11 @@ and Cast follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Removed
+
+- The bootstrap build scripts. Build from source with CMake, then
+  Cast can build itself with `cast build --release`.
+
 ## [0.1.0-beta.2] - 2026-12-20
 
 ### Added

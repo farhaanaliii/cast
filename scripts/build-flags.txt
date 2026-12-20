@@ -1,5 +1,5 @@
-# Canonical Cast build flags. CMake, bootstrap.sh, bootstrap.ps1, and
-# tests/run-unit.sh read this file. Cast.toml cannot include another
+# Canonical Cast build flags. CMake and tests/run-unit.sh read
+# this file. Cast.toml cannot include another
 # file, so scripts/check-build-flags.py asserts its copy matches.
 # One flag per line. Sections are [name]. Blank lines and # comments
 # are ignored. Profile flags are compile flags; profile link flags

@@ -14,9 +14,9 @@ typedef struct {
 } Compiler;
 
 /* Build commit from the CAST_BUILD_COMMIT environment variable
- * when it is a commit hash, else "unknown". CMake and the
- * bootstrap scripts embed the same define, falling back to git
- * HEAD; a Cast self-host build sets the variable itself. */
+ * when it is a commit hash, else "unknown". CMake embeds the same
+ * define, falling back to git HEAD; a Cast self-host build sets
+ * the variable itself. */
 void compiler_build_commit(String *out_commit);
 bool compiler_discover(const Manifest *manifest, Compiler *out_compiler, String *out_error);
 void compiler_free(Compiler *compiler);

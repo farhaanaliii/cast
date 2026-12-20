@@ -1,5 +1,5 @@
-# Shared reader for scripts/build-flags.txt, sourced by bootstrap.sh
-# and tests/run-unit.sh. Usage:
+# Shared reader for scripts/build-flags.txt, sourced by
+# tests/run-unit.sh. Usage:
 #   cast_flags_into FLAGS warn warn.gnu
 # CAST_BUILD_FLAGS_FILE may override the canonical file path.
 # Written for the stock macOS bash 3.2: no mapfile, no namerefs.

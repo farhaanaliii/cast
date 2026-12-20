@@ -137,26 +137,17 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 ```
 
-Without CMake, the bootstrap scripts compile `src/` directly, detecting `gcc`
-or `clang` automatically:
-
-```bash
-bash scripts/bootstrap.sh        # Linux / macOS
-.\scripts\bootstrap.ps1          # Windows (PowerShell)
-```
-
 Once you have a `cast` binary, Cast builds itself:
 
 ```bash
 cast build --release   # output at target/release/cast
 ```
 
-All three routes use the same strict warnings, defines, profile flags, and
-LTO settings from `scripts/build-flags.txt`. CMake and the bootstrap scripts
-read that file directly; `scripts/check-build-flags.py` checks the copy in
+Both routes use the same strict warnings, defines, profile flags, and
+LTO settings from `scripts/build-flags.txt`. CMake reads that file
+directly; `scripts/check-build-flags.py` checks the copy in
 `Cast.toml`, which cannot include another file. Warnings are errors in CI
-(`-DCAST_WERROR=ON` for CMake, `CAST_WERROR=1` for bootstrap) and always in
-Cast self-host builds. GCC-only warning spellings are added only where the
+(`-DCAST_WERROR=ON` for CMake) and always in Cast self-host builds. GCC-only warning spellings are added only where the
 compiler is known to be GCC.
 
 ## Commands
@@ -175,8 +166,7 @@ profile: release
 
 The commit comes from the `CAST_BUILD_COMMIT` environment variable when
 the build sets it (release and CI workflows set it from the workflow
-commit). CMake and bootstrap builds fall back to the git HEAD of the
-source tree. A Cast self-host build sets it explicitly:
+commit). CMake builds fall back to the git HEAD of the source tree. A Cast self-host build sets it explicitly:
 
 ```sh
 CAST_BUILD_COMMIT=$(git rev-parse HEAD) cast build --release
