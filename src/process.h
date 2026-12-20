@@ -3,7 +3,6 @@
 
 #include "str.h"
 #include "array.h"
-#include "buf.h"
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -26,8 +25,8 @@ typedef struct {
     void *thread_handle;
     void *stdout_handle;
     void *stderr_handle;
-    Buffer stdout_data;
-    Buffer stderr_data;
+    String stdout_data;
+    String stderr_data;
 } ProcessJob;
 
 ProcessResult process_run(const char *cmd_prog, const Array *args);

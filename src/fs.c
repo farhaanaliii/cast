@@ -1,6 +1,5 @@
 #include "fs.h"
 #include "fs_internal.h"
-#include "buf.h"
 #include "str.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -353,20 +352,12 @@ bool fs_read_file(const char *path, String *out_content) {
         return false;
     }
 
-    Buffer buf = buffer_create((size_t)size + 1);
-    if (!buf.data) {
-        (void)fclose(f);
-        return false;
-    }
-
-    size_t read_bytes = fread(buf.data, 1, (size_t)size, f);
+    string_replace(out_content, string_create(NULL));
+    string_reserve(out_content, (size_t)size);
+    size_t read_bytes = fread(out_content->data, 1, (size_t)size, f);
     (void)fclose(f);
-
-    buf.data[read_bytes] = '\0';
-    string_free(out_content);
-    out_content->data = (char *)buf.data;
     out_content->len = read_bytes;
-    out_content->cap = buf.cap;
+    out_content->data[read_bytes] = '\0';
     return true;
 }
 

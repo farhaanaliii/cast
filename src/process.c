@@ -2,7 +2,6 @@
 #include "process_internal.h"
 #include "array.h"
 #include "str.h"
-#include "buf.h"
 #include "colors.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -62,8 +61,8 @@ ProcessJob process_job_create(const char *cmd_prog, const Array *args) {
     job.thread_handle = NULL;
     job.stdout_handle = NULL;
     job.stderr_handle = NULL;
-    job.stdout_data = buffer_create(1024);
-    job.stderr_data = buffer_create(1024);
+    job.stdout_data = string_create(NULL);
+    job.stderr_data = string_create(NULL);
     return job;
 }
 
@@ -71,8 +70,8 @@ void process_job_free(ProcessJob *job) {
     string_free(&job->prog);
     string_array_free(&job->args);
     process_result_free(&job->result);
-    buffer_free(&job->stdout_data);
-    buffer_free(&job->stderr_data);
+    string_free(&job->stdout_data);
+    string_free(&job->stderr_data);
 }
 
 size_t process_default_jobs(void) {

@@ -2,7 +2,6 @@
 #include "process_internal.h"
 #include "array.h"
 #include "str.h"
-#include "buf.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -138,12 +137,12 @@ bool cast_process_job_poll_io(ProcessJob *job) {
         if (PeekNamedPipe(handles[i], NULL, 0, NULL, &bytes_avail, NULL) && bytes_avail > 0) {
             DWORD to_read = bytes_avail < sizeof(tmp) ? bytes_avail : (DWORD)sizeof(tmp);
             if (ReadFile(handles[i], tmp, to_read, &bytes_read, NULL) && bytes_read > 0) {
-                buffer_append(i == 0 ? &job->stdout_data : &job->stderr_data, tmp, (size_t)bytes_read);
+                string_append_bytes(i == 0 ? &job->stdout_data : &job->stderr_data, tmp, (size_t)bytes_read);
                 progress = true;
             }
         } else if (WaitForSingleObject((HANDLE)job->process_handle, 0) == WAIT_OBJECT_0) {
             while (ReadFile(handles[i], tmp, sizeof(tmp), &bytes_read, NULL) && bytes_read > 0) {
-                buffer_append(i == 0 ? &job->stdout_data : &job->stderr_data, tmp, (size_t)bytes_read);
+                string_append_bytes(i == 0 ? &job->stdout_data : &job->stderr_data, tmp, (size_t)bytes_read);
             }
             CloseHandle(handles[i]);
             if (i == 0) job->stdout_handle = NULL;
@@ -163,7 +162,7 @@ bool cast_process_job_poll_io(ProcessJob *job) {
         if (poll_res > 0 && (pfd.revents & (POLLIN | POLLHUP | POLLERR))) {
             ssize_t bytes = read(fds[i], tmp, sizeof(tmp));
             if (bytes > 0) {
-                buffer_append(i == 0 ? &job->stdout_data : &job->stderr_data, tmp, (size_t)bytes);
+                string_append_bytes(i == 0 ? &job->stdout_data : &job->stderr_data, tmp, (size_t)bytes);
                 progress = true;
             } else if (bytes == 0 || (bytes < 0 && errno != EAGAIN && errno != EINTR)) {
                 close(fds[i]);
@@ -208,12 +207,10 @@ bool cast_process_job_check_finished(ProcessJob *job) {
     if (job->pid > 0) return false;
     if (job->stdout_fd >= 0 || job->stderr_fd >= 0) return false;
 #endif
-    char *out_str = buffer_to_cstring(&job->stdout_data);
-    char *err_str = buffer_to_cstring(&job->stderr_data);
-    string_clear(&job->result.stdout_buf);
-    string_clear(&job->result.stderr_buf);
-    string_append_str(&job->result.stdout_buf, out_str);
-    string_append_str(&job->result.stderr_buf, err_str);
+    string_replace(&job->result.stdout_buf, job->stdout_data);
+    string_replace(&job->result.stderr_buf, job->stderr_data);
+    job->stdout_data = string_create(NULL);
+    job->stderr_data = string_create(NULL);
     job->finished = true;
     return true;
 }
