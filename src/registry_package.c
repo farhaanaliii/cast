@@ -187,10 +187,10 @@ String cast_registry_package_display(const char *version, const char *tag, const
 
 PinnedPackage *cast_registry_finish_pinned(const Manifest *declaring, const Dependency *dep, const char *source, const char *version,
                                            const char *git_url, const char *tag, const char *rev, const char *bare_path,
-                                           const Recipe *index_recipe, const char *report_from, String *out_error) {
+                                           const Recipe *index_recipe, const char *report_from, bool offline, String *out_error) {
     String checkout_dir = string_create(NULL);
     String display = cast_registry_package_display(version, tag, rev);
-    bool checkout_ok = cast_ensure_checkout(dep->name.data, display.data, bare_path, rev, &checkout_dir, out_error);
+    bool checkout_ok = cast_ensure_checkout(dep->name.data, display.data, bare_path, git_url, rev, offline, &checkout_dir, out_error);
     string_free(&display);
     if (!checkout_ok) {
         string_free(&checkout_dir);

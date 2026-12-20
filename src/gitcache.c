@@ -237,18 +237,61 @@ bool cast_ensure_bare(const char *dep_name, const char *url, bool offline, Strin
         return false;
     }
     if (!fs_ensure_parent_dir(out_path->data, "cache", out_error)) return false;
-    print_downloading_once();
+    /* Shallow cache: an empty bare repo plus depth-1 fetches of
+     * only the tag or rev being resolved. Cloning the whole
+     * history was the cold-build pain on large upstream repos. */
     Array args = string_array_create();
-    string_array_push_many(&args, "clone", "--bare", "--quiet", url, out_path->data, NULL);
-    return run_git_checked(&args, dep_name, "clone", url, out_path->data, out_error);
+    string_array_push_many(&args, "init", "--bare", "--quiet", out_path->data, NULL);
+    if (!run_git_checked(&args, dep_name, "init cache", url, out_path->data, out_error)) return false;
+    Array remote_args = string_array_create();
+    string_array_push_many(&remote_args, "-C", out_path->data, "remote", "add", "origin", url, NULL);
+    return run_git_checked(&remote_args, dep_name, "init cache", url, out_path->data, out_error);
 }
 
 bool cast_fetch_bare(const char *dep_name, const char *bare_path, const char *url, String *out_error) {
     if (!fetch_once(bare_path)) return true;
     print_downloading_once();
     Array args = string_array_create();
-    string_array_push_many(&args, "-C", bare_path, "fetch", "--force", "--tags", "--quiet", "origin", NULL);
+    string_array_push_many(&args, "-C", bare_path, "fetch", "--depth", "1", "--force", "--tags", "--quiet", "origin", NULL);
     return run_git_checked(&args, dep_name, "fetch", url, NULL, out_error);
+}
+
+static bool resolve_rev_in_bare(const char *bare_path, const char *spec, String *out_rev);
+
+/* Fetch one tag or rev at depth 1. A rev fetch needs the server
+ * to allow fetching by SHA; when it refuses, fall back to the
+ * depth-1 tag and branch tips, which cover revs that are tips. */
+static bool fetch_spec(const char *dep_name, const char *bare_path, const char *url, const char *spec, String *out_error) {
+    print_downloading_once();
+    Array args = string_array_create();
+    if (strncmp(spec, "refs/tags/", 10) == 0) {
+        String refspec = string_create_fmt("+%s:%s", spec, spec);
+        string_array_push_many(&args, "-C", bare_path, "fetch", "--depth", "1", "--force", "--quiet", "origin", refspec.data, NULL);
+        bool ok = run_git_checked(&args, dep_name, "fetch", url, NULL, out_error);
+        string_free(&refspec);
+        return ok;
+    }
+    /* Store the rev under a cast ref: FETCH_HEAD alone is not
+     * copied by the checkout clone, so the object would vanish. */
+    String refspec = string_create_fmt("+%s:refs/cast/%s", spec, spec);
+    string_array_push_many(&args, "-C", bare_path, "fetch", "--depth", "1", "--force", "--quiet", "origin", refspec.data, NULL);
+    string_free(&refspec);
+    String fetch_error = string_create(NULL);
+    bool ok = run_git_checked(&args, dep_name, "fetch", url, NULL, &fetch_error);
+    if (ok) {
+        string_free(&fetch_error);
+        return true;
+    }
+    String fallback_error = string_create(NULL);
+    String present = string_create(NULL);
+    if (cast_fetch_bare(dep_name, bare_path, url, &fallback_error) && resolve_rev_in_bare(bare_path, spec, &present)) {
+        string_free_many(&fetch_error, &fallback_error, &present, NULL);
+        return true;
+    }
+    string_free(&present);
+    string_append_str(out_error, fetch_error.data);
+    string_free_many(&fetch_error, &fallback_error, NULL);
+    return false;
 }
 
 static bool resolve_rev_in_bare(const char *bare_path, const char *spec, String *out_rev) {
@@ -281,7 +324,7 @@ bool cast_resolve_rev_with_fetch(const char *dep_name, const char *bare_path, co
                                  bool offline, String *out_rev, String *out_fetch_error) {
     if (resolve_rev_in_bare(bare_path, spec, out_rev)) return true;
     if (offline) return false;
-    if (!cast_fetch_bare(dep_name, bare_path, url, out_fetch_error)) return false;
+    if (!fetch_spec(dep_name, bare_path, url, spec, out_fetch_error)) return false;
     return resolve_rev_in_bare(bare_path, spec, out_rev);
 }
 
@@ -321,7 +364,8 @@ bool cast_list_tags(const char *bare_path, Array *out_tags) {
     return true;
 }
 
-bool cast_ensure_checkout(const char *dep_name, const char *display_version, const char *bare_path, const char *rev, String *out_path, String *out_error) {
+bool cast_ensure_checkout(const char *dep_name, const char *display_version, const char *bare_path, const char *url,
+                          const char *rev, bool offline, String *out_path, String *out_error) {
     String home = string_create(NULL);
     if (!cast_cache_home(&home, out_error)) {
         string_free(&home);
@@ -362,11 +406,38 @@ bool cast_ensure_checkout(const char *dep_name, const char *display_version, con
         }
         fs_remove_all(out_path->data);
     }
+    /* A locked warm build skips resolution, so the shallow bare
+     * cache may not hold the pinned rev yet on a fresh machine. */
+    String present = string_create(NULL);
+    bool have_rev = resolve_rev_in_bare(bare_path, rev, &present);
+    string_free(&present);
+    if (!have_rev) {
+        if (offline) {
+            string_append_fmt(out_error, "dependency `%s` rev `%s` is not in the cache and --offline forbids fetching it", dep_name, rev);
+            return false;
+        }
+        String fetch_error = string_create(NULL);
+        bool fetched = fetch_spec(dep_name, bare_path, url, rev, &fetch_error);
+        if (!fetched) {
+            string_append_fmt(out_error, "dependency `%s`: rev `%s` not found in `%s` (%s)", dep_name, rev, url, fetch_error.data);
+            string_free(&fetch_error);
+            return false;
+        }
+        string_free(&fetch_error);
+    }
     if (!fs_ensure_parent_dir(out_path->data, "cache", out_error)) return false;
     print_downloading_once();
+    /* Init plus fetch of the one rev: clone from the bare cache
+     * copies only branch and tag refs, so a rev-only object
+     * stored under refs/cast would not reach the checkout. */
     Array args = string_array_create();
-    string_array_push_many(&args, "clone", "--no-checkout", "--quiet", bare_path, out_path->data, NULL);
-    if (!run_git_checked(&args, dep_name, "checkout clone", bare_path, out_path->data, out_error)) return false;
+    string_array_push_many(&args, "init", "--quiet", out_path->data, NULL);
+    if (!run_git_checked(&args, dep_name, "checkout init", bare_path, out_path->data, out_error)) return false;
+    String refspec = string_create_fmt("+%s:refs/cast/%s", rev, rev);
+    Array fetch_args = string_array_create();
+    string_array_push_many(&fetch_args, "-C", out_path->data, "fetch", "--depth", "1", "--force", "--quiet", bare_path, refspec.data, NULL);
+    string_free(&refspec);
+    if (!run_git_checked(&fetch_args, dep_name, "checkout fetch", bare_path, out_path->data, out_error)) return false;
 
     Array checkout_args = string_array_create();
     string_array_push_many(&checkout_args, "-C", out_path->data, "checkout", "--detach", "--quiet", rev, NULL);
@@ -389,22 +460,31 @@ bool cast_ensure_index(const char *dep_name, const char *registry_name, const ch
         return false;
     }
     if (!fs_ensure_parent_dir(out_path->data, "cache", out_error)) return false;
-    print_status("Updating", COLOR_BOLD_CYAN, "`%s` index", registry_name);
+    /* Init plus depth-1 fetch, not clone: clone --depth is
+     * ignored for local-path indexes and copies full history. */
     Array args = string_array_create();
-    string_array_push_many(&args, "clone", "--quiet", url, out_path->data, NULL);
-    return run_git_checked(&args, dep_name, "clone index", url, out_path->data, out_error);
+    string_array_push_many(&args, "init", "--quiet", out_path->data, NULL);
+    if (!run_git_checked(&args, dep_name, "init index", url, out_path->data, out_error)) return false;
+    Array remote_args = string_array_create();
+    string_array_push_many(&remote_args, "-C", out_path->data, "remote", "add", "origin", url, NULL);
+    if (!run_git_checked(&remote_args, dep_name, "init index", url, out_path->data, out_error)) return false;
+    if (!cast_fetch_index(dep_name, registry_name, out_path->data, url, out_error)) {
+        fs_remove_all(out_path->data);
+        return false;
+    }
+    return true;
 }
 
 bool cast_fetch_index(const char *dep_name, const char *registry_name, const char *index_path, const char *url, String *out_error) {
     if (!fetch_once(index_path)) return true;
     print_status("Updating", COLOR_BOLD_CYAN, "`%s` index", registry_name);
     Array args = string_array_create();
-    string_array_push_many(&args, "-C", index_path, "fetch", "--quiet", "origin", NULL);
+    string_array_push_many(&args, "-C", index_path, "fetch", "--depth", "1", "--quiet", "origin", NULL);
     if (!run_git_checked(&args, dep_name, "fetch index", url, NULL, out_error)) return false;
     ProcessResult result;
     bool ran;
 
-    const char *refs[] = { "origin/HEAD", "@{upstream}" };
+    const char *refs[] = { "FETCH_HEAD", "origin/HEAD" };
     for (size_t i = 0; i < 2; i++) {
         Array reset_args = string_array_create();
         string_array_push_many(&reset_args, "-C", index_path, "reset", "--hard", "--quiet", refs[i], NULL);

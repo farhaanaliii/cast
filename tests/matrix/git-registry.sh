@@ -24,7 +24,7 @@ sed_file "$work/gitapp/Cast.lock" 's/recipe_hash = "[0-9a-f]*"/recipe_hash = "00
 check_cmd_greps "build auto-syncs recipe hash at same pin" "Locking 1 package" "foo=42" -- cast_home_in gitapp run
 check_greps "auto-synced recipe hash rewritten in lock" "$work/gitapp/Cast.lock" --not 'recipe_hash = "0000000000000000"'
 sed_file "$work/gitapp/Cast.lock" "s/rev = \"$gitlib_rev1\"/rev = \"0000000000000000000000000000000000000000\"/"
-check_fails_greps "tampered lockfile rev rejected" "git checkout failed" -- cast_home_in gitapp build
+check_fails_greps "tampered lockfile rev rejected" "rev \`0000000000000000000000000000000000000000\` not found" -- cast_home_in gitapp build
 cp "$work/gitapp.lock.bak" "$work/gitapp/Cast.lock"
 check_out_home "update moves git dependency to newer tag" "Updating gitlib v1.0.0 -> v1.1.0" gitapp update
 check_out_home "run after git update" "foo=43" gitapp run
@@ -72,6 +72,12 @@ check_cmd_greps "registry dependency builds and runs with fetch progress" "bar=7
 cast_home_in regapp build >"$log" 2>&1 && ! grep -qE "Fetching|Updating|Downloading|Downloaded|Locking" "$log"
 verdict "warm registry build shows no fetch progress" $?
 check_greps "lockfile pins registry dependency" "$work/regapp/Cast.lock" 'source = "registry+local"' 'version = "2.0.0"'
+shallow_bare="$(echo "$work"/cast-home/cache/git/reglib-*)"
+[ "$(git -C "$shallow_bare" rev-parse --is-shallow-repository)" = "true" ]
+verdict "dependency bare cache is shallow depth 1" $?
+shallow_index="$(echo "$work"/cast-home/cache/index/local-*)"
+[ "$(git -C "$shallow_index" rev-parse --is-shallow-repository)" = "true" ]
+verdict "registry index cache is shallow depth 1" $?
 check_cmd_greps "update moves registry dependency with fetch progress" "Updating reglib 2.0.0 -> 2.1.0" "Updating \`local\` index" "Downloading packages ..." "Downloaded reglib v2.1.0" --not "Fetching" -- cast_home_in regapp update reglib
 check_out_home "run after registry update" "bar=8" regapp run
 

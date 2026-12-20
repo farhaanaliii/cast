@@ -495,8 +495,8 @@ dependencies never move, and neither do non-version tags. Update rewrites
 package and exits 0 when everything is up to date.
 
 Fetched dependencies live in a cache under `~/.cast`, or under `CAST_HOME` when
-that environment variable is set: bare clones, checkouts at the pinned rev, and
-index clones. With `--offline` on `build`, `run`, `test`, `check`, or `update`,
+that environment variable is set: shallow bare caches holding only the fetched
+tag or rev at depth 1, checkouts at the pinned rev, and depth-1 index clones. With `--offline` on `build`, `run`, `test`, `check`, or `update`,
 Cast uses the cache only - no clone, no fetch, no index pull - and a missing
 cache entry fails plain, naming the dependency and the cache path.
 

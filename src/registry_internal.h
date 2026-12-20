@@ -37,7 +37,8 @@ bool cast_fetch_bare(const char *dep_name, const char *bare_path, const char *ur
 bool cast_resolve_rev_with_fetch(const char *dep_name, const char *bare_path, const char *url, const char *spec,
                                  bool offline, String *out_rev, String *out_fetch_error);
 bool cast_list_tags(const char *bare_path, Array *out_tags);
-bool cast_ensure_checkout(const char *dep_name, const char *display_version, const char *bare_path, const char *rev, String *out_path, String *out_error);
+bool cast_ensure_checkout(const char *dep_name, const char *display_version, const char *bare_path, const char *url,
+                          const char *rev, bool offline, String *out_path, String *out_error);
 bool cast_ensure_index(const char *dep_name, const char *registry_name, const char *url, bool offline, String *out_path, String *out_error);
 bool cast_fetch_index(const char *dep_name, const char *registry_name, const char *index_path, const char *url, String *out_error);
 
@@ -79,7 +80,7 @@ String cast_registry_package_display(const char *version, const char *tag, const
 PinnedPackage *cast_registry_finish_pinned(const Manifest *declaring, const Dependency *dep,
                                            const char *source, const char *version, const char *git_url,
                                            const char *tag, const char *rev, const char *bare_path,
-                                           const Recipe *index_recipe, const char *report_from,
+                                           const Recipe *index_recipe, const char *report_from, bool offline,
                                            String *out_error);
 PinnedPackage *cast_registry_resolve_registry(CastCollect *collect, const Manifest *declaring, const Dependency *dep,
                                               const CastLockEntry *lock_entry, bool selected, String *out_error);

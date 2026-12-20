@@ -14,6 +14,12 @@ and Cast follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and CI commits formatting back on push to `main` with a
   `[skip ci]` guard. Pull requests are format-checked.
 
+### Changed
+
+- Dependency and index fetching is shallow: depth-1 fetches of
+  only the tag or rev being resolved, and a depth-1 index clone,
+  instead of cloning whole upstream history.
+
 ### Fixed
 
 - Adding a dependency to `Cast.toml` by hand no longer fails the
