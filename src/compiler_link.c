@@ -87,7 +87,7 @@ ProcessResult compiler_link_binary(const Compiler *compiler, const Manifest *man
         /* Import library next to the DLL: lib<name>.dll.a, the
          * MinGW convention consumers link against. */
         String implib_path = string_create_fmt("%.*slib%s.dll.a",
-                          (int)(strlen(out_bin) - out_base.len), out_bin, manifest->package.name.data);
+                                               (int)(strlen(out_bin) - out_base.len), out_bin, manifest->package.name.data);
         cast_compiler_push_prefixed_path_arg(&args, "-Wl,--out-implib,", implib_path.data);
         string_free(&implib_path);
 #elif defined(__APPLE__)
