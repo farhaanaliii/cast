@@ -229,9 +229,9 @@ static int parse_dependency_options(const char *cmd, int argc, char **argv, int 
     if (positional_required && !options->positional) {
         print_error("the following required argument was not provided: <%s>",
                     strcmp(cmd, "search") == 0 ? "QUERY" : "NAME");
-        return print_usage_hint(strcmp(cmd, "add") == 0 ? "cast add [OPTIONS] <NAME[@VERSION]>" :
-                                strcmp(cmd, "search") == 0 ? "cast search [OPTIONS] <QUERY>" :
-                                                             "cast remove [OPTIONS] <NAME>", NULL);
+        return print_usage_hint(strcmp(cmd, "add") == 0 ? "cast add [OPTIONS] <NAME[@VERSION]>" : strcmp(cmd, "search") == 0 ? "cast search [OPTIONS] <QUERY>"
+                                                                                                                             : "cast remove [OPTIONS] <NAME>",
+                                NULL);
     }
     return 0;
 }

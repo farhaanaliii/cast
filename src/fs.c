@@ -249,7 +249,7 @@ static void clear_readonly(const char *path, bool is_dir) {
 #ifdef _WIN32
     DWORD attrs = GetFileAttributesA(path);
     if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_READONLY)) {
-        SetFileAttributesA(path, attrs & ~FILE_ATTRIBUTE_READONLY);
+        SetFileAttributesA(path, attrs & ~(DWORD)FILE_ATTRIBUTE_READONLY);
     }
     (void)is_dir;
 #else
