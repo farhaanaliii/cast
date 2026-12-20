@@ -1,6 +1,7 @@
 #include "self.h"
 #include "self_internal.h"
 #include "colors.h"
+#include "download.h"
 #include "fs.h"
 #include "registry_internal.h"
 #include "sha256.h"
@@ -70,7 +71,7 @@ bool cmd_self_update(bool check_only) {
         String tags_url = string_create(NULL);
         cast_self_join_url(base, "tags.txt", &tags_url);
         String tags_path = fs_path_join(tmp.data, "tags.txt");
-        bool listed = cast_self_download(tags_url.data, tags_path.data, &err) &&
+        bool listed = cast_download_file(tags_url.data, tags_path.data, 1024 * 1024, &err) &&
                       fs_read_file(tags_path.data, &tags);
         string_free(&tags_url);
         string_free(&tags_path);
@@ -123,8 +124,8 @@ bool cmd_self_update(bool check_only) {
     String archive_path = fs_path_join(tmp.data, asset);
     String sums_path = fs_path_join(tmp.data, "SHA256SUMS.txt");
     string_clear(&err);
-    if (!cast_self_download(asset_url.data, archive_path.data, &err) ||
-        !cast_self_download(sums_url.data, sums_path.data, &err)) {
+    if (!cast_download_file(asset_url.data, archive_path.data, 64 * 1024 * 1024, &err) ||
+        !cast_download_file(sums_url.data, sums_path.data, 64 * 1024, &err)) {
         print_error_string(&err);
         string_free_many(&asset_url, &sums_url, &archive_path, &sums_path, NULL);
         goto done;

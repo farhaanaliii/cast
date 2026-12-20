@@ -221,7 +221,8 @@ only. The archive is verified against the release `SHA256SUMS.txt`
 before anything is replaced, and `--check` only reports. Release
 tags are listed with `git ls-remote`, never the rate-limited GitHub
 API, and downloads use the system `curl` and `tar`, like the
-installers. `cast clean --cache`
+installers, with https-only redirects, a TLS 1.2 floor, timeouts,
+and size caps. `cast clean --cache`
 removes only the global dependency cache under `CAST_HOME` (default
 `~/.cast/cache`) and works outside a project; `cast clean --all`
 removes the project target directory and the cache.

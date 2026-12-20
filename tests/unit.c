@@ -6,6 +6,7 @@
 #include "compiler.h"
 #include "fs.h"
 #include "colors.h"
+#include "download.h"
 #include "self_internal.h"
 #include "sha256.h"
 #include <stdio.h>
@@ -310,6 +311,30 @@ static void test_self_update(void) {
     CHECK(!cast_self_select_tag("aaaa\trefs/tags/nightly\n", "0.1.0-beta.1", &tag),
           "self update unparseable tag skipped");
     string_free(&tag);
+
+    Array args = string_array_create();
+    String err = string_create(NULL);
+    CHECK(cast_download_args("https://example.com/a[1].zip", "out.zip", 1024, &args, &err),
+          "download https args built");
+    const char *want[] = { "--disable", "--globoff", "--proto", "=https", "--proto-redir",
+                           "--tlsv1.2", "--connect-timeout", "--max-time", "--max-filesize", "--" };
+    for (size_t i = 0; i < sizeof(want) / sizeof(want[0]); i++) {
+        bool found = false;
+        for (size_t j = 0; j < args.len; j++) {
+            if (strcmp(string_array_get(&args, j), want[i]) == 0) found = true;
+        }
+        CHECK(found, "download hardened flag present");
+    }
+    string_array_free(&args);
+    args = string_array_create();
+    CHECK(!cast_download_args("http://example.com/a.zip", "out.zip", 1024, &args, &err),
+          "download http rejected");
+    CHECK(!cast_download_args("https://user:pass@example.com/a.zip", "out.zip", 1024, &args, &err),
+          "download embedded credentials rejected");
+    CHECK(cast_download_args("file:///tmp/a.zip", "out.zip", 1024, &args, &err),
+          "download file test override allowed");
+    string_array_free(&args);
+    string_free(&err);
 }
 
 int main(void) {

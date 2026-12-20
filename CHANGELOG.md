@@ -7,6 +7,14 @@ and Cast follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security
+
+- Self update downloads go through one hardened system-curl helper:
+  no curlrc, no URL globbing, https only with https-only redirects
+  and a TLS 1.2 floor, connect and total timeouts, and per-file
+  size caps. Embedded credentials and non-https URLs are rejected
+  before curl runs.
+
 ### Removed
 
 - The bootstrap build scripts. Build from source with CMake, then

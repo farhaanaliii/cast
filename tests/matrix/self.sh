@@ -70,6 +70,7 @@ case "$(uname -s)" in
         ;;
 esac
 printf 'bbbb\trefs/tags/v0.1.0-beta.2\n' > "$work/selfbase/tags.txt"
+check_fails_greps "self update http base rejected" "only https URLs are allowed" -- sh -c "CAST_SELF_UPDATE_BASE='http://example.com/releases' '$cast_bin' self update --check"
 check_output_contains "self update up to date" "cast is up to date" sh -c "CAST_SELF_UPDATE_BASE='$self_base_url' '$cast_bin' self update --check"
 
 # Ctrl+C during parallel compile: children die, partial objects are

@@ -1,14 +1,12 @@
 #include "self_internal.h"
 #include "fs.h"
 #include "process.h"
+#include "download.h"
 #include "registry_internal.h"
 #include "version.h"
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
-#ifdef _WIN32
-#include <windows.h>
-#endif
 
 /* Release discovery uses git ls-remote tags, never the GitHub API:
  * unauthenticated API calls are rate limited per IP and self update
@@ -66,53 +64,6 @@ bool cast_self_list_tags(const char *repo_url, String *out_tags, String *out_err
     return true;
 }
 
-static bool find_tool(const char *name, String *out_path) {
-#ifdef _WIN32
-    char system_dir[MAX_PATH];
-    UINT len = GetSystemDirectoryA(system_dir, sizeof(system_dir));
-    if (len > 0 && len < sizeof(system_dir)) {
-        String candidate = fs_path_join(system_dir, name);
-        string_append_str(&candidate, ".exe");
-        if (fs_is_file(candidate.data)) {
-            string_assign(out_path, candidate.data);
-            string_free(&candidate);
-            return true;
-        }
-        string_free(&candidate);
-    }
-#endif
-    return fs_which(name, out_path);
-}
-
-bool cast_self_download(const char *url, const char *dst, String *out_error) {
-    String curl = string_create(NULL);
-    if (!find_tool("curl", &curl)) {
-        string_append_str(out_error, "curl not found on PATH, Cast self update downloads with system curl; install curl or rerun the installer");
-        string_free(&curl);
-        return false;
-    }
-    Array args = string_array_create();
-    string_array_push_many(&args, "-LsSf", "--retry", "2", "-A", "cast/" CAST_VERSION, NULL);
-    string_array_push_many(&args, "-o", dst, url, NULL);
-    ProcessResult result = process_run(curl.data, &args);
-    string_array_free(&args);
-    string_free(&curl);
-    if (result.exit_code != 0) {
-        String detail = string_clone(&result.stderr_buf);
-        string_trim(&detail);
-        string_append_fmt(out_error, "download failed for `%s`", url);
-        if (detail.len > 0) string_append_fmt(out_error, ": %s", detail.data);
-        if (strstr(detail.data, "403") != NULL) {
-            string_append_str(out_error, " (GitHub refused the download, rate limit or the release asset is not published yet; try again later or rerun the installer)");
-        }
-        string_free(&detail);
-        process_result_free(&result);
-        return false;
-    }
-    process_result_free(&result);
-    return true;
-}
-
 void cast_self_join_url(const char *base, const char *child, String *out_url) {
     string_assign(out_url, base);
     if (out_url->len > 0 && out_url->data[out_url->len - 1] != '/') {
@@ -149,7 +100,7 @@ bool cast_self_expected_checksum(const char *sums_path, const char *asset, Strin
 
 bool cast_self_extract(const char *archive, const char *dir, String *out_error) {
     String tar = string_create(NULL);
-    if (!find_tool("tar", &tar)) {
+    if (!cast_find_system_tool("tar", &tar)) {
         string_append_str(out_error, "tar not found on PATH, Cast self update extracts with system tar; install tar or rerun the installer");
         string_free(&tar);
         return false;
