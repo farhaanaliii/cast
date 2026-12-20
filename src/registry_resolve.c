@@ -186,7 +186,7 @@ PinnedPackage *cast_registry_resolve_registry(CastCollect *collect, const Manife
          * so a moved tag is caught there. Checkout from the bare
          * cache at the pinned rev fails plainly if it is absent. */
         bool resolved_ok;
-        if (rev.len > 0 && !selected && collect->mode == REGISTRY_BUILD) {
+        if (rev.len > 0 && lock_used && !selected && collect->mode == REGISTRY_BUILD) {
             string_append_str(&resolved, rev.data);
             resolved_ok = true;
         } else {
