@@ -476,8 +476,9 @@ rev-only entry locks with no tag line. Adding a dependency to `Cast.toml` by
 hand needs no extra step: the next build, run, test, or check resolves and
 pins it, printing `Updating` and `Locking` status lines, and removing one
 prunes its entry. Existing pins never move during that sync. A build verifies
-the rev and recipe hash of every existing pin; any mismatch, moved tag, or
-edited recipe fails plain and tells you to run `cast update`. The same
+the source, version, tag, and rev of every existing pin; a recipe-hash-only
+change at the same pin syncs the lock and prints `Locking`, while a source,
+version, tag, or rev mismatch fails plain. The same
 dependency name resolving to two different sources or revs in one graph fails
 plain, naming both. No silent pick.
 

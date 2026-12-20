@@ -47,10 +47,11 @@ typedef struct {
 /* Walk the whole dependency graph from the root manifest, fetching
  * git and registry dependencies into the cache, and pin them.
  *
- * Build mode uses Cast.lock when present and verifies exact rev and
- * recipe hash against it; dependencies the lock has no entry for
- * are resolved and pinned, entries no longer in the graph are
- * dropped, and existing pins never move. Update mode moves movable
+ * Build mode uses Cast.lock when present and verifies source,
+ * version, tag, and exact rev against it; dependencies the lock
+ * has no entry for are resolved and pinned, a recipe-hash-only
+ * change at the same pin syncs the lock, entries no longer in
+ * the graph are dropped, and existing pins never move. Update mode moves movable
  * dependencies to their newest allowed version or tag, rewrites the
  * lock, and fills out_changes with one "Updating name old -> new"
  * line per changed package. update_name limits update to one

@@ -237,21 +237,28 @@ static bool registry_collect_locked(const Manifest *root, const char *root_dir, 
     if (ok && mode == REGISTRY_BUILD) {
         /* Sync the lock to the manifest like Cargo: pin packages
          * the lock has no entry for, drop entries no longer in
-         * the graph, and leave every existing pinned entry exactly
-         * as verified during resolution. A lock that already
-         * matches is not rewritten. */
+         * the graph, and accept a recipe-hash-only change at the
+         * same source, version, tag, and rev verified during
+         * resolution. Existing pins never move. A lock that
+         * already matches is not rewritten. */
         size_t added = 0;
+        size_t changed = 0;
         size_t stale = 0;
         for (size_t i = 0; i < out_resolution->packages.len; i++) {
             const PinnedPackage *pkg = (const PinnedPackage *)array_get(&out_resolution->packages, i);
-            if (!cast_lock_find(&collect.lock_entries, pkg->name.data)) added++;
+            const CastLockEntry *entry = cast_lock_find(&collect.lock_entries, pkg->name.data);
+            if (!entry) {
+                added++;
+            } else if (!string_equals(&entry->recipe_hash, pkg->recipe_hash.data)) {
+                changed++;
+            }
         }
         for (size_t i = 0; i < collect.lock_entries.len; i++) {
             const CastLockEntry *entry = (const CastLockEntry *)array_get(&collect.lock_entries, i);
             if (!registry_find(out_resolution, entry->name.data)) stale++;
         }
-        if (added > 0 || stale > 0) {
-            if (added > 0) print_locking(added);
+        if (added > 0 || changed > 0 || stale > 0) {
+            if (added + changed > 0) print_locking(added + changed);
             if (out_resolution->packages.len > 0) {
                 ok = cast_lock_write(root_dir, &out_resolution->packages, out_error);
             } else if (collect.lock_exists) {

@@ -21,7 +21,10 @@ cast_home_in gitapp build --offline >"$log" 2>&1 && ! grep -qE "Fetching|Updatin
 verdict "offline cache build shows no fetch progress" $?
 cp "$work/gitapp/Cast.lock" "$work/gitapp.lock.bak"
 sed_file "$work/gitapp/Cast.lock" 's/recipe_hash = "[0-9a-f]*"/recipe_hash = "0000000000000000"/'
-check_fails_greps "tampered lockfile rejected" "cast update" -- cast_home_in gitapp build
+check_cmd_greps "build auto-syncs recipe hash at same pin" "Locking 1 package" "foo=42" -- cast_home_in gitapp run
+check_greps "auto-synced recipe hash rewritten in lock" "$work/gitapp/Cast.lock" --not 'recipe_hash = "0000000000000000"'
+sed_file "$work/gitapp/Cast.lock" "s/rev = \"$gitlib_rev1\"/rev = \"0000000000000000000000000000000000000000\"/"
+check_fails_greps "tampered lockfile rev rejected" "git checkout failed" -- cast_home_in gitapp build
 cp "$work/gitapp.lock.bak" "$work/gitapp/Cast.lock"
 check_out_home "update moves git dependency to newer tag" "Updating gitlib v1.0.0 -> v1.1.0" gitapp update
 check_out_home "run after git update" "foo=43" gitapp run

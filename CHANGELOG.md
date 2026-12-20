@@ -21,7 +21,9 @@ and Cast follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   check resolve and pin new git and registry dependencies, print
   `Updating` and `Locking` status lines, prune entries for
   removed dependencies, and leave existing pins untouched.
-  Mismatched or tampered existing pins still fail plain.
+  A recipe-hash-only change at the same source, version, tag, and
+  rev also syncs the lock on build instead of failing. Source,
+  version, tag, or rev mismatches still fail plain.
 - Warm builds and checks no longer spawn git per dependency or
   force-rewrite dependency checkouts on every run, and `cast check`
   is incremental with per-source stamps and depfiles. The

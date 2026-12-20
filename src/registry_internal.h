@@ -76,11 +76,10 @@ void cast_registry_lock_mismatch(String *out_error, const char *dep_name, const 
 void cast_registry_lock_mismatch_fmt(String *out_error, const char *dep_name, const char *fmt, ...)
     __attribute__((format(CAST_PRINTF_ARCHETYPE, 3, 4)));
 String cast_registry_package_display(const char *version, const char *tag, const char *rev);
-PinnedPackage *cast_registry_finish_pinned(CastCollect *collect, const Manifest *declaring, const Dependency *dep,
+PinnedPackage *cast_registry_finish_pinned(const Manifest *declaring, const Dependency *dep,
                                            const char *source, const char *version, const char *git_url,
                                            const char *tag, const char *rev, const char *bare_path,
-                                           const Recipe *index_recipe, bool lock_used,
-                                           const CastLockEntry *lock_entry, const char *report_from,
+                                           const Recipe *index_recipe, const char *report_from,
                                            String *out_error);
 PinnedPackage *cast_registry_resolve_registry(CastCollect *collect, const Manifest *declaring, const Dependency *dep,
                                               const CastLockEntry *lock_entry, bool selected, String *out_error);

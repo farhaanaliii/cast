@@ -219,8 +219,8 @@ PinnedPackage *cast_registry_resolve_registry(CastCollect *collect, const Manife
             cast_registry_lock_mismatch_fmt(out_error, dep->name.data, "lock pins rev %s, but tag `%s` now resolves to rev %s",
                                             lock_entry->rev.data, tag.data, resolved.data);
         } else {
-            pkg = cast_registry_finish_pinned(collect, declaring, dep, source.data, chosen.data, git_url.data, tag.data, resolved.data,
-                                              bare_path.data, &index_recipe, lock_used, lock_entry, report_from.data, out_error);
+            pkg = cast_registry_finish_pinned(declaring, dep, source.data, chosen.data, git_url.data, tag.data, resolved.data,
+                                              bare_path.data, &index_recipe, report_from.data, out_error);
         }
         string_free(&resolved);
         string_free(&fetch_error);
@@ -370,8 +370,8 @@ PinnedPackage *cast_registry_resolve_git(CastCollect *collect, const Dependency 
         cast_registry_lock_mismatch_fmt(out_error, dep->name.data, "lock pins rev %s, but `%s` now resolves to rev %s", expected_rev.data,
                                         target_tag.len > 0 ? target_tag.data : dep->rev.data, resolved.data);
     } else {
-        pkg = cast_registry_finish_pinned(collect, NULL, dep, "git", "", dep->git.data, target_tag.data, resolved.data,
-                                          bare_path.data, NULL, lock_used, lock_entry, report_from.data, out_error);
+        pkg = cast_registry_finish_pinned(NULL, dep, "git", "", dep->git.data, target_tag.data, resolved.data,
+                                          bare_path.data, NULL, report_from.data, out_error);
     }
     string_free(&resolved);
     string_free(&fetch_error);

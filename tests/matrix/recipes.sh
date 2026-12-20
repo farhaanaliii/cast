@@ -43,11 +43,14 @@ putf "$work/primapp/src/main.c" '#include <stdio.h>\n#include "prim.h"\nint main
 addf "$work/primapp/Cast.toml" '\n[registries]\nprim = "%s"\n\n[dependencies.primlib]\nversion = "1.0.0"\nregistry = "prim"\n' "$(winpath "$work/index-prim")"
 check_out_home "platform appends, generated file, and recipe depends build and run" "prim=$prim_expected" primapp run
 check_greps "lockfile pins transitive recipe dependency" "$work/primapp/Cast.lock" 'name = "baselib"' 'name = "primlib"'
-# Recipe-hash-only change: update must accept and rewrite the lock
-sed_file "$work/primapp/Cast.lock" 's/recipe_hash = "[0-9a-f]*"/recipe_hash = "0000000000000000"/'
-check_home "update accepts recipe-hash-only change" primapp update baselib
-check_greps "update rewrites recipe hash in lock" "$work/primapp/Cast.lock" --not 'recipe_hash = "0000000000000000"'
-check_out_home "run after recipe hash update" "prim=$prim_expected" primapp run
+# Recipe-hash-only change at the same pin: build syncs the lock
+# like Cargo, no cast update needed. Both entries are zeroed, so
+# both count in the Locking line.
+sed_file "$work/primapp/Cast.lock" 's/recipe_hash = "[0-9a-f]*"/recipe_hash = "0000000000000000"/g'
+check_cmd_greps "build auto-syncs recipe hash changes" "Locking 2 packages" "prim=$prim_expected" -- cast_home_in primapp run
+check_greps "auto-sync rewrites recipe hashes in lock" "$work/primapp/Cast.lock" --not 'recipe_hash = "0000000000000000"'
+cast_home_in primapp build >"$log" 2>&1 && ! grep -q "Locking" "$log"
+verdict "warm build after recipe hash sync shows no Locking" $?
 # A transitive entry missing from the lock is pinned again on
 # build, without moving the existing primlib pin.
 awk 'BEGIN { RS = ""; ORS = "\n\n" } !/name = "baselib"/' "$work/primapp/Cast.lock" > "$work/primapp.lock.tmp"

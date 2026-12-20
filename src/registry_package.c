@@ -185,10 +185,9 @@ String cast_registry_package_display(const char *version, const char *tag, const
     return string_create(short_rev);
 }
 
-PinnedPackage *cast_registry_finish_pinned(CastCollect *collect, const Manifest *declaring, const Dependency *dep, const char *source, const char *version,
+PinnedPackage *cast_registry_finish_pinned(const Manifest *declaring, const Dependency *dep, const char *source, const char *version,
                                            const char *git_url, const char *tag, const char *rev, const char *bare_path,
-                                           const Recipe *index_recipe, bool lock_used, const CastLockEntry *lock_entry,
-                                           const char *report_from, String *out_error) {
+                                           const Recipe *index_recipe, const char *report_from, String *out_error) {
     String checkout_dir = string_create(NULL);
     String display = cast_registry_package_display(version, tag, rev);
     bool checkout_ok = cast_ensure_checkout(dep->name.data, display.data, bare_path, rev, &checkout_dir, out_error);
@@ -268,13 +267,10 @@ PinnedPackage *cast_registry_finish_pinned(CastCollect *collect, const Manifest 
         string_free(&checkout_dir);
         return NULL;
     }
-    if (collect->mode == REGISTRY_BUILD && lock_used && lock_entry && !string_equals(&recipe_hash, lock_entry->recipe_hash.data)) {
-        cast_registry_lock_mismatch_fmt(out_error, dep->name.data, "recipe hash %s in the lock, %s from the current recipe", lock_entry->recipe_hash.data, recipe_hash.data);
-        manifest_free(&manifest);
-        string_free(&recipe_hash);
-        string_free(&checkout_dir);
-        return NULL;
-    }
+    /* A recipe-hash-only change is not a mismatch: source, version,
+     * tag, and rev were verified against the lock during resolution,
+     * so the current recipe wins and registry_collect syncs the lock
+     * hash, the way Cargo syncs Cargo.lock on build. */
 
     PinnedPackage *pkg = malloc(sizeof(PinnedPackage));
     pkg->name = string_create(dep->name.data);
