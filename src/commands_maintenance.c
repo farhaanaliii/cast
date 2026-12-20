@@ -109,10 +109,7 @@ static bool clean_cache(void) {
 
 cleanup:
     if (locked) fs_lock_release(&lock);
-    string_free(&err);
-    string_free(&lock_path);
-    string_free(&cache_dir);
-    string_free(&home);
+    string_free_many(&err, &lock_path, &cache_dir, &home, NULL);
     return ok;
 }
 

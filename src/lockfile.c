@@ -8,13 +8,7 @@
 #include <stdint.h>
 
 void cast_lock_entry_free(CastLockEntry *entry) {
-    string_free(&entry->name);
-    string_free(&entry->source);
-    string_free(&entry->version);
-    string_free(&entry->git);
-    string_free(&entry->tag);
-    string_free(&entry->rev);
-    string_free(&entry->recipe_hash);
+    string_free_many(&entry->name, &entry->source, &entry->version, &entry->git, &entry->tag, &entry->rev, &entry->recipe_hash, NULL);
     free(entry);
 }
 

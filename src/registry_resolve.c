@@ -109,10 +109,7 @@ PinnedPackage *cast_registry_resolve_registry(CastCollect *collect, const Manife
         if (!lock_version_ok) {
             cast_registry_lock_mismatch_fmt(out_error, dep->name.data, "lock has %s %s, manifest asks for version %s from registry `%s`",
                                             lock_entry->source.data, lock_entry->version.data, dep->version.data, dep->registry.data);
-            string_free(&chosen);
-            string_free(&report_from);
-            string_free(&source);
-            string_free(&index_path);
+            string_free_many(&chosen, &report_from, &source, &index_path, NULL);
             cast_index_free(&index);
             return NULL;
         }
@@ -152,10 +149,7 @@ PinnedPackage *cast_registry_resolve_registry(CastCollect *collect, const Manife
             string_append_fmt(out_error, "dependency `%s` version %s is not in registry `%s` index at `%s`",
                               dep->name.data, chosen.data, dep->registry.data, index_path.data);
         }
-        string_free(&chosen);
-        string_free(&report_from);
-        string_free(&source);
-        string_free(&index_path);
+        string_free_many(&chosen, &report_from, &source, &index_path, NULL);
         cast_index_free(&index);
         return NULL;
     }
@@ -164,10 +158,7 @@ PinnedPackage *cast_registry_resolve_registry(CastCollect *collect, const Manife
                                         lock_entry->git.data, lock_entry->tag.len > 0 ? lock_entry->tag.data : "none", lock_entry->rev.data,
                                         index.git.data, entry->tag.len > 0 ? entry->tag.data : "none",
                                         entry->rev.len > 0 ? entry->rev.data : "none");
-        string_free(&chosen);
-        string_free(&report_from);
-        string_free(&source);
-        string_free(&index_path);
+        string_free_many(&chosen, &report_from, &source, &index_path, NULL);
         cast_index_free(&index);
         return NULL;
     }
@@ -220,12 +211,7 @@ PinnedPackage *cast_registry_resolve_registry(CastCollect *collect, const Manife
     }
     string_free(&bare_path);
     recipe_free(&index_recipe);
-    string_free(&git_url);
-    string_free(&tag);
-    string_free(&rev);
-    string_free(&chosen);
-    string_free(&report_from);
-    string_free(&source);
+    string_free_many(&git_url, &tag, &rev, &chosen, &report_from, &source, NULL);
     return pkg;
 }
 
@@ -243,10 +229,7 @@ static bool tag_lock_ok(const Dependency *dep, const CastLockEntry *lock_entry) 
               string_equals(&lock_prefix, dep_prefix.data) &&
               cast_version_compare(lock_version.data, dep_version.data) >= 0 &&
               cast_version_compare(lock_version.data, dep_version.data) != 2;
-    string_free(&lock_prefix);
-    string_free(&lock_version);
-    string_free(&dep_prefix);
-    string_free(&dep_version);
+    string_free_many(&lock_prefix, &lock_version, &dep_prefix, &dep_version, NULL);
     return ok;
 }
 
@@ -362,10 +345,6 @@ PinnedPackage *cast_registry_resolve_git(CastCollect *collect, const Dependency 
     string_free(&resolved);
     string_free(&fetch_error);
 done:
-    string_free(&bare_path);
-    string_free(&target_tag);
-    string_free(&target_spec);
-    string_free(&expected_rev);
-    string_free(&report_from);
+    string_free_many(&bare_path, &target_tag, &target_spec, &expected_rev, &report_from, NULL);
     return pkg;
 }

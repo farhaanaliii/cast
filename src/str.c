@@ -49,6 +49,13 @@ void string_free(String *str) {
     str->cap = 0;
 }
 
+void string_free_many(String *first, ...) {
+    va_list args;
+    va_start(args, first);
+    for (String *str = first; str; str = va_arg(args, String *)) string_free(str);
+    va_end(args);
+}
+
 void string_assign(String *str, const char *other) {
     if (!other) {
         string_clear(str);

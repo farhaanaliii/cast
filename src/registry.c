@@ -14,16 +14,7 @@ static int compare_packages(const void *a, const void *b) {
 }
 
 static void pinned_free(PinnedPackage *pkg) {
-    string_free(&pkg->name);
-    string_free(&pkg->source);
-    string_free(&pkg->version);
-    string_free(&pkg->git);
-    string_free(&pkg->tag);
-    string_free(&pkg->rev);
-    string_free(&pkg->recipe_hash);
-    string_free(&pkg->checkout_dir);
-    string_free(&pkg->identity);
-    string_free(&pkg->report_from);
+    string_free_many(&pkg->name, &pkg->source, &pkg->version, &pkg->git, &pkg->tag, &pkg->rev, &pkg->recipe_hash, &pkg->checkout_dir, &pkg->identity, &pkg->report_from, NULL);
     manifest_free(&pkg->manifest);
     free(pkg);
 }

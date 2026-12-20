@@ -56,10 +56,7 @@ bool cmd_self_update(bool check_only) {
     String err = string_create(NULL);
     if (!fs_mkdir_p_error(tmp.data, &err)) {
         print_error("could not create update directory %s", err.data);
-        string_free(&err);
-        string_free(&tmp);
-        string_free(&exe_dir);
-        string_free(&exe);
+        string_free_many(&err, &tmp, &exe_dir, &exe, NULL);
         return false;
     }
     string_free(&err);
@@ -129,10 +126,7 @@ bool cmd_self_update(bool check_only) {
     if (!cast_self_download(asset_url.data, archive_path.data, &err) ||
         !cast_self_download(sums_url.data, sums_path.data, &err)) {
         print_error_string(&err);
-        string_free(&asset_url);
-        string_free(&sums_url);
-        string_free(&archive_path);
-        string_free(&sums_path);
+        string_free_many(&asset_url, &sums_url, &archive_path, &sums_path, NULL);
         goto done;
     }
     string_free(&asset_url);
@@ -142,18 +136,12 @@ bool cmd_self_update(bool check_only) {
     String actual = string_create(NULL);
     if (!cast_self_expected_checksum(sums_path.data, asset, &expected)) {
         print_error("`%s` not found in SHA256SUMS.txt", asset);
-        string_free(&expected);
-        string_free(&actual);
-        string_free(&archive_path);
-        string_free(&sums_path);
+        string_free_many(&expected, &actual, &archive_path, &sums_path, NULL);
         goto done;
     }
     if (!cast_sha256_file_hex(archive_path.data, &actual) || !string_equals(&actual, expected.data)) {
         print_error("checksum mismatch for `%s`, not installing", asset);
-        string_free(&expected);
-        string_free(&actual);
-        string_free(&archive_path);
-        string_free(&sums_path);
+        string_free_many(&expected, &actual, &archive_path, &sums_path, NULL);
         goto done;
     }
     string_free(&expected);

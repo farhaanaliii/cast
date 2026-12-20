@@ -136,17 +136,11 @@ static bool create_project_files(const char *dir_path, const char *name, bool is
     string_free(&hdr_content);
     string_free(&src_content);
     if (!ok) {
-        string_free(&name_safe);
-        string_free(&name_upper);
-        string_free(&src_dir);
-        string_free(&inc_dir);
+        string_free_many(&name_safe, &name_upper, &src_dir, &inc_dir, NULL);
         return false;
     }
 
-    string_free(&name_safe);
-    string_free(&name_upper);
-    string_free(&src_dir);
-    string_free(&inc_dir);
+    string_free_many(&name_safe, &name_upper, &src_dir, &inc_dir, NULL);
     return true;
 }
 

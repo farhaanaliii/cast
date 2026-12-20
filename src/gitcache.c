@@ -75,11 +75,7 @@ bool cast_cache_path(const char *kind, const char *name, const char *url, String
     String hash = cast_hash_hex(url);
     String leaf = string_create_fmt("%s-%s", name, hash.data);
     string_replace(out_path, fs_path_join(kind_dir.data, leaf.data));
-    string_free(&home);
-    string_free(&cache);
-    string_free(&kind_dir);
-    string_free(&hash);
-    string_free(&leaf);
+    string_free_many(&home, &cache, &kind_dir, &hash, &leaf, NULL);
     return true;
 }
 

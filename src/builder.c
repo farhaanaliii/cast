@@ -354,11 +354,7 @@ done:
     string_free(&bin_path);
     string_array_free(&objects);
     string_array_free(&sources);
-    string_free(&target_dir);
-    string_free(&out_dir);
-    string_free(&deps_dir);
-    string_free(&fingerprint);
-    string_free(&fingerprint_path);
+    string_free_many(&target_dir, &out_dir, &deps_dir, &fingerprint, &fingerprint_path, NULL);
     return ok;
 }
 

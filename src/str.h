@@ -13,6 +13,8 @@ typedef struct {
 
 String string_create(const char *initial);
 void string_free(String *str);
+/* Free every argument up to a NULL terminator. */
+void string_free_many(String *first, ...);
 /* Replace the contents with other (NULL clears). Alias-safe when
  * other points inside str. */
 void string_assign(String *str, const char *other);
