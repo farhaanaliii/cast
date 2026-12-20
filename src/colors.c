@@ -35,7 +35,8 @@ static void enable_virtual_terminal(FILE *stream) {
 bool colors_use_color_for(FILE *stream) {
     static int cached_stdout = -1;
     static int cached_stderr = -1;
-    int *cached = stream == stdout ? &cached_stdout : stream == stderr ? &cached_stderr : NULL;
+    int *cached = stream == stdout ? &cached_stdout : stream == stderr ? &cached_stderr
+                                                                       : NULL;
     if (cached && *cached >= 0) return *cached != 0;
     bool ok = colors_env_allows(getenv("NO_COLOR"), getenv("TERM")) && stream_is_tty(stream);
 #ifdef _WIN32

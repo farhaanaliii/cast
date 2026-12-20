@@ -27,8 +27,9 @@ The test suite is black-box shell and uses no network. Run both scripts against
 your built binary before opening a pull request:
 
 ```bash
+uv run scripts/format.py
 python3 scripts/check-build-flags.py
-pipx run --spec clang-format==18.1.8 clang-format --dry-run --Werror src/*.c src/*.h tests/unit.c tests/fuzz.c
+python3 scripts/format.py --check
 CAST_WERROR=1 bash tests/run-unit.sh
 bash tests/smoke.sh ./build/cast
 bash tests/matrix.sh ./build/cast
@@ -46,8 +47,8 @@ needs a check that fails without the fix.
 
 - C17, four-space indentation, braces on the same line. The pinned
   `clang-format` 18.1.8 with the repo `.clang-format` is the style authority
-  for `src/` and the C tests; CI checks it. Format files you touch with that
-  version, not a different one.
+  for `src/` and the C tests; CI checks it. Run `uv run scripts/format.py`
+  before committing; it formats the whole tree with the pinned version.
 - Self-documenting code, comments only where the logic is not obvious.
 - Strict contracts: invalid input fails plainly with a useful error. No silent
   defaults, no fallback chains, no swallowing errors into empty values.

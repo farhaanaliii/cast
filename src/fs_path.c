@@ -150,7 +150,10 @@ bool fs_which(const char *binary_name, String *out_path) {
     /* Process-lifetime cache: compiler, git, pkg-config, tar, and
      * curl lookups repeat per dependency, and each uncached lookup
      * stats every PATH entry. PATH does not change mid-run. */
-    static struct { String name; String path; } cache[16];
+    static struct {
+        String name;
+        String path;
+    } cache[16];
     static size_t cache_len = 0;
     for (size_t i = 0; i < cache_len; i++) {
         if (string_equals(&cache[i].name, binary_name)) {

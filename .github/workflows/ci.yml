@@ -62,7 +62,7 @@ jobs:
           install: mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja git
       - name: Format check
         if: matrix.os == 'ubuntu-latest'
-        run: pipx run --spec clang-format==18.1.8 clang-format --dry-run --Werror src/*.c src/*.h tests/unit.c tests/fuzz.c
+        run: python3 scripts/format.py --check
       - name: Build flag parity
         if: matrix.os == 'ubuntu-latest'
         run: python3 scripts/check-build-flags.py
