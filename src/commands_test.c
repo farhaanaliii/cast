@@ -7,12 +7,26 @@
 #include "fs.h"
 #include "colors.h"
 #include "process.h"
+#include "depfile.h"
+#include "sha256.h"
 #include "array.h"
 #include "str.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+
+/* Content hash, not mtime: Windows timestamp granularity can hide a
+ * same-size edit made right after the previous compile. */
+static void append_content_hash(String *stamp, const char *path) {
+    String hex = string_create(NULL);
+    if (cast_sha256_file_hex(path, &hex)) {
+        string_append_fmt(stamp, "\n%s:%s", path, hex.data);
+    } else {
+        string_append_fmt(stamp, "\n%s:unreadable", path);
+    }
+    string_free(&hex);
+}
 
 bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
     String cwd;
@@ -81,6 +95,9 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
         String obj;
         String depfile;
         String args_stamp;
+        String stamp_text;
+        const char *src;
+        bool had_depfile;
         bool compiled;
         bool needs_compile;
     } TestTarget;
@@ -113,20 +130,29 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
         Array args = compiler_compile_args(&compiler, &manifest, cwd.data, test_src, targets[i].obj.data, targets[i].depfile.data, release, &resolved.include_dirs, &resolved.compile_flags);
         /* Args stamp catches flag and dependency changes depfile
          * mtimes cannot see; depfile catches source/header edits. */
-        String args_text = string_create(compiler.path.data);
-        for (size_t j = 0; j < args.len; j++) string_append_fmt(&args_text, "\n%s", string_array_get(&args, j));
+        targets[i].src = test_src;
+        targets[i].had_depfile = fs_exists(targets[i].depfile.data);
+        targets[i].stamp_text = string_create(compiler.path.data);
+        for (size_t j = 0; j < args.len; j++) string_append_fmt(&targets[i].stamp_text, "\n%s", string_array_get(&args, j));
+        append_content_hash(&targets[i].stamp_text, test_src);
+        Array deps = string_array_create();
+        if (cast_depfile_parse_file(targets[i].depfile.data, &deps)) {
+            for (size_t j = 0; j < deps.len; j++) {
+                const char *dep = string_array_get(&deps, j);
+                if (strcmp(dep, test_src) != 0) append_content_hash(&targets[i].stamp_text, dep);
+            }
+        }
+        string_array_free(&deps);
         String stored_args = string_create(NULL);
-        bool args_same = fs_read_file(targets[i].args_stamp.data, &stored_args) && string_equals(&stored_args, args_text.data);
+        bool stamp_same = fs_read_file(targets[i].args_stamp.data, &stored_args) && string_equals(&stored_args, targets[i].stamp_text.data);
         string_free(&stored_args);
-        targets[i].needs_compile = !args_same || cast_builder_recompile_needed(test_src, targets[i].obj.data, targets[i].depfile.data, false);
+        targets[i].needs_compile = !stamp_same || cast_builder_recompile_needed(test_src, targets[i].obj.data, targets[i].depfile.data, false);
         if (targets[i].needs_compile) {
             print_status("Compiling", COLOR_BOLD_GREEN, "test `%s`", targets[i].name.data);
             if (verbose) process_print_command(compiler.path.data, &args);
             job_targets[compile_job_count] = i;
             compile_jobs[compile_job_count++] = process_job_create(compiler.path.data, &args);
-            fs_write_file(targets[i].args_stamp.data, args_text.data);
         }
-        string_free(&args_text);
         string_array_free(&args);
     }
 
@@ -141,6 +167,17 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
             failed++;
         } else {
             targets[i].compiled = true;
+            if (!targets[i].had_depfile) {
+                Array deps = string_array_create();
+                if (cast_depfile_parse_file(targets[i].depfile.data, &deps)) {
+                    for (size_t k = 0; k < deps.len; k++) {
+                        const char *dep = string_array_get(&deps, k);
+                        if (strcmp(dep, targets[i].src) != 0) append_content_hash(&targets[i].stamp_text, dep);
+                    }
+                }
+                string_array_free(&deps);
+            }
+            fs_write_file(targets[i].args_stamp.data, targets[i].stamp_text.data);
         }
         process_job_free(&compile_jobs[j]);
     }
@@ -169,17 +206,17 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
         if (link_fresh) {
             string_array_free(&link_objects);
         } else {
-        ProcessResult link_res = compiler_link_executable(&compiler, &manifest, &link_objects, targets[i].bin.data, release, verbose, &resolved.link_artifacts, &resolved.link_args);
-        string_array_free(&link_objects);
+            ProcessResult link_res = compiler_link_executable(&compiler, &manifest, &link_objects, targets[i].bin.data, release, verbose, &resolved.link_artifacts, &resolved.link_args);
+            string_array_free(&link_objects);
 
-        if (link_res.exit_code != 0) {
-            process_print_captured(&link_res.stderr_buf);
-            print_error("failed to link test `%s`", targets[i].name.data);
+            if (link_res.exit_code != 0) {
+                process_print_captured(&link_res.stderr_buf);
+                print_error("failed to link test `%s`", targets[i].name.data);
+                process_result_free(&link_res);
+                failed++;
+                continue;
+            }
             process_result_free(&link_res);
-            failed++;
-            continue;
-        }
-        process_result_free(&link_res);
         }
 
         String rel_bin = fs_path_relative_to_cwd(targets[i].bin.data);
@@ -201,6 +238,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
         string_free(&targets[i].obj);
         string_free(&targets[i].depfile);
         string_free(&targets[i].args_stamp);
+        string_free(&targets[i].stamp_text);
     }
     free(targets);
 
