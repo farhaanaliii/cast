@@ -34,9 +34,10 @@ recipes, and no build scripts - in a single binary.
   compile in parallel by default.
 
 > [!NOTE]
-> Cast is currently beta (`0.1.0-beta.1`), not stable yet. A public package
-> index is coming soon; until then you can declare your own registry index
-> repository, as described under [Registries](#registries).
+> Cast is currently beta (`0.1.0-beta.1`), not stable yet. The public
+> package index is built in as the default `cast` registry; private
+> registries can be declared by name, as described under
+> [Registries](#registries).
 
 ## Contents
 
@@ -73,8 +74,25 @@ cast info                    # project and toolchain summary
 cast info --json             # the same, machine-readable
 ```
 
-Add a dependency by editing `Cast.toml` - for example a path dependency, or a
-git dependency with a recipe for an upstream tree:
+Add a registry dependency with `cast add`, or edit `Cast.toml` directly -
+for example a path dependency, or a git dependency with a recipe for an
+upstream tree:
+
+```bash
+cast search json       # find packages in the public index
+cast add cjson         # newest version, written to Cast.toml and Cast.lock
+cast add cjson@1.7.19  # exact version
+cast tree              # show the resolved dependency tree
+cast remove cjson      # remove it from Cast.toml and Cast.lock
+```
+
+The shorthand form is a version only, resolved through the default
+registry with nothing else to configure:
+
+```toml
+[dependencies]
+cjson = "1.7.19"
+```
 
 ```toml
 [dependencies]
@@ -189,6 +207,10 @@ its commit the same way.
 | `cast test` | Discover, build, and run tests under `tests/` | `-r`, `-j <N>`, `--offline`, `-v` |
 | `cast check` | Syntax-check without linking | `-r`, `-j <N>`, `--offline`, `-v` |
 | `cast update [name]` | Move git and registry dependencies in `Cast.lock` | `--offline`, `-v` |
+| `cast add <name[@version]>` | Add a registry dependency to `Cast.toml` and `Cast.lock` | `--registry <name>`, `--offline`, `-v` |
+| `cast remove <name>` | Remove a dependency from `Cast.toml` and `Cast.lock` | `-v` |
+| `cast tree` | Display the resolved dependency tree | `--offline`, `-v` |
+| `cast search <query>` | Search the registry index for packages | `--registry <name>`, `--offline`, `-v` |
 | `cast clean` | Remove the target build directory | `--cache` global cache only, `--all` both, `-v` |
 | `cast self update` | Update cast itself from GitHub releases | `--check` report only, `-v` |
 | `cast fmt` | Format sources with `clang-format` | `--check` verifies without changing files |
@@ -298,7 +320,7 @@ flags = ["-O3", "-DNDEBUG", "-fstack-protector-strong"]
 
 | Section | Shape | Meaning |
 | --- | --- | --- |
-| `[dependencies]` | `name = "../path"` | Path dependency on another Cast project. |
+| `[dependencies]` | `name = "1.7.19"` or `name = "../path"` | Registry dependency at an exact version from the default registry, or a path dependency on another Cast project. A value that looks like a version (digits and dots) is a registry version; anything else is a path. |
 | `[dependencies.<name>]` | table | Git or registry dependency, with an optional recipe. See [Dependencies](#dependencies). |
 | `[registries]` | `name = "https://..."` | Named registry index repositories. See [Registries](#registries). |
 | `[platforms.windows]` / `[platforms.linux]` / `[platforms.macos]` | table | Append-only per-OS build settings. See [Platform sections](#platform-sections). |
@@ -350,7 +372,7 @@ pkg_config = []
 | --- | --- | --- |
 | `git` | string | Repository URL. Credential-bearing URLs are rejected. |
 | `tag` / `rev` | string | Exactly one: a tag, or a pinned commit hash. |
-| `version` / `registry` | string | Registry form instead of `git`: exact version from a named registry. |
+| `version` / `registry` | string | Registry form instead of `git`: exact version, from the named registry or the default `cast` registry when `registry` is omitted. |
 | `lang`, `edition`, `target_type` | string | Required together whenever any recipe field is present. A partial recipe fails plain instead of defaulting. |
 | `sources`, `exclude` | array of strings | Source selection inside the checkout, same rules as [Source selection](#source-selection). Paths cannot escape the checkout. |
 | `include_dirs` | array of strings | Include directories. When omitted, the checkout root is exposed. |
@@ -369,10 +391,28 @@ Recipe priority when building a dependency:
 
 ### Registries
 
-A registry is a git repository holding an index, declared by name. There is no
-hardcoded default registry, and a public index is coming soon; until then,
-declare your own index repository. A registry dependency asks for an exact
-version - there are no version ranges and no solver:
+A registry is a git repository holding an index. The public index at
+`https://github.com/farhaanaliii/cast-index` is built in as the default
+registry, named `cast`, so a version-only dependency needs no registry
+configuration at all, like crates.io for Cargo:
+
+```toml
+[dependencies]
+cjson = "1.7.19"
+```
+
+`cast add cjson` writes that shorthand for you at the newest index
+version, `cast add cjson@1.7.19` pins an exact version, `cast search`
+finds packages, `cast tree` shows the resolved graph, and
+`cast remove cjson` deletes the dependency and its lock entry. Add and
+remove preserve the rest of `Cast.toml` exactly, comments included, and
+a failed add or remove leaves the manifest unchanged.
+
+Private registries are declared by name and selected per dependency.
+Declaring a registry named `cast` overrides the builtin index URL,
+which is how a private mirror of the public index is used. A registry
+dependency asks for an exact version - there are no version ranges and
+no solver:
 
 ```toml
 [registries]
@@ -685,8 +725,9 @@ example a static-library marker macro. Cast passes them to every consumer.
   connected by a path dependency.
 - **Test discovery is fixed** - tests are discovered recursively under `tests/`
   with no directory configuration or exclusion yet.
-- **No public index yet** - registries work today with an index repository you
-  declare; the public index is coming soon.
+- **Young public index** - the default `cast` registry is new and its
+  recipe set is still growing; per-recipe build proof across platforms
+  is not complete yet.
 - **No version solver** - exact versions, tags, and pinned revs only.
   Conflicts fail plain instead of being resolved.
 - **No build scripts and no probing** - projects that need a parser generator

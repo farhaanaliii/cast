@@ -72,6 +72,35 @@ check_greps "lockfile pins registry dependency" "$work/regapp/Cast.lock" 'source
 check_cmd_greps "update moves registry dependency with fetch progress" "Updating reglib 2.0.0 -> 2.1.0" "Updating \`local\` index" "Downloading packages ..." "Downloaded reglib v2.1.0" --not "Fetching" -- cast_home_in regapp update reglib
 check_out_home "run after registry update" "bar=8" regapp run
 
+# Default cast registry, shorthand, add/remove/tree/search. The
+# declared cast registry overrides the builtin URL with the local
+# index fixture, the same override a private mirror would use.
+new_app addapp --c
+main_printing addapp bar.h bar bar_value
+addf "$work/addapp/Cast.toml" '\n# keep this comment\n[registries]\ncast = "%s"\n' "$(winpath "$work/index-src")"
+check_cmd_greps "search finds package in default registry" 'reglib = "2.1.0"' -- cast_home_in addapp search reg
+check_cmd_greps "add newest writes shorthand and lock" "Adding reglib v2.1.0 to dependencies" -- cast_home_in addapp add reglib
+check_greps "add preserves manifest text and shorthand" "$work/addapp/Cast.toml" '# keep this comment' '^reglib = "2.1.0"$'
+check_greps "add lock pins default registry" "$work/addapp/Cast.lock" 'source = "registry+cast"' 'version = "2.1.0"'
+check_out_home "run after add newest" "bar=8" addapp run
+check_cmd_greps "tree shows resolved dependency" 'addapp v0.1.0' 'reglib v2.1.0' -- cast_home_in addapp tree
+check_cmd_greps "add exact version downgrades lock" "Adding reglib v2.0.0 to dependencies" "Updating reglib 2.1.0 -> 2.0.0" -- cast_home_in addapp add reglib@2.0.0
+check_out_home "run after add exact" "bar=7" addapp run
+check_fails_greps "add missing package fails plain" "not in the registry index" -- cast_home_in addapp add nope
+check_greps "failed add leaves manifest unchanged" "$work/addapp/Cast.toml" '^reglib = "2.0.0"$' --not 'nope'
+check_cmd_greps "remove deletes dependency and lock" "Removing reglib v2.0.0 from dependencies" -- cast_home_in addapp remove reglib
+check_greps "remove leaves no dependency" "$work/addapp/Cast.toml" '# keep this comment' --not 'reglib'
+[ ! -f "$work/addapp/Cast.lock" ]
+verdict "remove deletes stale lockfile" $?
+check_fails_greps "remove missing dependency fails plain" "is not in Cast.toml" -- cast_home_in addapp remove reglib
+
+# Section form with version only also means the default registry.
+new_app shorthandapp --c
+main_printing shorthandapp bar.h bar bar_value
+addf "$work/shorthandapp/Cast.toml" '\n[registries]\ncast = "%s"\n\n[dependencies.reglib]\nversion = "2.0.0"\n' "$(winpath "$work/index-src")"
+check_out_home "version without registry uses default" "bar=7" shorthandapp run
+check_greps "version-only lock source is default registry" "$work/shorthandapp/Cast.lock" 'source = "registry+cast"'
+
 # Old index mirror field is rejected strict, no dual-key fallback
 mkdir -p "$work/index-old/index"
 putf "$work/index-old/index/reglib.toml" 'name = "reglib"\nupstream = "%s"\nmirror = "%s"\n\n[[versions]]\nversion = "2.0.0"\ntag = "v2.0.0"\nrev = "%s"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["bar.c"]\ninclude_dirs = ["."]\n' "$(winpath "$work/reglib-src")" "$(winpath "$work/reglib.git")" "$reglib_rev1"

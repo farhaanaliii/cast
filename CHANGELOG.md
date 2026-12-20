@@ -9,6 +9,22 @@ and Cast follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- The public package index is built in as the default `cast`
+  registry, like crates.io for Cargo. A version-only dependency
+  (`cjson = "1.7.19"` under `[dependencies]`, or a
+  `[dependencies.cjson]` section with `version` and no `registry`)
+  resolves through it with no registry configuration. Declaring a
+  registry named `cast` in `[registries]` overrides the builtin
+  index URL; other named registries work as before.
+- `cast add <name[@version]>`, `cast remove <name>`, `cast tree`,
+  and `cast search <query>`: Cargo-style dependency commands. Add
+  resolves the newest or exact index version, writes the shorthand
+  to `Cast.toml` preserving the rest of the file, and pins the exact
+  version in `Cast.lock` without moving other dependencies. Remove
+  deletes the dependency and prunes the lock. Tree prints the
+  resolved graph. Search lists matching packages with their newest
+  version. `--registry <name>` selects a named registry for add and
+  search, `--offline` uses only the cache.
 - `compile_commands.json` is generated at the project root on every
   build, run, test, and check, with the exact compiler arguments
   for each project source, dependency include directories and
