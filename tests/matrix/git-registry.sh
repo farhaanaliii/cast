@@ -15,7 +15,7 @@ gitlib_rev2="$(git -C "$work/gitlib.git" rev-parse 'v1.1.0^{commit}')"
 new_app gitapp --c
 main_printing gitapp libfoo.h foo foo_value
 git_recipe_dep gitapp gitlib "$(winpath "$work/gitlib.git")" 'tag = "v1.0.0"' foo.c 'defines = ["FOO_BONUS=2"]\n'
-check_cmd_greps "git dependency recipe builds and runs with fetch progress" "foo=42" "Downloading packages ..." "Downloaded gitlib v1.0.0" "Locking 1 packages" "^   Compiling gitlib v" --not "Compiling gitlib v.*checkouts" "Fetching" -- cast_home_in gitapp run
+check_cmd_greps "git dependency recipe builds and runs with fetch progress" "foo=42" "Downloading packages ..." "Downloaded gitlib v1.0.0" "Locking 1 package" "^   Compiling gitlib v" --not "Compiling gitlib v.*checkouts" "Fetching" -- cast_home_in gitapp run
 check_greps "lockfile pins git dependency rev" "$work/gitapp/Cast.lock" "rev = \"$gitlib_rev1\"" 'source = "git"'
 cast_home_in gitapp build --offline >"$log" 2>&1 && ! grep -qE "Fetching|Updating|Downloading|Downloaded|Locking" "$log"
 verdict "offline cache build shows no fetch progress" $?
@@ -65,7 +65,7 @@ git_fixture_commit "$work/index-src" "index"
 new_app regapp --c
 main_printing regapp bar.h bar bar_value
 addf "$work/regapp/Cast.toml" '\n[registries]\nlocal = "%s"\n\n[dependencies.reglib]\nversion = "2.0.0"\nregistry = "local"\n' "$(winpath "$work/index-src")"
-check_cmd_greps "registry dependency builds and runs with fetch progress" "bar=7" "Updating \`local\` index" "Downloading packages ..." "Downloaded reglib v2.0.0" "Locking 1 packages" "^   Compiling reglib v2.0.0$" --not "Fetching" -- cast_home_in regapp run
+check_cmd_greps "registry dependency builds and runs with fetch progress" "bar=7" "Updating \`local\` index" "Downloading packages ..." "Downloaded reglib v2.0.0" "Locking 1 package" "^   Compiling reglib v2.0.0$" --not "Fetching" -- cast_home_in regapp run
 cast_home_in regapp build >"$log" 2>&1 && ! grep -qE "Fetching|Updating|Downloading|Downloaded|Locking" "$log"
 verdict "warm registry build shows no fetch progress" $?
 check_greps "lockfile pins registry dependency" "$work/regapp/Cast.lock" 'source = "registry+local"' 'version = "2.0.0"'
@@ -137,6 +137,34 @@ cp "$work/revonlyapp/Cast.lock" "$work/revonlyapp.lock.bak"
 sed -i.bak "s/rev = \"$revlib_rev2\"/rev = \"$revlib_rev1\"/" "$work/revonlyapp/Cast.lock" && rm -f "$work/revonlyapp/Cast.lock.bak"
 check_fails_greps "tampered rev-only lockfile rejected" "does not match Cast.lock" -- cast_home_in revonlyapp build
 cp "$work/revonlyapp.lock.bak" "$work/revonlyapp/Cast.lock"
+
+# Manual manifest edits sync the lock on build, Cargo style: new
+# git and registry dependencies are pinned, existing pins do not
+# move, and removed dependencies are pruned.
+new_app lockapp --c
+main_printing lockapp bar.h bar bar_value
+lockapp_manifest() {
+    putf "$work/lockapp/Cast.toml" '[package]\nname = "lockapp"\nversion = "0.1.0"\nlang = "c"\nedition = "c17"\ntarget_type = "bin"\n\n[registries]\nlocal = "%s"\nrevonly = "%s"\n\n[dependencies.reglib]\nversion = "2.0.0"\nregistry = "local"\n%b' \
+        "$(winpath "$work/index-src")" "$(winpath "$work/index-revonly")" "$1"
+}
+lockapp_manifest ''
+check_out_home "lock sync fixture first run" "bar=7" lockapp run
+putf "$work/lockapp/src/main.c" '#include <stdio.h>\n#include "bar.h"\n#include "libfoo.h"\n#include "rev.h"\nint main(void) { printf("sum=%%d\\n", bar_value() + foo_value() + rev_value()); return 0; }\n'
+lockapp_manifest '\n[dependencies.gitlib]\ngit = "'$(winpath "$work/gitlib.git")'"\ntag = "v1.1.0"\nlang = "c"\nedition = "c99"\ntarget_type = "staticlib"\nsources = ["foo.c"]\ninclude_dirs = ["."]\ndefines = ["FOO_BONUS=2"]\n\n[dependencies.revlib]\nversion = "0.1.0-beta.1"\nregistry = "revonly"\n'
+check_cmd_greps "check auto-locks missing lock entries" "Locking 2 packages" "Updating \`revonly\` index" -- cast_home_in lockapp check
+check_greps "auto-lock pins new entries and keeps existing pin" "$work/lockapp/Cast.lock" \
+    'name = "reglib"' 'version = "2.0.0"' "rev = \"$reglib_rev1\"" \
+    'name = "gitlib"' "rev = \"$gitlib_rev2\"" \
+    'name = "revlib"' "rev = \"$revlib_rev1\""
+check_out_home "run after auto-lock" "sum=61" lockapp run
+cast_home_in lockapp build >"$log" 2>&1 && ! grep -qE "Fetching|Updating|Downloading|Downloaded|Locking" "$log"
+verdict "warm build after auto-lock shows no lock progress" $?
+main_printing lockapp bar.h bar bar_value
+lockapp_manifest ''
+check_home "build prunes removed lock entries" lockapp build
+check_greps "pruned lock keeps only current dependency" "$work/lockapp/Cast.lock" \
+    'name = "reglib"' 'version = "2.0.0"' --not 'name = "gitlib"' 'name = "revlib"'
+check_out_home "run after lock prune" "bar=7" lockapp run
 
 # Native Cast.toml package through a rev-only entry, no recipe
 natlib_rev="$(git -C "$work/natlib.git" rev-parse 'HEAD')"

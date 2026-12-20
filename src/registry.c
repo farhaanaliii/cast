@@ -78,10 +78,10 @@ static int seen_check(CastCollect *collect, const char *name, const char *identi
 
 static PinnedPackage *resolve_pinned(CastCollect *collect, const Manifest *declaring, const Dependency *dep, String *out_error) {
     const CastLockEntry *lock_entry = cast_lock_find(&collect->lock_entries, dep->name.data);
-    if (collect->mode == REGISTRY_BUILD && collect->lock_exists && !lock_entry) {
-        cast_registry_lock_mismatch(out_error, dep->name.data, "the lock has no entry for it");
-        return NULL;
-    }
+    /* A manifest dependency with no lock entry is new, not a
+     * mismatch: resolve and pin it below, leaving every existing
+     * pinned entry verified and untouched, the way Cargo syncs
+     * Cargo.lock on build after a manual manifest edit. */
     bool selected = (collect->mode == REGISTRY_UPDATE || collect->mode == REGISTRY_ADD) &&
                     (!collect->update_name || strcmp(collect->update_name, dep->name.data) == 0);
     if (dep->kind == DEP_REGISTRY) {
@@ -187,6 +187,19 @@ static bool collect_manifest(const Manifest *manifest, const char *dir, CastColl
     return true;
 }
 
+static void print_locking(size_t count) {
+    print_status("Locking", COLOR_BOLD_CYAN, "%zu package%s to highest compatible versions",
+                 count, count == 1 ? "" : "s");
+}
+
+static bool remove_lockfile(const char *root_dir, String *out_error) {
+    String path = fs_path_join(root_dir, "Cast.lock");
+    bool ok = remove(path.data) == 0;
+    if (!ok) string_append_fmt(out_error, "could not remove stale lockfile `%s`", path.data);
+    string_free(&path);
+    return ok;
+}
+
 static bool registry_collect_locked(const Manifest *root, const char *root_dir, bool offline, RegistryMode mode,
                                     const char *update_name, RegistryResolution *out_resolution,
                                     Array *out_changes, String *out_error) {
@@ -221,19 +234,30 @@ static bool registry_collect_locked(const Manifest *root, const char *root_dir, 
         string_append_fmt(out_error, "dependency `%s` not found in the dependency graph", update_name);
         ok = false;
     }
-    if (ok && mode == REGISTRY_BUILD && collect.lock_exists) {
-        for (size_t i = 0; ok && i < collect.lock_entries.len; i++) {
+    if (ok && mode == REGISTRY_BUILD) {
+        /* Sync the lock to the manifest like Cargo: pin packages
+         * the lock has no entry for, drop entries no longer in
+         * the graph, and leave every existing pinned entry exactly
+         * as verified during resolution. A lock that already
+         * matches is not rewritten. */
+        size_t added = 0;
+        size_t stale = 0;
+        for (size_t i = 0; i < out_resolution->packages.len; i++) {
+            const PinnedPackage *pkg = (const PinnedPackage *)array_get(&out_resolution->packages, i);
+            if (!cast_lock_find(&collect.lock_entries, pkg->name.data)) added++;
+        }
+        for (size_t i = 0; i < collect.lock_entries.len; i++) {
             const CastLockEntry *entry = (const CastLockEntry *)array_get(&collect.lock_entries, i);
-            if (!registry_find(out_resolution, entry->name.data)) {
-                cast_registry_lock_mismatch_fmt(out_error, entry->name.data, "the lock also pins `%s`, which is no longer a dependency", entry->name.data);
-                ok = false;
+            if (!registry_find(out_resolution, entry->name.data)) stale++;
+        }
+        if (added > 0 || stale > 0) {
+            if (added > 0) print_locking(added);
+            if (out_resolution->packages.len > 0) {
+                ok = cast_lock_write(root_dir, &out_resolution->packages, out_error);
+            } else if (collect.lock_exists) {
+                ok = remove_lockfile(root_dir, out_error);
             }
         }
-    }
-    if (ok && mode == REGISTRY_BUILD && !collect.lock_exists && out_resolution->packages.len > 0) {
-        print_status("Locking", COLOR_BOLD_CYAN, "%zu packages to highest compatible versions",
-                     out_resolution->packages.len);
-        ok = cast_lock_write(root_dir, &out_resolution->packages, out_error);
     }
     if (ok && mode != REGISTRY_BUILD) {
         if (out_resolution->packages.len > 1) {
@@ -273,12 +297,7 @@ static bool registry_collect_locked(const Manifest *root, const char *root_dir, 
         if (out_resolution->packages.len > 0) {
             ok = cast_lock_write(root_dir, &out_resolution->packages, out_error);
         } else if (collect.lock_exists) {
-            String path = fs_path_join(root_dir, "Cast.lock");
-            if (remove(path.data) != 0) {
-                string_append_fmt(out_error, "could not remove stale lockfile `%s`", path.data);
-                ok = false;
-            }
-            string_free(&path);
+            ok = remove_lockfile(root_dir, out_error);
         }
     }
 

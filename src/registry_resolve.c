@@ -43,7 +43,12 @@ PinnedPackage *cast_registry_resolve_registry(CastCollect *collect, const Manife
     index_path = ensured_path;
 
     bool fetched = false;
-    if (selected && collect->mode == REGISTRY_UPDATE && !collect->offline) {
+    /* A dependency the lock has no entry for is being locked for
+     * the first time: refresh the index like Cargo does when the
+     * lock needs a new package, so the pin and recipe are current.
+     * Existing pinned entries never trigger this. */
+    bool lock_missing = collect->mode == REGISTRY_BUILD && collect->lock_exists && !lock_entry;
+    if (((selected && collect->mode == REGISTRY_UPDATE) || (lock_missing && index_existed)) && !collect->offline) {
         if (!cast_fetch_index(dep->name.data, registry->name.data, index_path.data, registry->url.data, out_error)) {
             string_free(&source);
             string_free(&index_path);
@@ -172,8 +177,9 @@ PinnedPackage *cast_registry_resolve_registry(CastCollect *collect, const Manife
      * rev: resolve below fetches only on a local miss. Fetching
      * every upstream repo made update network bound per
      * dependency, Cargo fetches the index only. Tag-only entries
-     * pin no rev, so update must fetch to see a moved tag. */
-    if (bare_ok && selected && !collect->offline && rev.len == 0) {
+     * pin no rev, so update and first-time locking must fetch to
+     * see the tag as it stands now. */
+    if (bare_ok && (selected || lock_missing) && !collect->offline && rev.len == 0) {
         bare_ok = cast_fetch_bare(dep->name.data, bare_path.data, git_url.data, out_error);
     }
     if (bare_ok) {
@@ -252,7 +258,18 @@ PinnedPackage *cast_registry_resolve_git(CastCollect *collect, const Dependency 
     String report_from = string_create(NULL);
     PinnedPackage *pkg = NULL;
     bool lock_used = false;
+    bool lock_missing = collect->mode == REGISTRY_BUILD && collect->lock_exists && !lock_entry;
+    String bare_probe = string_create(NULL);
+    String probe_error = string_create(NULL);
+    bool bare_existed = cast_cache_path("git", dep->name.data, dep->git.data, &bare_probe, &probe_error) && fs_exists(bare_probe.data);
+    string_free(&bare_probe);
+    string_free(&probe_error);
     if (!cast_ensure_bare(dep->name.data, dep->git.data, collect->offline, &bare_path, out_error)) goto done;
+    /* First-time locking of a tag dependency fetches, so the pin
+     * is the tag as it stands now, not a stale cached tag. */
+    if (lock_missing && bare_existed && dep->tag.len > 0 && !collect->offline) {
+        if (!cast_fetch_bare(dep->name.data, bare_path.data, dep->git.data, out_error)) goto done;
+    }
 
     if (dep->rev.len > 0) {
         string_append_str(&target_spec, dep->rev.data);

@@ -48,6 +48,13 @@ sed_file "$work/primapp/Cast.lock" 's/recipe_hash = "[0-9a-f]*"/recipe_hash = "0
 check_home "update accepts recipe-hash-only change" primapp update baselib
 check_greps "update rewrites recipe hash in lock" "$work/primapp/Cast.lock" --not 'recipe_hash = "0000000000000000"'
 check_out_home "run after recipe hash update" "prim=$prim_expected" primapp run
+# A transitive entry missing from the lock is pinned again on
+# build, without moving the existing primlib pin.
+awk 'BEGIN { RS = ""; ORS = "\n\n" } !/name = "baselib"/' "$work/primapp/Cast.lock" > "$work/primapp.lock.tmp"
+mv "$work/primapp.lock.tmp" "$work/primapp/Cast.lock"
+check_cmd_greps "build auto-locks missing transitive entry" "Locking 1 package" "Updating \`prim\` index" "prim=$prim_expected" -- cast_home_in primapp run
+check_greps "auto-locked transitive entry keeps parent pin" "$work/primapp/Cast.lock" \
+    'name = "baselib"' "rev = \"$baselib_rev\"" 'name = "primlib"' 'version = "1.0.0"' "rev = \"$primlib_rev1\""
 
 # Recipe dependency cycle and conflict fail plain
 new_app cycleapp --c

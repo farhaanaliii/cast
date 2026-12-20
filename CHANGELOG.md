@@ -9,6 +9,12 @@ and Cast follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Adding a dependency to `Cast.toml` by hand no longer fails the
+  next build with a missing lock entry. Build, run, test, and
+  check resolve and pin new git and registry dependencies, print
+  `Updating` and `Locking` status lines, prune entries for
+  removed dependencies, and leave existing pins untouched.
+  Mismatched or tampered existing pins still fail plain.
 - Warm builds and checks no longer spawn git per dependency or
   force-rewrite dependency checkouts on every run, and `cast check`
   is incremental with per-source stamps and depfiles. The

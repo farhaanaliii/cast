@@ -472,10 +472,14 @@ tokens never land in manifests, lockfiles, index entries, or logs.
 you. A first build with git or registry dependencies writes it; path-only
 projects get no lockfile. It pins the exact rev and a hash of the canonical
 recipe fields for every dependency, plus the tag when the entry has one; a
-rev-only entry locks with no tag line. A build with a lock present verifies both;
-any mismatch, moved tag, or edited recipe fails plain and tells you to run
-`cast update`. The same dependency name resolving to two different sources or
-revs in one graph fails plain, naming both. No silent pick.
+rev-only entry locks with no tag line. Adding a dependency to `Cast.toml` by
+hand needs no extra step: the next build, run, test, or check resolves and
+pins it, printing `Updating` and `Locking` status lines, and removing one
+prunes its entry. Existing pins never move during that sync. A build verifies
+the rev and recipe hash of every existing pin; any mismatch, moved tag, or
+edited recipe fails plain and tells you to run `cast update`. The same
+dependency name resolving to two different sources or revs in one graph fails
+plain, naming both. No silent pick.
 
 ```bash
 cast update            # update every dependency the manifest allows to move
