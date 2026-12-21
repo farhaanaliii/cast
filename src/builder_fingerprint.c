@@ -98,7 +98,11 @@ bool cast_builder_compute_fingerprint(const Builder *b, const Array *sources, St
  * per process so the warm scan stats each path once; this scan
  * runs before Compiling prints, so it is the silent delay. */
 static bool cached_mtime(const char *path, int64_t *out_mtime) {
-    static struct { String path; int64_t mtime; bool ok; } cache[1024];
+    static struct {
+        String path;
+        int64_t mtime;
+        bool ok;
+    } cache[1024];
     static size_t cache_len = 0;
     for (size_t i = 0; i < cache_len; i++) {
         if (string_equals(&cache[i].path, path)) {

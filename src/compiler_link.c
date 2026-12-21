@@ -122,18 +122,34 @@ ProcessResult compiler_link_executable(const Compiler *compiler, const Manifest 
  * [platforms.windows] libs, in its native manifest or recipe, and
  * it propagates to the consumer link. Hint only, never auto-link. */
 void compiler_print_link_hint(const String *linker_stderr) {
-    static const struct { const char *symbol; const char *lib; } known[] = {
-        { "GetFileVersionInfo", "version" }, { "VerQueryValue", "version" }, { "VerLanguageName", "version" },
-        { "WSAStartup", "ws2_32" }, { "WSACleanup", "ws2_32" },
-        { "InternetOpen", "wininet" }, { "WinHttpOpen", "winhttp" },
-        { "BCrypt", "bcrypt" }, { "Cert", "crypt32" },
-        { "CoInitialize", "ole32" }, { "SysAllocString", "oleaut32" },
-        { "UuidCreate", "rpcrt4" }, { "InitCommonControls", "comctl32" },
-        { "GetOpenFileName", "comdlg32" }, { "GetSaveFileName", "comdlg32" },
-        { "CreateCompatibleDC", "gdi32" }, { "timeGetTime", "winmm" }, { "PlaySound", "winmm" },
-        { "GetAdaptersAddresses", "iphlpapi" }, { "SetupDi", "setupapi" },
-        { "Dwm", "dwmapi" }, { "GetDpiForMonitor", "shcore" },
-        { "PathFileExists", "shlwapi" }, { "GetModuleFileNameEx", "psapi" },
+    static const struct {
+        const char *symbol;
+        const char *lib;
+    } known[] = {
+        { "GetFileVersionInfo", "version" },
+        { "VerQueryValue", "version" },
+        { "VerLanguageName", "version" },
+        { "WSAStartup", "ws2_32" },
+        { "WSACleanup", "ws2_32" },
+        { "InternetOpen", "wininet" },
+        { "WinHttpOpen", "winhttp" },
+        { "BCrypt", "bcrypt" },
+        { "Cert", "crypt32" },
+        { "CoInitialize", "ole32" },
+        { "SysAllocString", "oleaut32" },
+        { "UuidCreate", "rpcrt4" },
+        { "InitCommonControls", "comctl32" },
+        { "GetOpenFileName", "comdlg32" },
+        { "GetSaveFileName", "comdlg32" },
+        { "CreateCompatibleDC", "gdi32" },
+        { "timeGetTime", "winmm" },
+        { "PlaySound", "winmm" },
+        { "GetAdaptersAddresses", "iphlpapi" },
+        { "SetupDi", "setupapi" },
+        { "Dwm", "dwmapi" },
+        { "GetDpiForMonitor", "shcore" },
+        { "PathFileExists", "shlwapi" },
+        { "GetModuleFileNameEx", "psapi" },
         { "MiniDumpWriteDump", "dbghelp" },
     };
     if (!strstr(linker_stderr->data, "undefined reference") && !strstr(linker_stderr->data, "undefined symbol")) return;

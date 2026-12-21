@@ -497,7 +497,7 @@ bool fs_lock_acquire(const char *lock_path, FsLock *out_lock, String *out_error)
         print_status("Blocking", COLOR_BOLD_CYAN, "waiting for file lock on %s", lock_path);
         ZeroMemory(&overlapped, sizeof(overlapped));
         if (!LockFileEx(handle, LOCKFILE_EXCLUSIVE_LOCK, 0, MAXDWORD, MAXDWORD, &overlapped)) {
-        string_append_fmt(out_error, "could not lock `%s`", lock_path);
+            string_append_fmt(out_error, "could not lock `%s`", lock_path);
             CloseHandle(handle);
             string_free(&out_lock->path);
             return false;
@@ -514,8 +514,8 @@ bool fs_lock_acquire(const char *lock_path, FsLock *out_lock, String *out_error)
     if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
         if (errno == EWOULDBLOCK) print_status("Blocking", COLOR_BOLD_CYAN, "waiting for file lock on %s", lock_path);
         while (flock(fd, LOCK_EX) != 0) {
-        if (errno != EINTR) {
-            string_append_fmt(out_error, "could not lock `%s`", lock_path);
+            if (errno != EINTR) {
+                string_append_fmt(out_error, "could not lock `%s`", lock_path);
                 close(fd);
                 string_free(&out_lock->path);
                 return false;
