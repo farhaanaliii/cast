@@ -104,16 +104,38 @@ bool cast_builder_compute_fingerprint(const Builder *b, const Array *sources, St
     return true;
 }
 
+/* Shared headers appear in hundreds of depfiles. Cache mtimes
+ * per process so the warm scan stats each path once; this scan
+ * runs before Compiling prints, so it is the silent delay. */
+static bool cached_mtime(const char *path, int64_t *out_mtime) {
+    static struct { String path; int64_t mtime; bool ok; } cache[1024];
+    static size_t cache_len = 0;
+    for (size_t i = 0; i < cache_len; i++) {
+        if (string_equals(&cache[i].path, path)) {
+            *out_mtime = cache[i].mtime;
+            return cache[i].ok;
+        }
+    }
+    bool ok = fs_get_mtime_ns(path, out_mtime);
+    if (cache_len < 1024) {
+        cache[cache_len].path = string_create(path);
+        cache[cache_len].mtime = *out_mtime;
+        cache[cache_len].ok = ok;
+        cache_len++;
+    }
+    return ok;
+}
+
 bool cast_builder_recompile_needed(const char *src, const char *obj, const char *depfile, bool force) {
     if (force) return true;
     if (!fs_exists(obj)) return true;
     if (!fs_exists(depfile)) return true;
 
     int64_t obj_mtime = 0;
-    if (!fs_get_mtime_ns(obj, &obj_mtime)) return true;
+    if (!cached_mtime(obj, &obj_mtime)) return true;
 
     int64_t src_mtime = 0;
-    if (!fs_get_mtime_ns(src, &src_mtime)) return true;
+    if (!cached_mtime(src, &src_mtime)) return true;
     if (src_mtime > obj_mtime) return true;
 
     Array deps = string_array_create();
@@ -126,7 +148,7 @@ bool cast_builder_recompile_needed(const char *src, const char *obj, const char 
     for (size_t i = 0; i < deps.len; i++) {
         const char *dep = (const char *)array_get(&deps, i);
         int64_t dep_mtime = 0;
-        if (!fs_get_mtime_ns(dep, &dep_mtime) || dep_mtime > obj_mtime) {
+        if (!cached_mtime(dep, &dep_mtime) || dep_mtime > obj_mtime) {
             needed = true;
             break;
         }

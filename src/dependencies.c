@@ -260,9 +260,14 @@ static bool resolve_one_dependency(const Dependency *dependency, const char *pro
             return false;
         }
         String manifest_path = fs_path_join(canonical_dir.data, "Cast.toml");
+        /* No pinned identity in the fingerprint: a same-version
+         * rev change must not force a full root recheck when
+         * include dirs and flags are unchanged. Header edits are
+         * caught by depfile mtimes, artifact changes by relink
+         * mtime, recipe changes by the manifest fields below. */
         bool ok = resolve_dependency_tree(dependency->name.data, canonical_dir.data, &pinned->manifest, false,
                                           fs_exists(manifest_path.data) ? manifest_path.data : NULL,
-                                          pinned->identity.data, false, resolver, out, out_error);
+                                          NULL, false, resolver, out, out_error);
         string_free(&manifest_path);
         string_free(&canonical_dir);
         return ok;
