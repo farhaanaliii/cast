@@ -37,7 +37,10 @@ putf "$work/chello/src/broken.c" 'int broken( {\n'
 check_fails_in "check fails on broken code" chello check
 rm "$work/chello/src/broken.c"
 check_in "check passes again after broken removed" chello check
-check_in "warm check is incremental no-op" chello check -v
+check_cmd_greps "warm check is incremental no-op" "check prepare" "0/" -- cast_in chello check -v
+sed_file "$work/chello/Cast.toml" 's/version = "0.1.0"/version = "0.1.1"/'
+check_cmd_greps "version-only edit keeps warm check no-op" "0/" -- cast_in chello check -v
+sed_file "$work/chello/Cast.toml" 's/version = "0.1.1"/version = "0.1.0"/'
 
 # compile_commands.json: generated at the root on check/build with
 # exact compiler arguments, gitignored in scaffolds.

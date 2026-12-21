@@ -28,6 +28,8 @@ bool fs_read_file(const char *path, String *out_content);
  * either the old file or the new file, never a torn one. Used for
  * Cast.lock, the build fingerprint, generated files, and manifests. */
 bool fs_write_file(const char *path, const char *content);
+/* Plain create/touch for check stamps: no temp, fsync, or rename. */
+bool fs_touch_file(const char *path);
 bool fs_remove_file(const char *path);
 bool fs_copy_file(const char *src, const char *dst);
 

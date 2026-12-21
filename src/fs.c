@@ -1,5 +1,6 @@
 #include "fs.h"
 #include "fs_internal.h"
+#include "colors.h"
 #include "str.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -467,6 +468,12 @@ bool fs_write_file(const char *path, const char *content) {
     return true;
 }
 
+bool fs_touch_file(const char *path) {
+    FILE *f = fopen(path, "ab");
+    if (!f) return false;
+    return fclose(f) == 0;
+}
+
 bool fs_lock_acquire(const char *lock_path, FsLock *out_lock, String *out_error) {
     out_lock->fd = -1;
     out_lock->handle = NULL;
@@ -486,11 +493,15 @@ bool fs_lock_acquire(const char *lock_path, FsLock *out_lock, String *out_error)
     }
     OVERLAPPED overlapped;
     ZeroMemory(&overlapped, sizeof(overlapped));
-    if (!LockFileEx(handle, LOCKFILE_EXCLUSIVE_LOCK, 0, MAXDWORD, MAXDWORD, &overlapped)) {
+    if (!LockFileEx(handle, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, MAXDWORD, MAXDWORD, &overlapped)) {
+        print_status("Blocking", COLOR_BOLD_CYAN, "waiting for file lock on %s", lock_path);
+        ZeroMemory(&overlapped, sizeof(overlapped));
+        if (!LockFileEx(handle, LOCKFILE_EXCLUSIVE_LOCK, 0, MAXDWORD, MAXDWORD, &overlapped)) {
         string_append_fmt(out_error, "could not lock `%s`", lock_path);
-        CloseHandle(handle);
-        string_free(&out_lock->path);
-        return false;
+            CloseHandle(handle);
+            string_free(&out_lock->path);
+            return false;
+        }
     }
     out_lock->handle = handle;
 #else
@@ -500,12 +511,15 @@ bool fs_lock_acquire(const char *lock_path, FsLock *out_lock, String *out_error)
         string_free(&out_lock->path);
         return false;
     }
-    while (flock(fd, LOCK_EX) != 0) {
+    if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+        if (errno == EWOULDBLOCK) print_status("Blocking", COLOR_BOLD_CYAN, "waiting for file lock on %s", lock_path);
+        while (flock(fd, LOCK_EX) != 0) {
         if (errno != EINTR) {
             string_append_fmt(out_error, "could not lock `%s`", lock_path);
-            close(fd);
-            string_free(&out_lock->path);
-            return false;
+                close(fd);
+                string_free(&out_lock->path);
+                return false;
+            }
         }
     }
     out_lock->fd = fd;

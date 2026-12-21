@@ -118,22 +118,25 @@ ProcessResult compiler_link_executable(const Compiler *compiler, const Manifest 
 }
 
 /* Known Windows API symbols and the import library that provides
- * them. The app manifest declares system libraries in
- * [platforms.windows] libs; a dependency that needs one declares
- * it in its recipe or native manifest and it propagates here. */
+ * them. The package that calls the API declares the library in
+ * [platforms.windows] libs, in its native manifest or recipe, and
+ * it propagates to the consumer link. Hint only, never auto-link. */
 void compiler_print_link_hint(const String *linker_stderr) {
     static const struct { const char *symbol; const char *lib; } known[] = {
-        { "GetFileVersionInfo", "version" }, { "VerQueryValue", "version" },
-        { "WSAStartup", "ws2_32" }, { "WSASocket", "ws2_32" },
+        { "GetFileVersionInfo", "version" }, { "VerQueryValue", "version" }, { "VerLanguageName", "version" },
+        { "WSAStartup", "ws2_32" }, { "WSACleanup", "ws2_32" },
         { "InternetOpen", "wininet" }, { "WinHttpOpen", "winhttp" },
-        { "CryptAcquireContext", "advapi32" }, { "BCryptOpenAlgorithmProvider", "bcrypt" },
-        { "CertOpenStore", "crypt32" }, { "ShellExecute", "shell32" },
-        { "CoInitialize", "ole32" }, { "UuidCreate", "rpcrt4" },
-        { "InitCommonControls", "comctl32" }, { "CreateWindow", "user32" },
-        { "CreateCompatibleDC", "gdi32" }, { "timeGetTime", "winmm" },
-        { "GetAdaptersAddresses", "iphlpapi" }, { "SetupDiGetClassDevs", "setupapi" },
+        { "BCrypt", "bcrypt" }, { "Cert", "crypt32" },
+        { "CoInitialize", "ole32" }, { "SysAllocString", "oleaut32" },
+        { "UuidCreate", "rpcrt4" }, { "InitCommonControls", "comctl32" },
+        { "GetOpenFileName", "comdlg32" }, { "GetSaveFileName", "comdlg32" },
+        { "CreateCompatibleDC", "gdi32" }, { "timeGetTime", "winmm" }, { "PlaySound", "winmm" },
+        { "GetAdaptersAddresses", "iphlpapi" }, { "SetupDi", "setupapi" },
+        { "Dwm", "dwmapi" }, { "GetDpiForMonitor", "shcore" },
+        { "PathFileExists", "shlwapi" }, { "GetModuleFileNameEx", "psapi" },
+        { "MiniDumpWriteDump", "dbghelp" },
     };
-    if (!strstr(linker_stderr->data, "undefined reference")) return;
+    if (!strstr(linker_stderr->data, "undefined reference") && !strstr(linker_stderr->data, "undefined symbol")) return;
     String libs = string_create(NULL);
     for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); i++) {
         if (!strstr(linker_stderr->data, known[i].symbol)) continue;
@@ -145,7 +148,7 @@ void compiler_print_link_hint(const String *linker_stderr) {
         string_free(&needle);
     }
     if (libs.len > 0) {
-        print_help_hint("undefined Windows API symbols: add libs = [%s] under [platforms.windows] in Cast.toml", libs.data);
+        print_help_hint("undefined Windows API symbols: the package using them should declare libs = [%s] under [platforms.windows]", libs.data);
     }
     string_free(&libs);
 }

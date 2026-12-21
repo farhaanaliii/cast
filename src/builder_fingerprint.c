@@ -23,26 +23,16 @@ static uint64_t fingerprint_hash_array(uint64_t hash, const Array *arr) {
 }
 
 bool cast_builder_compute_fingerprint(const Builder *b, const Array *sources, String *out_fingerprint, String *out_error) {
-    String manifest_path = fs_path_join(b->project_dir, "Cast.toml");
-    String manifest_content = string_create(NULL);
-    if (fs_exists(manifest_path.data) && !fs_read_file(manifest_path.data, &manifest_content)) {
-        string_append_fmt(out_error, "could not read manifest `%s` for build fingerprint", manifest_path.data);
-        string_free(&manifest_path);
-        string_free(&manifest_content);
-        return false;
-    }
-    /* A recipe dependency checkout has no Cast.toml. Its recipe
-     * fields are hashed below through flags, sources, exclude,
-     * include dirs, libs, and pkg_config. */
-    string_free(&manifest_path);
-
+    /* Manifest content and the source list are not hashed: every
+     * compile-relevant field is hashed below, a new source has no
+     * object or stamp yet, and a version-only edit recompiles
+     * nothing. Hashing them forced full rechecks on any edit. */
+    (void)out_error;
     const Manifest *m = b->manifest;
     const ProfileConfig *profile = b->release ? &m->profile_release : &m->profile_debug;
 
     uint64_t hash = 1469598103934665603ULL;
-    hash = fingerprint_hash(hash, "cast-fingerprint-v1");
-    hash = fingerprint_hash(hash, manifest_content.data);
-    string_free(&manifest_content);
+    hash = fingerprint_hash(hash, "cast-fingerprint-v2");
     hash = fingerprint_hash(hash, b->compiler.path.data);
     hash = fingerprint_hash_array(hash, &b->compiler.prefix_args);
 
@@ -76,7 +66,7 @@ bool cast_builder_compute_fingerprint(const Builder *b, const Array *sources, St
     hash = fingerprint_hash_array(hash, &m->build.public_defines);
     hash = fingerprint_hash(hash, m->build.subsystem.data);
     hash = fingerprint_hash_array(hash, &m->build.resources);
-    hash = fingerprint_hash_array(hash, sources);
+    (void)sources;
 
     String profile_text = string_create_fmt("%d/%d", profile->opt_level, profile->debug_info ? 1 : 0);
     hash = fingerprint_hash(hash, profile_text.data);

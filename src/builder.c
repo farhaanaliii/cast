@@ -147,7 +147,6 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
     String compile_commands_path = fs_path_join(b->project_dir, "compile_commands.json");
     bool skip_compile_commands = fingerprint_matches && fs_exists(compile_commands_path.data);
     string_free(&compile_commands_path);
-    if (!skip_compile_commands && !cast_builder_write_compile_commands(b, &sources, out_error)) goto done;
     bool force_recompile = !fingerprint_matches;
     /* Fingerprint mismatch means compile work is certain: print
      * Compiling before the per-source depfile scan, which is the
@@ -188,8 +187,19 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
         string_free(&depfile_path);
     }
 
+    if (b->verbose) print_note("timings: %s prepare %.3fs, %zu/%zu sources stale", b->manifest->package.name.data, cast_monotonic_seconds() - start_time, task_count, sources.len);
+    if (!skip_compile_commands && !cast_builder_write_compile_commands(b, &sources, out_error)) {
+        for (size_t i = 0; i < task_count; i++) {
+            string_free(&tasks[i].src);
+            string_free(&tasks[i].obj);
+            string_free(&tasks[i].depfile);
+        }
+        free(tasks);
+        goto done;
+    }
     if (task_count > 0) {
         print_compiling(b, &compiling_printed);
+        double jobs_start = cast_monotonic_seconds();
         ProcessJob *jobs = calloc(task_count, sizeof(ProcessJob));
         for (size_t i = 0; i < task_count; i++) {
             Array args = compiler_compile_args(&b->compiler, b->manifest, b->project_dir, tasks[i].src.data, tasks[i].obj.data, tasks[i].depfile.data, b->release, b->dependencies ? &b->dependencies->include_dirs : NULL, b->dependencies ? &b->dependencies->compile_flags : NULL);
@@ -199,6 +209,7 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
         }
 
         process_run_jobs(jobs, task_count, b->jobs);
+        if (b->verbose) print_note("timings: %s jobs %.3fs", b->manifest->package.name.data, cast_monotonic_seconds() - jobs_start);
 
         const char *first_failed_src = NULL;
         const char *first_missing_depfile = NULL;
@@ -419,14 +430,6 @@ bool builder_check(const Builder *b, String *out_error) {
     String compile_commands_path = fs_path_join(b->project_dir, "compile_commands.json");
     bool skip_compile_commands = !force && fs_exists(compile_commands_path.data);
     string_free(&compile_commands_path);
-    if (!skip_compile_commands && !cast_builder_write_compile_commands(b, &sources, out_error)) {
-        string_free(&fingerprint);
-        string_free(&fingerprint_path);
-        string_free(&check_dir);
-        string_array_free(&sources);
-        return false;
-    }
-
     typedef struct {
         const char *src;
         String stamp;
@@ -453,6 +456,20 @@ bool builder_check(const Builder *b, String *out_error) {
         }
     }
 
+    if (b->verbose) print_note("timings: %s check prepare %.3fs, %zu/%zu sources stale", b->manifest->package.name.data, cast_monotonic_seconds() - start_time, task_count, sources.len);
+    if (!skip_compile_commands && !cast_builder_write_compile_commands(b, &sources, out_error)) {
+        for (size_t i = 0; i < task_count; i++) {
+            string_free(&tasks[i].stamp);
+            string_free(&tasks[i].depfile);
+        }
+        free(tasks);
+        string_free(&fingerprint);
+        string_free(&fingerprint_path);
+        string_free(&check_dir);
+        string_array_free(&sources);
+        return false;
+    }
+    double jobs_start = cast_monotonic_seconds();
     ProcessJob *jobs = calloc(task_count > 0 ? task_count : 1, sizeof(ProcessJob));
     for (size_t i = 0; i < task_count; i++) {
         Array args = compiler_check_args(&b->compiler, b->manifest, b->project_dir, tasks[i].src, tasks[i].depfile.data, b->release, b->dependencies ? &b->dependencies->include_dirs : NULL, b->dependencies ? &b->dependencies->compile_flags : NULL);
@@ -462,6 +479,7 @@ bool builder_check(const Builder *b, String *out_error) {
     }
 
     process_run_jobs(jobs, task_count, b->jobs);
+    if (b->verbose) print_note("timings: %s check jobs %.3fs", b->manifest->package.name.data, cast_monotonic_seconds() - jobs_start);
 
     const char *first_failed_src = NULL;
     for (size_t i = 0; i < task_count; i++) {
@@ -471,7 +489,7 @@ bool builder_check(const Builder *b, String *out_error) {
             fs_remove_file(tasks[i].stamp.data);
             fs_remove_file(tasks[i].depfile.data);
         } else {
-            fs_write_file(tasks[i].stamp.data, "");
+            fs_touch_file(tasks[i].stamp.data);
         }
         process_job_free(&jobs[i]);
         string_free(&tasks[i].stamp);
