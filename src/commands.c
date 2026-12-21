@@ -177,6 +177,7 @@ bool cmd_update(const char *name, bool offline) {
         print_status("Finished", COLOR_BOLD_GREEN, "all dependencies are up to date");
     } else {
         cast_cmd_print_registry_changes(&changes);
+        print_status("Finished", COLOR_BOLD_GREEN, "updated %zu package%s", changes.len, changes.len == 1 ? "" : "s");
     }
     string_array_free(&changes);
     registry_resolution_free(&resolution);

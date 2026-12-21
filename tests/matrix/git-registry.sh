@@ -144,8 +144,10 @@ check_out_home "run after rev-only update" "rev=12" revonlyapp run
 check_greps "lockfile follows rev-only update with no tag" "$work/revonlyapp/Cast.lock" "rev = \"$revlib_rev2\"" --not '^tag ='
 cp "$work/revonlyapp/Cast.lock" "$work/revonlyapp.lock.bak"
 sed -i.bak "s/rev = \"$revlib_rev2\"/rev = \"$revlib_rev1\"/" "$work/revonlyapp/Cast.lock" && rm -f "$work/revonlyapp/Cast.lock.bak"
-check_fails_greps "tampered rev-only lockfile rejected" "does not match Cast.lock" -- cast_home_in revonlyapp build
-cp "$work/revonlyapp.lock.bak" "$work/revonlyapp/Cast.lock"
+check_cmd_greps "same version index rev change auto-syncs lock" "Locking 1 package" -- cast_home_in revonlyapp build
+check_greps "auto-synced rev rewritten in lock" "$work/revonlyapp/Cast.lock" "rev = \"$revlib_rev2\""
+cast_home_in revonlyapp update >"$log" 2>&1 && grep -q "Finished all dependencies are up to date" "$log" && ! grep -qE "Updating .* -> |Downloading" "$log"
+verdict "update unchanged prints no same-version lines" $?
 
 # Manual manifest edits sync the lock on build, Cargo style: new
 # git and registry dependencies are pinned, existing pins do not
@@ -243,7 +245,8 @@ git -C "$work/taglib-src" tag -f v1.0.0
 git -C "$work/taglib-src" push -q --force "$work/taglib.git" HEAD refs/tags/v1.0.0
 registry_app tagmoveapp2 taglib "1.0.0" tagmove "$work/index-tagmove" "$tag_main"
 check "second app update refreshes moved tag cache" sh -c "cd '$work/tagmoveapp2' && CAST_HOME='$reg_home' '$cast_bin' run >/dev/null && CAST_HOME='$reg_home' '$cast_bin' update taglib"
-check_fails_greps "build rejects tag moved past lock" "does not match Cast.lock" "now resolves to rev" -- cast_home_in tagmoveapp build
+check_cmd_greps "build auto-syncs tag moved past lock" "Locking 1 package" -- cast_home_in tagmoveapp build
+check_out_home "run after moved tag auto-sync" "tag=33" tagmoveapp run
 
 # Strict entry failures, each with its plain error and no lockfile
 index_fixture "$work/index-disagree" reglib "$work/reglib-src" "$work/reglib.git" \

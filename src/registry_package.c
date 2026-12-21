@@ -267,10 +267,10 @@ PinnedPackage *cast_registry_finish_pinned(const Manifest *declaring, const Depe
         string_free(&checkout_dir);
         return NULL;
     }
-    /* A recipe-hash-only change is not a mismatch: source, version,
-     * tag, and rev were verified against the lock during resolution,
-     * so the current recipe wins and registry_collect syncs the lock
-     * hash, the way Cargo syncs Cargo.lock on build. */
+    /* A same-version rev or recipe-hash change is not a mismatch:
+     * source, version, and tag were verified during resolution, so
+     * the current index entry wins and registry_collect syncs the
+     * lock, the way Cargo syncs Cargo.lock on build. */
 
     PinnedPackage *pkg = malloc(sizeof(PinnedPackage));
     pkg->name = string_create(dep->name.data);

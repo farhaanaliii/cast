@@ -152,7 +152,13 @@ PinnedPackage *cast_registry_resolve_registry(CastCollect *collect, const Manife
         cast_index_free(&index);
         return NULL;
     }
-    if (lock_used && !selected && !lock_matches_entry(lock_entry, &index, entry)) {
+    /* Same source, version, and tag with a changed index rev is a
+     * lock sync, not a mismatch: the index is the source of truth
+     * for that version, the way a recipe-hash change already syncs.
+     * registry_collect rewrites the lock and prints Locking. A
+     * changed git URL or tag still fails plainly. */
+    if (lock_used && !selected &&
+        (!string_equals(&lock_entry->git, index.git.data) || !string_equals(&lock_entry->tag, entry->tag.data))) {
         cast_registry_lock_mismatch_fmt(out_error, dep->name.data, "lock pins %s tag %s rev %s, index pins %s tag %s rev %s",
                                         lock_entry->git.data, lock_entry->tag.len > 0 ? lock_entry->tag.data : "none", lock_entry->rev.data,
                                         index.git.data, entry->tag.len > 0 ? entry->tag.data : "none",
@@ -197,7 +203,11 @@ PinnedPackage *cast_registry_resolve_registry(CastCollect *collect, const Manife
          * so a moved tag is caught there. Checkout from the bare
          * cache at the pinned rev fails plainly if it is absent. */
         bool resolved_ok;
-        if (rev.len > 0 && lock_used && !selected) {
+        if (rev.len > 0 && (tag.len == 0 || (lock_entry && string_equals(&lock_entry->rev, rev.data)))) {
+            /* Unchanged rev or rev-only entry: no git resolve
+             * spawn per dependency on update. A changed tag+rev
+             * entry still resolves below so tag/rev disagreement
+             * fails plainly. Checkout fetches the one rev depth-1. */
             string_append_str(&resolved, rev.data);
             resolved_ok = true;
         } else {
@@ -215,9 +225,6 @@ PinnedPackage *cast_registry_resolve_registry(CastCollect *collect, const Manife
         } else if (rev.len > 0 && !string_equals(&resolved, rev.data)) {
             string_append_fmt(out_error, "dependency `%s`: tag `%s` in `%s` resolves to rev %s, but the index pins rev %s, run `cast update` after the index is fixed",
                               dep->name.data, tag.data, git_url.data, resolved.data, rev.data);
-        } else if (lock_used && !selected && !string_equals(&resolved, lock_entry->rev.data)) {
-            cast_registry_lock_mismatch_fmt(out_error, dep->name.data, "lock pins rev %s, but tag `%s` now resolves to rev %s",
-                                            lock_entry->rev.data, tag.data, resolved.data);
         } else {
             pkg = cast_registry_finish_pinned(declaring, dep, source.data, chosen.data, git_url.data, tag.data, resolved.data,
                                               bare_path.data, &index_recipe, report_from.data, collect->offline, out_error);

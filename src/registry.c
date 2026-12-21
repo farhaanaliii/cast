@@ -237,9 +237,9 @@ static bool registry_collect_locked(const Manifest *root, const char *root_dir, 
     if (ok && mode == REGISTRY_BUILD) {
         /* Sync the lock to the manifest like Cargo: pin packages
          * the lock has no entry for, drop entries no longer in
-         * the graph, and accept a recipe-hash-only change at the
-         * same source, version, tag, and rev verified during
-         * resolution. Existing pins never move. A lock that
+         * the graph, and accept a same-version index rev or
+         * recipe-hash change verified during resolution.
+         * Existing version pins never move. A lock that
          * already matches is not rewritten. */
         size_t added = 0;
         size_t changed = 0;
@@ -249,7 +249,9 @@ static bool registry_collect_locked(const Manifest *root, const char *root_dir, 
             const CastLockEntry *entry = cast_lock_find(&collect.lock_entries, pkg->name.data);
             if (!entry) {
                 added++;
-            } else if (!string_equals(&entry->recipe_hash, pkg->recipe_hash.data)) {
+            } else if (!string_equals(&entry->source, pkg->source.data) || !string_equals(&entry->git, pkg->git.data) ||
+                       !string_equals(&entry->version, pkg->version.data) || !string_equals(&entry->tag, pkg->tag.data) ||
+                       !string_equals(&entry->rev, pkg->rev.data) || !string_equals(&entry->recipe_hash, pkg->recipe_hash.data)) {
                 changed++;
             }
         }
@@ -287,8 +289,14 @@ static bool registry_collect_locked(const Manifest *root, const char *root_dir, 
                 string_append_str(&from, old_display.data);
                 string_free(&old_display);
             }
-            if (changed) {
+            if (changed && !string_equals(&from, display.data)) {
                 string_array_push_fmt(out_changes, "Updating %s %s -> %s", pkg->name.data, from.data, display.data);
+            } else if (changed && old && !string_equals(&old->rev, pkg->rev.data)) {
+                string_array_push_fmt(out_changes, "Updating %s %s (rev %.7s -> %.7s)", pkg->name.data, display.data, old->rev.data, pkg->rev.data);
+            } else if (changed && old && !string_equals(&old->recipe_hash, pkg->recipe_hash.data)) {
+                string_array_push_fmt(out_changes, "Updating %s %s (recipe changed)", pkg->name.data, display.data);
+            } else if (changed) {
+                string_array_push_fmt(out_changes, "Updating %s %s (lock changed)", pkg->name.data, display.data);
             }
             string_free(&from);
             string_free(&display);
