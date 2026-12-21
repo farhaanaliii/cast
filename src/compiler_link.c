@@ -1,6 +1,7 @@
 #include "compiler.h"
 #include "compiler_internal.h"
 #include "manifest_internal.h"
+#include "colors.h"
 #include "fs.h"
 #include "process.h"
 #include <stdlib.h>
@@ -114,4 +115,37 @@ ProcessResult compiler_link_executable(const Compiler *compiler, const Manifest 
     push_objects(&args, objects);
 
     return finish_link(&args, compiler, manifest, out_bin, release, verbose, extra_link_inputs, extra_link_args);
+}
+
+/* Known Windows API symbols and the import library that provides
+ * them. The app manifest declares system libraries in
+ * [platforms.windows] libs; a dependency that needs one declares
+ * it in its recipe or native manifest and it propagates here. */
+void compiler_print_link_hint(const String *linker_stderr) {
+    static const struct { const char *symbol; const char *lib; } known[] = {
+        { "GetFileVersionInfo", "version" }, { "VerQueryValue", "version" },
+        { "WSAStartup", "ws2_32" }, { "WSASocket", "ws2_32" },
+        { "InternetOpen", "wininet" }, { "WinHttpOpen", "winhttp" },
+        { "CryptAcquireContext", "advapi32" }, { "BCryptOpenAlgorithmProvider", "bcrypt" },
+        { "CertOpenStore", "crypt32" }, { "ShellExecute", "shell32" },
+        { "CoInitialize", "ole32" }, { "UuidCreate", "rpcrt4" },
+        { "InitCommonControls", "comctl32" }, { "CreateWindow", "user32" },
+        { "CreateCompatibleDC", "gdi32" }, { "timeGetTime", "winmm" },
+        { "GetAdaptersAddresses", "iphlpapi" }, { "SetupDiGetClassDevs", "setupapi" },
+    };
+    if (!strstr(linker_stderr->data, "undefined reference")) return;
+    String libs = string_create(NULL);
+    for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); i++) {
+        if (!strstr(linker_stderr->data, known[i].symbol)) continue;
+        String needle = string_create_fmt("\"%s\"", known[i].lib);
+        if (!strstr(libs.data, needle.data)) {
+            if (libs.len > 0) string_append_str(&libs, ", ");
+            string_append_fmt(&libs, "\"%s\"", known[i].lib);
+        }
+        string_free(&needle);
+    }
+    if (libs.len > 0) {
+        print_help_hint("undefined Windows API symbols: add libs = [%s] under [platforms.windows] in Cast.toml", libs.data);
+    }
+    string_free(&libs);
 }

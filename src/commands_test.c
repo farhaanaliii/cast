@@ -211,6 +211,7 @@ bool cmd_test(bool release, bool verbose, size_t jobs, bool offline) {
 
             if (link_res.exit_code != 0) {
                 process_print_captured(&link_res.stderr_buf);
+                compiler_print_link_hint(&link_res.stderr_buf);
                 print_error("failed to link test `%s`", targets[i].name.data);
                 process_result_free(&link_res);
                 failed++;

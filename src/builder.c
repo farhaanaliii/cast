@@ -149,6 +149,10 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
     string_free(&compile_commands_path);
     if (!skip_compile_commands && !cast_builder_write_compile_commands(b, &sources, out_error)) goto done;
     bool force_recompile = !fingerprint_matches;
+    /* Fingerprint mismatch means compile work is certain: print
+     * Compiling before the per-source depfile scan, which is the
+     * slow silent part on Windows. Warm no-op stays quiet. */
+    if (force_recompile && sources.len > 0) print_compiling(b, &compiling_printed);
 
     typedef struct {
         String src;
@@ -302,6 +306,7 @@ static bool builder_build_locked(const Builder *b, BuildResult *out_res, String 
         string_array_free(&link_args);
         if (res.exit_code != 0) {
             process_print_captured(&res.stderr_buf);
+            compiler_print_link_hint(&res.stderr_buf);
             string_append_fmt(out_error, "linking target `%s` failed", bin_path.data);
             process_result_free(&res);
             goto done;

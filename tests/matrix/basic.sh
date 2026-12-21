@@ -50,6 +50,11 @@ rm "$work/chello/compile_commands.json"
 check_in "build regenerates compile_commands" chello build
 check_file "compile_commands regenerated" "$work/chello/compile_commands.json"
 
+# Link error hint for known Windows API symbols
+new_app linkhint --c
+putf "$work/linkhint/src/main.c" 'unsigned long GetFileVersionInfoSizeW(const void *, unsigned long *);\nint main(void) { unsigned long h = 0; return (int)GetFileVersionInfoSizeW(0, &h); }\n'
+check_fails_greps "link hint names version lib" 'libs = \["version"\]' -- cast_in linkhint build
+
 # Format
 if command -v clang-format >/dev/null 2>&1; then
     check_in "fmt formats" chello fmt
