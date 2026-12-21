@@ -7,6 +7,8 @@ and Cast follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.0-beta.3] - 2026-12-21
+
 ### Added
 
 - Automatic formatting: a `.githooks/pre-commit` hook formats
@@ -34,7 +36,14 @@ and Cast follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Warm builds and checks no longer spawn git per dependency or
   force-rewrite dependency checkouts on every run, and `cast check`
   is incremental with per-source stamps and depfiles. The
-  `Checking` status line prints before dependency resolution.
+  `Checking` status line prints before dependency resolution, and
+  `Compiling` prints before the depfile scan when compile work is
+  certain, so status lines appear instantly instead of seconds
+  late. Lock waits print `Blocking waiting for file lock`.
+- A link failure from a known undefined Windows API symbol now
+  prints a hint naming the system library to declare, for example
+  `libs = ["version"]` under `[platforms.windows]` for
+  `GetFileVersionInfoW`.
 
 ### Security
 

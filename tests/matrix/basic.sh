@@ -148,9 +148,9 @@ elif grep -q '^error: unrecognized subcommand `frobnicate`$' "$work/style.err" &
 else
     cat "$work/style.err" >"$log"; fail "cargo-style error label"
 fi
-check_out "version output" "cast 0.1.0-beta.2" --version
+check_out "version output" "cast 0.1.0-beta.3" --version
 "$cast_bin" --version >"$work/version.out" 2>"$work/version.err"
-if grep -qE '^cast 0\.1\.0-beta\.2$' "$work/version.out" && grep -qE '^commit: ([0-9a-fA-F]{7,64}|unknown)$' "$work/version.out" && grep -qE '^host: .+$' "$work/version.out" && grep -qE '^profile: (debug|release)$' "$work/version.out" && [ ! -s "$work/version.err" ]; then
+if grep -qE '^cast 0\.1\.0-beta\.3$' "$work/version.out" && grep -qE '^commit: ([0-9a-fA-F]{7,64}|unknown)$' "$work/version.out" && grep -qE '^host: .+$' "$work/version.out" && grep -qE '^profile: (debug|release)$' "$work/version.out" && [ ! -s "$work/version.err" ]; then
     pass "version detailed lines"
 else
     cat "$work/version.out" "$work/version.err" >"$log"; fail "version detailed lines"

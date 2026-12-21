@@ -13,7 +13,7 @@ body:
     attributes:
       label: Cast version
       description: Output of `cast --version`
-      placeholder: "cast 0.1.0-beta.2"
+      placeholder: "cast 0.1.0-beta.3"
     validations:
       required: true
   - type: dropdown

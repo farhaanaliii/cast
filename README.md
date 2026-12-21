@@ -34,7 +34,7 @@ recipes, and no build scripts - in a single binary.
   compile in parallel by default.
 
 > [!NOTE]
-> Cast is currently beta (`0.1.0-beta.2`), not stable yet. The public
+> Cast is currently beta (`0.1.0-beta.3`), not stable yet. The public
 > package index is built in as the default `cast` registry; private
 > registries can be declared by name, as described under
 > [Registries](#registries).
@@ -121,7 +121,7 @@ Then `cast build` fetches, builds, and links it, and pins the exact commit in
 The installers download that pinned GitHub prerelease build for your platform,
 verify its SHA-256 checksum against `SHA256SUMS.txt`, and install `cast` to
 `~/.local/bin` (Linux) or `%USERPROFILE%\.local\bin` (Windows). Pin a
-version with `CAST_VERSION=v0.1.0-beta.2`, or change the install directory with
+version with `CAST_VERSION=v0.1.0-beta.3`, or change the install directory with
 `CAST_INSTALL_DIR`. Release archives can also be downloaded manually from
 [GitHub Releases](https://github.com/farhaanaliii/cast/releases), with checksums
 in `SHA256SUMS.txt`. Prebuilt builds are available once the first release is
@@ -158,7 +158,7 @@ Global options are `-v` / `--verbose`, `-h` / `--help`, and `-V` / `--version`.
 the host target, and the build profile:
 
 ```text
-cast 0.1.0-beta.2
+cast 0.1.0-beta.3
 commit: 94dbaa7fbb205061933e3abf117693ba8710ee88
 host: x86_64-pc-windows-gnu
 profile: release
